@@ -68,7 +68,8 @@ impl SortHandle {
     pub fn bind(self, grip: Div) -> Div {
         on_cleanup(move || self.input.call(SortInput::Unbind));
         focus_ring(
-            grip.focusable()
+            grip.role(access::Role::Button)
+                .focusable()
                 .cursor(Cursor::Grab)
                 .drag_scroll_within(self.scroll_region)
                 .access_description("Alt and an arrow key moves this item")

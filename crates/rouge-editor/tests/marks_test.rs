@@ -1,7 +1,8 @@
 mod support;
 
-use rouge_editor::{Attrs, EditError, Mark, MarkId, Node};
-use support::{Cluster, Kinds, Scene, TestResult};
+use rouge_editor::testing::Cluster;
+use rouge_editor::{Attrs, Document, EditError, Mark, MarkId, Node};
+use support::{Kinds, Scene, TestResult, converged};
 
 #[test]
 fn inclusive_marks_grow_at_their_end_and_exclusive_marks_do_not() -> TestResult {
@@ -16,8 +17,8 @@ fn inclusive_marks_grow_at_their_end_and_exclusive_marks_do_not() -> TestResult 
     scene.insert(4, "er")?;
     scene.insert(0, ">")?;
     assert_eq!(scene.text(), ">bolder link!");
-    assert_eq!(spans(&scene, kinds.bold), [(1, 7)]);
-    assert_eq!(spans(&scene, kinds.link), [(8, 12)]);
+    assert_eq!(spans(scene.doc(), kinds.bold), [(1, 7)]);
+    assert_eq!(spans(scene.doc(), kinds.link), [(8, 12)]);
     Ok(())
 }
 
@@ -27,17 +28,17 @@ fn excluding_marks_displace_what_they_cover_and_undo_restores_it() -> TestResult
     let mut scene = Scene::document(kinds.document([kinds.paragraph("0123456789")])?).build()?;
     scene.edit(|tx| tx.add_mark(0..10, Mark::new(kinds.bold)))?;
     scene.edit(|tx| tx.add_mark(3..6, Mark::new(kinds.inline_code)))?;
-    assert_eq!(spans(&scene, kinds.bold), [(0, 3), (6, 10)]);
-    assert_eq!(spans(&scene, kinds.inline_code), [(3, 6)]);
+    assert_eq!(spans(scene.doc(), kinds.bold), [(0, 3), (6, 10)]);
+    assert_eq!(spans(scene.doc(), kinds.inline_code), [(3, 6)]);
 
     scene.undo();
-    assert_eq!(spans(&scene, kinds.bold), [(0, 10)]);
-    assert_eq!(spans(&scene, kinds.inline_code), []);
+    assert_eq!(spans(scene.doc(), kinds.bold), [(0, 10)]);
+    assert_eq!(spans(scene.doc(), kinds.inline_code), []);
 
     scene.edit(|tx| tx.remove_mark(2..4, kinds.bold))?;
-    assert_eq!(spans(&scene, kinds.bold), [(0, 2), (4, 10)]);
+    assert_eq!(spans(scene.doc(), kinds.bold), [(0, 2), (4, 10)]);
     scene.undo();
-    assert_eq!(spans(&scene, kinds.bold), [(0, 10)]);
+    assert_eq!(spans(scene.doc(), kinds.bold), [(0, 10)]);
     Ok(())
 }
 
@@ -47,9 +48,9 @@ fn marks_survive_deleting_and_restoring_their_text() -> TestResult {
     let mut scene = Scene::document(kinds.document([kinds.paragraph("keep mark")])?).build()?;
     scene.edit(|tx| tx.add_mark(5..9, Mark::new(kinds.italic)))?;
     scene.edit(|tx| tx.replace(4..9, ""))?;
-    assert_eq!(spans(&scene, kinds.italic), []);
+    assert_eq!(spans(scene.doc(), kinds.italic), []);
     scene.undo();
-    assert_eq!(spans(&scene, kinds.italic), [(5, 9)]);
+    assert_eq!(spans(scene.doc(), kinds.italic), [(5, 9)]);
     Ok(())
 }
 
@@ -70,16 +71,18 @@ fn marks_validate_their_kind_and_range() -> TestResult {
 #[test]
 fn a_mark_and_concurrent_typing_inside_it_converge() -> TestResult {
     let kinds = Kinds::new()?;
-    let mut cluster = Cluster::new(&kinds.document([kinds.paragraph("abcdef")])?, 2)?;
+    let mut cluster = Cluster::builder(&kinds.document([kinds.paragraph("abcdef")])?)
+        .forks(1)
+        .build()?;
     cluster.peers[0].edit(|tx| tx.add_mark(1..5, Mark::new(kinds.bold)))?;
     cluster.peers[1].insert(3, "XY")?;
     cluster.peers[1].edit(|tx| tx.add_mark(0..2, Mark::new(kinds.italic)))?;
     cluster.settle();
 
-    assert!(cluster.converged().is_some());
+    assert!(converged(&cluster).is_some());
     assert_eq!(cluster.peers[0].text(), "abcXYdef");
-    assert_eq!(spans(&cluster.peers[1], kinds.bold), [(1, 7)]);
-    assert_eq!(spans(&cluster.peers[0], kinds.italic), [(0, 2)]);
+    assert_eq!(spans(cluster.peers[1].doc(), kinds.bold), [(1, 7)]);
+    assert_eq!(spans(cluster.peers[0].doc(), kinds.italic), [(0, 2)]);
     Ok(())
 }
 
@@ -93,12 +96,12 @@ fn marking_across_blocks_applies_to_the_ones_that_allow_the_mark() -> TestResult
     let mut scene = Scene::document(doc).build()?;
     let end = scene.text().len();
     scene.edit(|tx| tx.add_mark(0..end, Mark::new(kinds.bold)))?;
-    assert_eq!(spans(&scene, kinds.bold), [("Title\n".len(), end)]);
+    assert_eq!(spans(scene.doc(), kinds.bold), [("Title\n".len(), end)]);
     Ok(())
 }
 
-fn spans(scene: &Scene, kind: MarkId) -> Vec<(usize, usize)> {
-    let marks = scene.doc().marks(0..scene.text().len());
+fn spans(doc: &Document, kind: MarkId) -> Vec<(usize, usize)> {
+    let marks = doc.marks(0..doc.text().len_bytes());
     marks
         .into_iter()
         .filter(|mark| mark.value.kind == kind)

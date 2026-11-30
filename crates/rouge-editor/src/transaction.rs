@@ -8,6 +8,7 @@ use crate::rope::ToOffset;
 use crate::schema::{KindId, KindSpec, MarkId, TextModel};
 use crate::selection::Selection;
 use crate::sync::{Change, Op};
+use crate::text_diff::line_diff;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -79,6 +80,10 @@ impl Transaction {
         self.selection = Some(selection);
     }
 
+    pub fn selection(&self) -> Option<&Selection> {
+        self.selection.as_ref()
+    }
+
     pub fn set_stored_marks(&mut self, marks: Vec<Mark>) {
         self.stored_marks = Some(marks);
     }
@@ -121,6 +126,15 @@ impl Transaction {
         if !text.is_empty() {
             self.insert(start, text);
             self.inserted.push(start..start + text.len());
+        }
+        Ok(())
+    }
+
+    pub fn set_text(&mut self, text: &str) -> Result<(), EditError> {
+        let old = self.doc.text().to_string();
+        for hunk in line_diff(&old, text) {
+            let start = hunk.new.start;
+            self.replace(start..start + hunk.old.len(), &text[hunk.new])?;
         }
         Ok(())
     }

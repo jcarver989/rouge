@@ -1,8 +1,61 @@
+use rouge_core::editor::{Document, Editor};
 use rouge_core::{Color, SpanStyle, Underline, WrapIndent};
-use rouge_syntax::{HighlightLine, SyntaxTheme};
+use rouge_reactive::{ReadSignal, Signal, effect, signal};
+use rouge_syntax::{
+    DocumentHighlights, HighlightLine, MAX_SOURCE_BYTES, SyntaxStream, SyntaxTheme,
+};
 use std::ops::Range;
+use std::sync::Arc;
 
 pub const CODE_WRAP: WrapIndent = WrapIndent::Leading { extra_columns: 2 };
+
+#[must_use]
+pub fn document_highlights(
+    editor: Signal<Editor>,
+    language: &str,
+) -> ReadSignal<Arc<DocumentHighlights>> {
+    let language = language.to_owned();
+    let highlights = signal(Arc::<DocumentHighlights>::default());
+    let mut stream = SyntaxStream::new(&language);
+    let mut synced: Option<Document> = None;
+    effect(move || {
+        if !editor.is_alive() {
+            return;
+        }
+        let next = editor.with(|model| model.document().clone());
+        if synced
+            .as_ref()
+            .is_some_and(|before| before.same_snapshot(&next))
+        {
+            return;
+        }
+        let updated = match &synced {
+            _ if next.text().len_bytes() > MAX_SOURCE_BYTES => None,
+            None => stream.append(&next.text().to_string()).ok(),
+            Some(before) => {
+                let patch = next.edits_since(before.version());
+                let inserted: Vec<String> = patch
+                    .edits()
+                    .iter()
+                    .map(|edit| next.text().slice(edit.new.clone()))
+                    .map(|text| text.map_or_default(|text| text.to_string()))
+                    .collect();
+                let edits = patch.edits().iter().zip(&inserted);
+                stream
+                    .edit(edits.map(|(edit, text)| (edit.old.clone(), text.as_str())))
+                    .ok()
+            }
+        };
+        if let Some(update) = updated {
+            highlights.set(update.highlights);
+            synced = Some(next);
+        } else {
+            (stream, synced) = (SyntaxStream::new(&language), None);
+            highlights.set(Arc::default());
+        }
+    });
+    highlights.read_only()
+}
 
 #[must_use]
 pub fn syntax_spans(

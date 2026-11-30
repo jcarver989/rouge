@@ -2,9 +2,13 @@
 
 mod support;
 
-use rouge_syntax::{MAX_SOURCE_BYTES, SyntaxError, analyze};
-use std::{assert_matches, fmt::Write, str, sync::Arc};
-use support::{SyntaxBuilder, TestResult, line};
+use rouge_syntax::{
+    DocumentHighlights, MAX_SOURCE_BYTES, SyntaxError, SyntaxStreamUpdate, analyze,
+    resolve_language,
+};
+use std::{assert_matches, error::Error, fmt::Write, ops::Range, str, sync::Arc};
+use support::{SyntaxBuilder, SyntaxFixture, TestResult, line};
+use tree_sitter::{InputEdit, Parser, Point, Tree};
 
 #[test]
 fn growing_code_and_plain_text_have_linear_work() -> TestResult {
@@ -371,4 +375,408 @@ fn line_boundaries_preserve_exact_text_and_projection_counts() -> TestResult {
         );
     }
     Ok(())
+}
+
+#[test]
+fn random_edit_batches_match_complete_highlighting() -> TestResult {
+    let mut steps = 0;
+    let mut diverged = 0;
+    let fragments: Vec<&str> = FRAGMENTS.split('§').collect();
+    for (language, source, rounds) in [
+        ("rust", RUST.to_owned(), 160),
+        ("rust", RUST.repeat(40), 40),
+        ("javascript", JAVASCRIPT.to_owned(), 120),
+        ("typescript", TYPESCRIPT.to_owned(), 120),
+        ("python", PYTHON.to_owned(), 120),
+        ("markdown", MARKDOWN.to_owned(), 120),
+        ("html", HTML.to_owned(), 120),
+        ("", PYTHON_SCRIPT.to_owned(), 80),
+        ("binary.zzz", PYTHON.to_owned(), 40),
+    ] {
+        for seed in 1..=3 {
+            let mut random =
+                Random(seed ^ ((language.len() as u64) << 8) ^ ((source.len() as u64) << 16));
+            let mut fixture = SyntaxBuilder::default().language(language).build();
+            fixture.append(&source)?;
+            let mut oracle = ParseOracle::new(language, &source)?;
+            for _ in 0..rounds {
+                let before = fixture.stream.source().to_owned();
+                let batch = random.batch(&before, &fragments);
+                let after = applied(&before, &batch);
+                steps += 1;
+                if oracle.edit(&before, &batch, &after)? {
+                    edit_and_check(&mut fixture, &batch)?;
+                    assert_eq!(fixture.stream.source(), after);
+                } else {
+                    diverged += 1;
+                    let previous = Arc::clone(fixture.stream.highlights());
+                    let update = fixture.edit(
+                        batch
+                            .iter()
+                            .map(|(range, text)| (range.clone(), text.as_str())),
+                    )?;
+                    assert_unchanged_outside(&before, &previous, &after, &update)?;
+                    fixture = SyntaxBuilder::default().language(language).build();
+                    fixture.append(&after)?;
+                    oracle = ParseOracle::new(language, &after)?;
+                }
+            }
+        }
+    }
+    assert!(steps >= 1_800, "{steps} randomized steps");
+    assert!(
+        diverged * 10 < steps,
+        "{diverged} of {steps} steps diverged"
+    );
+    Ok(())
+}
+
+#[test]
+fn mid_document_edits_requery_only_the_affected_window() -> TestResult {
+    let mut source = String::new();
+    for index in 0..5_000 {
+        writeln!(source, "fn value_{index}() -> usize {{ {index} }}")?;
+    }
+    let mut fixture = SyntaxBuilder::default().build();
+    fixture.append(&source)?;
+    let before = fixture.stream.work_stats();
+    let target =
+        source.find("fn value_2500()").ok_or("missing line")? + "fn value_2500() -> usize { ".len();
+    let update = fixture.edit([(target..target + 4, "café + 1")])?;
+    let work = fixture.stream.work_stats();
+    let queried = work.queried_bytes - before.queried_bytes;
+    let projected = work.projected_lines - before.projected_lines;
+    assert_eq!(update.changed_lines, 2500..2501);
+    assert_eq!(work.incremental_parses - before.incremental_parses, 1);
+    assert!(
+        queried < source.len() / 100,
+        "queried {queried} of {}",
+        source.len()
+    );
+    assert!(projected <= 3, "projected {projected} lines");
+    assert!(work.reused_lines - before.reused_lines >= 4_998);
+    fixture.assert_equivalent();
+    Ok(())
+}
+
+#[test]
+fn a_batch_reparses_each_edit_and_many_edits_reparse_once() -> TestResult {
+    let mut source = String::new();
+    for index in 0..1_000 {
+        writeln!(source, "let value_{index} = {index};")?;
+    }
+    let mut fixture = SyntaxBuilder::default().build();
+    fixture.append(&source)?;
+    let before = fixture.stream.work_stats();
+    let first = source.find("value_10 ").ok_or("missing line")?;
+    let last = source.find("value_990 ").ok_or("missing line")?;
+    let update = fixture.edit([(first..first + 5, "renamed"), (last..last, "/* note */ ")])?;
+    let work = fixture.stream.work_stats();
+    assert_eq!(work.incremental_parses - before.incremental_parses, 2);
+    assert_eq!(work.full_parses, before.full_parses);
+    assert!(work.queried_bytes - before.queried_bytes < source.len() / 20);
+    assert!(work.projected_lines - before.projected_lines <= 6);
+    assert_eq!(update.changed_lines, 10..991);
+    fixture.assert_equivalent();
+
+    let source = fixture.stream.source().to_owned();
+    let starts: Vec<usize> = source.match_indices("let ").map(|(at, _)| at).collect();
+    let many = starts.iter().step_by(40).map(|&at| (at..at + 3, "const"));
+    let update = fixture.edit(many)?;
+    let parses = fixture.stream.work_stats().incremental_parses - work.incremental_parses;
+    assert_eq!(parses, 1, "25 edits");
+    assert_eq!(update.changed_lines, 0..961);
+    assert_eq!(fixture.stream.source().matches("const").count(), 25);
+    fixture.assert_equivalent();
+    Ok(())
+}
+
+#[test]
+fn edits_inside_injections_reparse_them_incrementally() -> TestResult {
+    for (language, source, anchor, inserted) in [
+        (
+            "markdown",
+            format!(
+                "# Notes\n\n```rust\n{}```\n\ntail\n",
+                "let value = 1;\n".repeat(200)
+            ),
+            "let value",
+            "café + ",
+        ),
+        (
+            "html",
+            format!(
+                "<p>head</p><script>\n{}</script>\n",
+                "const value = 1;\n".repeat(200)
+            ),
+            "const value",
+            "`tpl ${x}` + ",
+        ),
+    ] {
+        let mut fixture = SyntaxBuilder::default().language(language).build();
+        fixture.append(&source)?;
+        let before = fixture.stream.work_stats();
+        let at = source.rfind(anchor).ok_or("missing anchor")?;
+        fixture.edit([(at..at, inserted)])?;
+        let work = fixture.stream.work_stats();
+        assert_eq!(work.full_parses, before.full_parses, "{language}");
+        fixture.assert_equivalent();
+    }
+    Ok(())
+}
+
+#[test]
+fn edits_can_close_and_reopen_long_constructs() -> TestResult {
+    let body = "let value = 1;\n".repeat(400);
+    let mut fixture = SyntaxBuilder::default().build();
+    fixture.append(&format!("fn main() {{\n{body}}}\n"))?;
+    for (range, text) in [
+        (0..0, "/*"),
+        (3_002..3_002, "*/"),
+        (0..2, ""),
+        (3_000..3_002, "\""),
+        (0..0, "\""),
+        (5_000..5_000, "r#\"é"),
+    ] {
+        edit_and_check(&mut fixture, &[(range, text.to_owned())])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn first_line_edits_redetect_the_shebang_language() -> TestResult {
+    let mut fixture = SyntaxBuilder::default().language("").build();
+    fixture.append("#!/usr/bin/env python3\nconst value = 'café';\n")?;
+    let parses = fixture.stream.work_stats().full_parses;
+    edit_and_check(&mut fixture, &[(15..22, "node".to_owned())])?;
+    assert_eq!(fixture.stream.work_stats().full_parses, parses + 1);
+    edit_and_check(&mut fixture, &[(32..32, "renamed_".to_owned())])?;
+    assert_eq!(fixture.stream.work_stats().full_parses, parses + 1);
+    edit_and_check(&mut fixture, &[(0..2, String::new())])?;
+    assert!(line(fixture.stream.highlights(), 1)?.is_empty());
+    edit_and_check(&mut fixture, &[(0..0, "#!".to_owned())])?;
+    assert!(!line(fixture.stream.highlights(), 1)?.is_empty());
+    Ok(())
+}
+
+const RUST: &str = "/// Docs for café.\n#[derive(Debug)]\nstruct Point<T> { x: T, y: T }\n\nimpl<T: Copy> Point<T> {\n    fn new(x: T, y: T) -> Self {\n        let text = r#\"raw \"quoted\" π\"#;\n        /* block\n           comment */\n        println!(\"{text} {}\", 1.5e3);\n        Self { x, y }\n    }\n}\n\nfn main() {\n    let p = Point::new(1, 2);\n    match p.x { 0 => {}, _ => return },\n}\n";
+const JAVASCRIPT: &str = "// café\nfunction greet(name) {\n  const re = /h(i)+/g;\n  return `hello ${name.toUpperCase()} π`;\n}\n/* block */\nclass View extends Base {\n  render() { return <div id=\"x\">{this.props.label}</div>; }\n}\nexport default greet;\n";
+const TYPESCRIPT: &str = "interface Shape<T> {\n  area(): number;\n  label?: string;\n}\nconst total: number = [1, 2, 3].reduce((a, b) => a + b, 0);\nenum Kind { A = 'a', B = `b${1}` }\nfunction id<T>(value: T): T { return value; } // café\n";
+const PYTHON: &str = "#!/usr/bin/env python3\n\"\"\"Module docs café.\"\"\"\nimport os\n\nclass Example(Base):\n    def method(self, value: int) -> str:\n        text = f\"{value!r} π\"\n        if value > 1:\n            return text  # comment\n        return '''multi\nline'''\n\n@decorator\ndef run():\n    pass\n";
+const MARKDOWN: &str = "# Title café\n\nSome *emphasis* and **strong** text with `code`.\n\n```rust\nfn main() { let π = 3.14; }\n```\n\n- item one\n- item [link](https://example.com)\n\n> quote\n\n```js\nconst x = `a${1}`;\n```\n\n<div>html</div>\n";
+const HTML: &str = "<!DOCTYPE html>\n<html>\n<head><style>\nbody { color: red; }\n.a > b::before { content: \"π\"; }\n</style></head>\n<body>\n<p class=\"intro\">café &amp; more</p>\n<!-- comment -->\n<script>\nconst value = `hello ${name}`;\nfunction run() { return 1; }\n</script>\n</body>\n</html>\n";
+const FRAGMENTS: &str = "fn §let x = §const §def f(§):\n§class C {§}§{§()§;§<T>§=>§\"§'§`§${§/*§*/§// c\n§# c\n§\"\"\"§r#\"§\"#§```rust\n§```\n§<script>§</script>§<!--§-->§<p>§</p>§[a](b)§- §#!§#!/usr/bin/env node\n§python§\n§\n\n§    §é§π§1.0";
+const PYTHON_SCRIPT: &str = "#!/usr/bin/env python3\nprint('café')\nvalue = 1\n";
+
+fn edit_and_check(fixture: &mut SyntaxFixture, batch: &[(Range<usize>, String)]) -> TestResult {
+    let before_source = fixture.stream.source().to_owned();
+    let before = Arc::clone(fixture.stream.highlights());
+    let update = fixture.edit(
+        batch
+            .iter()
+            .map(|(range, text)| (range.clone(), text.as_str())),
+    )?;
+    fixture.assert_equivalent();
+    assert_unchanged_outside(&before_source, &before, fixture.stream.source(), &update)
+}
+
+fn assert_unchanged_outside(
+    before_source: &str,
+    before: &DocumentHighlights,
+    after_source: &str,
+    update: &SyntaxStreamUpdate,
+) -> TestResult {
+    let old: Vec<&str> = before_source.lines().collect();
+    let new: Vec<&str> = after_source.lines().collect();
+    let changed = &update.changed_lines;
+    assert_eq!(new.len(), update.highlights.line_count());
+    assert!(
+        changed.start <= changed.end && changed.end <= new.len(),
+        "{changed:?}"
+    );
+    for index in (0..changed.start).chain(changed.end..new.len()) {
+        let previous = if index < changed.start {
+            index
+        } else {
+            (index + old.len())
+                .checked_sub(new.len())
+                .ok_or("changed lines miss a shifted line")?
+        };
+        assert_eq!(
+            update.highlights.line(index),
+            before.line(previous),
+            "line {index} outside {changed:?} in {after_source:?}"
+        );
+    }
+    Ok(())
+}
+
+fn applied(source: &str, batch: &[(Range<usize>, String)]) -> String {
+    let mut text = source.to_owned();
+    for (range, inserted) in batch.iter().rev() {
+        text.replace_range(range.clone(), inserted);
+    }
+    text
+}
+
+struct ParseOracle {
+    hint: &'static str,
+    parser: Parser,
+    tree: Option<Tree>,
+    language: Option<&'static str>,
+}
+
+impl ParseOracle {
+    fn new(hint: &'static str, source: &str) -> Result<Self, Box<dyn Error>> {
+        let mut oracle = Self {
+            hint,
+            parser: Parser::new(),
+            tree: None,
+            language: None,
+        };
+        oracle.reset(source)?;
+        Ok(oracle)
+    }
+
+    fn reset(&mut self, source: &str) -> Result<(), Box<dyn Error>> {
+        self.language = resolve_language(self.hint, source);
+        self.tree = match self.language.and_then(grammar) {
+            Some(language) => {
+                self.parser.set_language(&language)?;
+                self.parser.parse(source, None)
+            }
+            None => None,
+        };
+        Ok(())
+    }
+
+    fn edit(
+        &mut self,
+        before: &str,
+        batch: &[(Range<usize>, String)],
+        after: &str,
+    ) -> Result<bool, Box<dyn Error>> {
+        if resolve_language(self.hint, after) != self.language {
+            self.reset(after)?;
+            return Ok(true);
+        }
+        let Some(tree) = &mut self.tree else {
+            return Ok(true);
+        };
+        let mut shift = 0isize;
+        for (range, inserted) in batch
+            .iter()
+            .filter(|(range, inserted)| before[range.clone()] != **inserted)
+        {
+            let start = range.start.strict_add_signed(shift);
+            let pending = format!("{}{}", &after[..start], &before[range.start..]);
+            tree.edit(&InputEdit {
+                start_byte: start,
+                old_end_byte: start + range.len(),
+                new_end_byte: start + inserted.len(),
+                start_position: position(after, start),
+                old_end_position: position(&pending, start + range.len()),
+                new_end_position: position(after, start + inserted.len()),
+            });
+            shift += inserted.len().cast_signed() - range.len().cast_signed();
+        }
+        let incremental = self
+            .parser
+            .parse(after, Some(tree))
+            .ok_or("no incremental tree")?;
+        let fresh = self.parser.parse(after, None).ok_or("no fresh tree")?;
+        let same = shape(&incremental) == shape(&fresh);
+        self.tree = Some(incremental);
+        Ok(same)
+    }
+}
+
+fn grammar(name: &str) -> Option<tree_sitter::Language> {
+    Some(match name {
+        "rust" => lang_rust::language().into(),
+        "javascript" => lang_javascript::language().into(),
+        "typescript" => lang_typescript::language().into(),
+        "python" => lang_python::language().into(),
+        "markdown" => lang_markdown::language().into(),
+        "html" => lang_html::language().into(),
+        _ => return None,
+    })
+}
+
+fn position(text: &str, offset: usize) -> Point {
+    let line = text[..offset].rfind('\n').map_or(0, |index| index + 1);
+    Point::new(text[..offset].matches('\n').count(), offset - line)
+}
+
+fn shape(tree: &Tree) -> Vec<(u16, Range<usize>, Option<&str>)> {
+    let mut nodes = Vec::new();
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        nodes.push((node.kind_id(), node.byte_range(), cursor.field_name()));
+        if cursor.goto_first_child() {
+            continue;
+        }
+        loop {
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return nodes;
+            }
+        }
+    }
+}
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        value ^ (value >> 31)
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        (self.next() % bound as u64) as usize
+    }
+
+    fn batch(&mut self, source: &str, fragments: &[&str]) -> Vec<(Range<usize>, String)> {
+        let boundaries: Vec<usize> = source
+            .char_indices()
+            .map(|(index, _)| index)
+            .chain([source.len()])
+            .collect();
+        let count = 1 + self.below(3);
+        let mut points: Vec<usize> = (0..count * 2)
+            .map(|_| match self.below(10) {
+                0 => 0,
+                1 => source.len(),
+                _ => boundaries[self.below(boundaries.len())],
+            })
+            .collect();
+        points.sort_unstable();
+        let shrink = source.len() > 4 * 1024;
+        points
+            .chunks(2)
+            .map(|pair| {
+                let start = pair[0];
+                let reach = start + self.below(if shrink { 256 } else { 24 });
+                let limit = boundaries[boundaries
+                    .partition_point(|&boundary| boundary < reach)
+                    .min(boundaries.len() - 1)];
+                let end = pair[1].min(limit);
+                let text: String = (0..=self.below(3))
+                    .map(|_| fragments[self.below(fragments.len())])
+                    .collect();
+                match self.below(if shrink { 2 } else { 3 }) {
+                    0 => (start..end, String::new()),
+                    1 => (start..end, text),
+                    _ => (start..start, text),
+                }
+            })
+            .collect()
+    }
 }

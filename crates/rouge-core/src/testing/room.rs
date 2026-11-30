@@ -174,7 +174,7 @@ impl Room {
             }
             let session = member.session;
             member.editor.try_update(|model| {
-                session.with(|session| {
+                session.update(|session| {
                     for message in inbox {
                         session.receive(model, message);
                     }

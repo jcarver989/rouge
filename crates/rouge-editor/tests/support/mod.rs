@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use rouge_editor::testing::Cluster;
 use rouge_editor::{
     Allowed, AtomKindId, AtomSpec, AttrKind, AttrSpec, BlockId, Document, EditError, Editor,
     Filter, KindId, KindSpec, MarkId, MarkSpec, Node, ReplicaId, Schema, SchemaError, Selection,
@@ -166,45 +167,6 @@ impl Scene {
     }
 }
 
-pub(crate) struct Cluster {
-    pub(crate) peers: Vec<Scene>,
-}
-
-impl Cluster {
-    pub(crate) fn new(doc: &Document, peers: u64) -> Result<Self, EditError> {
-        let peers = (1..=peers)
-            .map(|replica| Scene::document(doc.fork(ReplicaId::new(replica))).build())
-            .collect::<Result<_, _>>()?;
-        Ok(Self { peers })
-    }
-
-    pub(crate) fn deliver(&mut self, from: usize, to: usize) {
-        let since = self.peers[to].editor.version().clone();
-        let batch = self.peers[from].doc().ops_since(&since);
-        self.peers[to].editor.apply_remote(batch);
-    }
-
-    pub(crate) fn settle(&mut self) {
-        for _ in 0..2 {
-            for from in 0..self.peers.len() {
-                for to in 0..self.peers.len() {
-                    if from != to {
-                        self.deliver(from, to);
-                    }
-                }
-            }
-        }
-    }
-
-    pub(crate) fn converged(&self) -> Option<Vec<String>> {
-        let first = self.peers.first().map(|peer| describe(peer.doc()))?;
-        self.peers
-            .iter()
-            .all(|peer| describe(peer.doc()) == first)
-            .then_some(first)
-    }
-}
-
 pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {
@@ -247,4 +209,13 @@ pub(crate) fn describe(doc: &Document) -> Vec<String> {
             )
         })
         .collect()
+}
+
+pub(crate) fn converged(cluster: &Cluster) -> Option<Vec<String>> {
+    let first = describe(cluster.peers.first()?.doc());
+    cluster
+        .peers
+        .iter()
+        .all(|peer| describe(peer.doc()) == first)
+        .then_some(first)
 }

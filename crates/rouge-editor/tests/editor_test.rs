@@ -1,10 +1,11 @@
 mod support;
 
+use rouge_editor::testing::Cluster;
 use rouge_editor::{
     Bias, BlockChange, BlockId, Edit, EditError, Filter, HistoryMode, Mark, Origin, Selection,
     SelectionRange, Transaction,
 };
-use support::{Cluster, Kinds, Scene, TestResult};
+use support::{Kinds, Scene, TestResult, converged};
 
 #[test]
 fn merged_typing_undoes_as_one_group_until_the_group_is_sealed() -> TestResult {
@@ -52,7 +53,9 @@ fn merging_never_joins_another_views_entry_and_rollback_discards_redo() -> TestR
 #[test]
 fn undo_only_reverts_this_replicas_changes() -> TestResult {
     let kinds = Kinds::new()?;
-    let mut cluster = Cluster::new(&kinds.document([kinds.paragraph("base")])?, 2)?;
+    let mut cluster = Cluster::builder(&kinds.document([kinds.paragraph("base")])?)
+        .forks(1)
+        .build()?;
     cluster.peers[0].insert(4, " mine")?;
     cluster.peers[1].insert(0, "theirs ")?;
     cluster.peers[1].edit(|tx| tx.add_mark(0..6, Mark::new(kinds.bold)))?;
@@ -64,7 +67,7 @@ fn undo_only_reverts_this_replicas_changes() -> TestResult {
     assert_eq!(cluster.peers[0].doc().marks(0..11).len(), 1);
     cluster.peers[0].redo();
     cluster.settle();
-    assert_eq!(cluster.converged().ok_or("diverged")?.len(), 1);
+    assert_eq!(converged(&cluster).ok_or("diverged")?.len(), 1);
     assert_eq!(cluster.peers[1].text(), "theirs base mine");
     Ok(())
 }
@@ -163,7 +166,9 @@ fn stored_marks_style_the_next_typed_text_until_the_caret_moves() -> TestResult 
 #[test]
 fn selections_and_anchors_follow_remote_edits() -> TestResult {
     let kinds = Kinds::new()?;
-    let mut cluster = Cluster::new(&kinds.document([kinds.paragraph("hello world")])?, 2)?;
+    let mut cluster = Cluster::builder(&kinds.document([kinds.paragraph("hello world")])?)
+        .forks(1)
+        .build()?;
     let ranges = [SelectionRange::new(11, 6), SelectionRange::caret(0)];
     cluster.peers[0].edit(|tx| {
         tx.select(Selection::new(ranges, 0)?);

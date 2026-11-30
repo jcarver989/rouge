@@ -1,9 +1,17 @@
+use crate::EditError;
+use crate::document::Document;
+use crate::editor::{Editor, Update, ViewId};
 use crate::id::ReplicaId;
-use crate::session::Message;
+use crate::selection::Selection;
+use crate::session::{Message, Session};
 use crate::sync::PeerPresence;
+use crate::transaction::Transaction;
 use std::collections::BTreeMap;
+use std::iter::once;
 use std::mem::take;
 use std::time::Duration;
+
+const MAX_ROUNDS: usize = 64;
 
 #[derive(Clone, Debug, Default)]
 pub struct LocalNetwork {
@@ -172,6 +180,13 @@ impl LocalNetwork {
             .map_or(0, |endpoint| endpoint.outbox.len() + endpoint.inbox.len())
     }
 
+    pub fn drop_in_flight(&mut self, replica: ReplicaId) {
+        if let Some(endpoint) = self.endpoints.get_mut(&replica) {
+            endpoint.outbox.clear();
+            endpoint.inbox.clear();
+        }
+    }
+
     fn relay(&mut self, from: ReplicaId, latency: Duration, message: &Message) {
         let now = self.now;
         for (&to, endpoint) in &mut self.endpoints {
@@ -185,5 +200,153 @@ impl LocalNetwork {
                 message: message.clone(),
             });
         }
+    }
+}
+
+pub struct Peer {
+    pub editor: Editor,
+    pub view: ViewId,
+    pub session: Session,
+    pub presence: Option<PeerPresence>,
+}
+
+impl Peer {
+    pub fn new(doc: Document) -> Result<Self, EditError> {
+        let mut editor = Editor::new(doc);
+        let view = editor.attach(Selection::caret(0))?;
+        let session = Session::new(&editor);
+        Ok(Self {
+            editor,
+            view,
+            session,
+            presence: None,
+        })
+    }
+
+    pub fn replica(&self) -> ReplicaId {
+        self.editor.replica()
+    }
+
+    pub fn doc(&self) -> &Document {
+        self.editor.document()
+    }
+
+    pub fn text(&self) -> String {
+        self.doc().text().to_string()
+    }
+
+    pub fn edit(
+        &mut self,
+        f: impl FnOnce(&mut Transaction) -> Result<(), EditError>,
+    ) -> Result<Update, EditError> {
+        self.editor.edit(self.view, f)
+    }
+
+    pub fn insert(&mut self, at: usize, text: &str) -> Result<Update, EditError> {
+        self.edit(|tx| tx.replace(at..at, text))
+    }
+
+    pub fn undo(&mut self) -> Option<Update> {
+        self.editor.undo(self.view)
+    }
+
+    pub fn redo(&mut self) -> Option<Update> {
+        self.editor.redo(self.view)
+    }
+
+    pub fn outgoing(&mut self) -> Vec<Message> {
+        self.session.outgoing(&self.editor, self.presence.clone())
+    }
+
+    pub fn receive_all(&mut self, messages: impl IntoIterator<Item = Message>) {
+        for message in messages {
+            self.session.receive(&mut self.editor, message);
+        }
+    }
+}
+
+pub struct ClusterBuilder {
+    origin: Document,
+    forks: u64,
+    joiners: u64,
+}
+
+impl ClusterBuilder {
+    pub fn forks(mut self, count: u64) -> Self {
+        self.forks = count;
+        self
+    }
+
+    pub fn joiners(mut self, count: u64) -> Self {
+        self.joiners = count;
+        self
+    }
+
+    pub fn build(self) -> Result<Cluster, EditError> {
+        let first = self.origin.replica().raw() + 1;
+        let joined = first + self.forks;
+        let forks = (first..joined).map(|replica| self.origin.fork(ReplicaId::new(replica)));
+        let joiners = (joined..joined + self.joiners)
+            .map(|replica| Document::empty(ReplicaId::new(replica), self.origin.schema().clone()));
+        let peers = once(self.origin.clone())
+            .chain(forks)
+            .chain(joiners)
+            .map(Peer::new)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut network = LocalNetwork::new();
+        for peer in &peers {
+            network.join(peer.replica());
+        }
+        Ok(Cluster { network, peers })
+    }
+}
+
+pub struct Cluster {
+    pub network: LocalNetwork,
+    pub peers: Vec<Peer>,
+}
+
+impl Cluster {
+    pub fn builder(origin: &Document) -> ClusterBuilder {
+        ClusterBuilder {
+            origin: origin.clone(),
+            forks: 0,
+            joiners: 0,
+        }
+    }
+
+    pub fn flush(&mut self) -> usize {
+        let mut sent = 0;
+        for peer in &mut self.peers {
+            for message in peer.outgoing() {
+                self.network.send(message);
+                sent += 1;
+            }
+        }
+        sent
+    }
+
+    pub fn deliver(&mut self) {
+        for peer in &mut self.peers {
+            peer.receive_all(self.network.receive(peer.replica()));
+        }
+    }
+
+    pub fn settle(&mut self) {
+        for _ in 0..MAX_ROUNDS {
+            let sent = self.flush();
+            match self.network.next_delivery() {
+                Some(at) => {
+                    self.network.advance(at.saturating_sub(self.network.now()));
+                    self.deliver();
+                }
+                None if sent == 0 => return,
+                None => {}
+            }
+        }
+    }
+
+    pub fn texts(&self) -> Vec<String> {
+        self.peers.iter().map(Peer::text).collect()
     }
 }
