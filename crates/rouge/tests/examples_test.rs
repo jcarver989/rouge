@@ -7,18 +7,18 @@ mod web_thread_view;
 
 use crate::shared::counter_view::counter;
 use crate::shared::diff::{Patch, SAMPLE, diff_view};
-use crate::shared::effects_view::effects_demo;
+use crate::shared::effects_view::{Ripple, effects_demo};
 use crate::shared::glass_view::glass;
 use crate::shared::motion_view::motion_demo;
 use crate::shared::settings_view::settings;
-use rouge::core::WindowCommand;
 use rouge::core::testing::{TestResult, TestUi, TestUiBuilder};
+use rouge::core::{Warmup, WindowCommand};
 use rouge::persist::MemoryStorage;
 use rouge::prelude::*;
 use rouge::webview::testing::FakeEngine;
 use rouge::webview::{PageCommand, WebViewEvent, provide_web_engine};
-use rouge::widgets::bundled_fonts;
 use rouge::widgets::tokens::MotionScale;
+use rouge::widgets::{bundled_effects, bundled_fonts};
 use std::error::Error;
 use std::rc::Rc;
 use web_thread_view::web_thread;
@@ -55,6 +55,20 @@ fn the_effects_example_toggles_its_effects() -> TestResult {
     ui.run(0.5);
     assert!(active.get_untracked());
     ui.render()?;
+    Ok(())
+}
+
+#[test]
+fn the_effects_example_registers_every_effect_it_draws() -> TestResult {
+    let _entered = Runtime::new().enter();
+    let active = signal(false);
+    let warmup = bundled_effects(Warmup::builtin()).effect::<Ripple>();
+    let mut ui = warmed_example(860.0, 300.0, warmup, move || effects_demo(active));
+    assert_eq!(ui.draw()?.pipelines_created, 0, "at rest");
+
+    active.set(true);
+    ui.advance(0.1);
+    assert_eq!(ui.draw()?.pipelines_created, 0, "while the effects turn on");
     Ok(())
 }
 
@@ -183,6 +197,22 @@ fn a_todomvc_change_sends_one_wave_that_leaves_no_trace() -> TestResult {
     assert!(ui.bounds_of("wave").is_none(), "the wave unmounts");
     assert!(lower_field(&mut ui)? != bent, "the wave bent the rings");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing draws at rest");
+    Ok(())
+}
+
+#[test]
+fn the_todomvc_example_registers_every_effect_it_draws() -> TestResult {
+    let _entered = Runtime::new().enter();
+    let warmup = bundled_effects(Warmup::builtin())
+        .effect::<todo::Reading>()
+        .effect::<todo::Wave>();
+    let mut ui = warmed_example(640.0, 760.0, warmup, todo::todo_app);
+    assert_eq!(ui.draw()?.pipelines_created, 0, "empty");
+
+    add(&mut ui, "Proof");
+    ui.advance(0.1);
+    assert!(ui.bounds_of("wave").is_some(), "adding sends a wave");
+    assert_eq!(ui.draw()?.pipelines_created, 0, "with a ring and a wave");
     Ok(())
 }
 
@@ -405,6 +435,19 @@ fn example<T: View>(width: f32, height: f32, root: impl FnOnce() -> T) -> TestUi
     TestUiBuilder::default()
         .size(width, height)
         .fonts(bundled_fonts())
+        .build(root)
+}
+
+fn warmed_example<T: View>(
+    width: f32,
+    height: f32,
+    warmup: Warmup,
+    root: impl FnOnce() -> T,
+) -> TestUi {
+    TestUiBuilder::default()
+        .size(width, height)
+        .fonts(bundled_fonts())
+        .warm(warmup)
         .build(root)
 }
 

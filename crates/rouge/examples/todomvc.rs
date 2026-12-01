@@ -9,6 +9,8 @@ fn main() -> Result<(), AppError> {
         .title("Rouge • TodoMVC")
         .size(1000.0, 760.0);
     App::new()
+        .effect::<todo::Reading>()
+        .effect::<todo::Wave>()
         .window(options, || {
             provide_storage(app_storage("Rouge TodoMVC"));
             todo::todo_app()
