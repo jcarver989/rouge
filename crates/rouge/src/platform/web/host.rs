@@ -324,7 +324,7 @@ impl Host {
             descriptor.backends = backends;
             new_instance_with_webgpu_detection(descriptor).await
         };
-        let connected = connect(&mut shared, instance, target).await;
+        let connected = connect(&mut shared, instance, target, warmup).await;
         GPU.set(shared);
         let (gpu, surface) = connected?;
         let input = textarea(&document)?;
@@ -339,7 +339,7 @@ impl Host {
         let runtime = Runtime::with_waker(move || wake(id));
         let (messages, mailbox, events) = mailbox();
         let epoch = Instant::now();
-        let compositor = Inline::new(&gpu, mailbox, epoch, warmup.clone(), move || wake(id));
+        let compositor = Inline::new(&gpu, mailbox, epoch, move || wake(id));
         let driver = {
             let _entered = runtime.enter();
             let title = options.title;

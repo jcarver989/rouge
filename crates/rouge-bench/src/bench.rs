@@ -1,7 +1,7 @@
 use crate::error::BenchError;
 use crate::heap::total;
 use crate::scenarios::Case;
-use rouge::core::testing::{TestError, TestUi, TestUiBuilder};
+use rouge::core::testing::{TestUi, TestUiBuilder};
 use rouge::core::{FrameTiming, Wake};
 use rouge::prelude::*;
 use rouge::render::{RenderStats, Warmup};
@@ -23,7 +23,6 @@ pub(crate) struct Bench {
     wait: Vec<f64>,
     timings: Vec<FrameTiming>,
     build_ms: f64,
-    pipelines: u64,
 }
 
 impl Bench {
@@ -45,7 +44,7 @@ impl Bench {
             .build_with(root);
         ui.advance(FRAME);
         self.build_ms = elapsed(start);
-        self.pipelines += u64::from(ui.draw()?.pipelines_created);
+        warmed(ui.draw()?)?;
         ui.wait()?;
         self.ui = Some(ui);
         Ok(value)
@@ -62,9 +61,8 @@ impl Bench {
 
     pub(crate) fn setup<T>(&mut self, act: impl FnOnce(&mut TestUi) -> T) -> Result<T, BenchError> {
         let ui = self.ui()?;
-        let (value, render) = draw(ui, act)?;
+        let (value, _) = draw(ui, act)?;
         ui.wait()?;
-        self.pipelines += u64::from(render.pipelines_created);
         Ok(value)
     }
 
@@ -104,7 +102,6 @@ impl Bench {
         ] {
             *self.work.entry(name).or_default() += n;
         }
-        self.pipelines += u64::from(render.pipelines_created);
         self.cpu.push(cpu);
         self.wait.push(wait);
         self.timings.push(timing);
@@ -141,12 +138,6 @@ pub fn play(case: &Case) -> Result<Metrics, BenchError> {
         ..Bench::default()
     };
     case.run(&mut bench)?;
-    if bench.pipelines > 0 {
-        return Err(BenchError::PipelinesBuilt {
-            case: case.to_string(),
-            count: bench.pipelines,
-        });
-    }
     let frames = bench.cpu.len();
     if frames == 0 {
         return Err(BenchError::Report(format!("{case} measured no frames")));
@@ -211,15 +202,22 @@ fn elapsed(start: Instant) -> f64 {
 fn measured_frame<T>(
     ui: &mut TestUi,
     act: impl FnOnce(&mut TestUi) -> T,
-) -> Result<(T, RenderStats), TestError> {
+) -> Result<(T, RenderStats), BenchError> {
     draw(ui, act)
 }
 
 fn draw<T>(
     ui: &mut TestUi,
     act: impl FnOnce(&mut TestUi) -> T,
-) -> Result<(T, RenderStats), TestError> {
+) -> Result<(T, RenderStats), BenchError> {
     let value = act(ui);
     ui.advance(FRAME);
-    Ok((value, ui.draw()?))
+    Ok((value, warmed(ui.draw()?)?))
+}
+
+fn warmed(stats: RenderStats) -> Result<RenderStats, BenchError> {
+    match stats.pipelines_created {
+        0 => Ok(stats),
+        count => Err(BenchError::PipelinesBuilt(count)),
+    }
 }

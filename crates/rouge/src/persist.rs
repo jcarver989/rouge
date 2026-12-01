@@ -227,11 +227,6 @@ pub fn config_dir(name: &str) -> Option<PathBuf> {
     Current::config_dir(name)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub fn cache_dir(name: &str) -> Option<PathBuf> {
-    Current::cache_dir(name)
-}
-
 #[cfg(target_arch = "wasm32")]
 pub struct LocalStorage {
     prefix: String,

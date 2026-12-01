@@ -1,9 +1,8 @@
 mod model;
-mod rings;
+pub(crate) mod rings;
 mod tokens;
 
 use model::{Filter, Todos};
-pub(crate) use rings::{Reading, Wave};
 use rings::{Touch, ring_field};
 use rouge::core::presentation;
 use rouge::prelude::*;

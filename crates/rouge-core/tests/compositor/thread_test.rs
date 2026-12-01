@@ -1,6 +1,4 @@
-use rouge_core::{
-    CompositorEvent, Layers, Message, Rect, Warmup, WindowConfig, WindowId, mailbox, spawn,
-};
+use rouge_core::{CompositorEvent, Layers, Message, Rect, WindowConfig, WindowId, mailbox, spawn};
 use rouge_render::Target;
 use rouge_render::headless::headless_gpu;
 use std::error::Error;
@@ -18,15 +16,7 @@ fn commits_cross_to_the_compositor_thread_and_are_acknowledged() -> Result<(), B
     let wake = move || {
         let _ = woken.send(());
     };
-    let warmup = Warmup::builtin();
-    let thread = spawn(
-        gpu.clone(),
-        messages.clone(),
-        mailbox,
-        Instant::now(),
-        warmup,
-        wake,
-    )?;
+    let thread = spawn(gpu.clone(), messages.clone(), mailbox, Instant::now(), wake)?;
     let config = WindowConfig {
         width: 32,
         height: 32,

@@ -269,22 +269,11 @@ fn an_idle_compositor_warms_one_pipeline_per_turn_after_the_first_frame() -> Tes
         stage.frame(1.0);
         turns += 1;
     }
-    assert_eq!(turns, 6, "the rest of the seven built-in shaders");
+    assert_eq!(turns, 7, "one per built-in shader");
     assert_eq!(stage.actor.next_wake(1.0), None, "and then it idles");
 
     stage.effect(stage.child, EffectSlot::Backdrop, &Glass::new(), false);
     assert_eq!(stage.draw().pipelines_created, 0);
-    Ok(())
-}
-
-#[test]
-fn an_unwarmed_compositor_builds_a_pipeline_on_the_frame_that_first_needs_it() -> TestResult {
-    let mut stage = StageBuilder::default().child(square()).build()?;
-    stage.frame(0.0);
-    assert_eq!(stage.actor.next_wake(1.0), None, "nothing to warm");
-
-    stage.effect(stage.child, EffectSlot::Backdrop, &Glass::new(), false);
-    assert_eq!(stage.draw().pipelines_created, 1);
     Ok(())
 }
 

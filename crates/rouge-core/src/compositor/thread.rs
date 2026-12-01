@@ -1,6 +1,6 @@
 use super::actor::{CompositorActor, Message};
 use super::link::Mailbox;
-use rouge_render::{Gpu, Surfaces, Target, Warmup};
+use rouge_render::{Gpu, Surfaces, Target};
 use std::io;
 use std::ops::ControlFlow;
 use std::sync::mpsc::{RecvTimeoutError, Sender};
@@ -21,14 +21,13 @@ pub fn spawn(
     messages: Sender<Message>,
     mailbox: Mailbox,
     epoch: Instant,
-    warmup: Warmup,
     wake: impl Fn() + Send + 'static,
 ) -> Result<JoinHandle<Vec<Target>>, ThreadError> {
     let run = move || {
         let surfaces = Surfaces::new(&gpu).with_waker(move || {
             let _ = messages.send(Message::Wake);
         });
-        let mut actor = CompositorActor::new(gpu, surfaces).with_warmup(warmup);
+        let mut actor = CompositorActor::new(gpu, surfaces);
         loop {
             let now = epoch.elapsed().as_secs_f64();
             let first = match actor.next_wake(now) {
@@ -49,7 +48,6 @@ pub fn spawn(
                 ControlFlow::Continue(_) => wake(),
             }
         }
-        actor.save_pipeline_cache();
         actor.into_targets()
     };
     Ok(Builder::new().name("rouge-compositor".into()).spawn(run)?)

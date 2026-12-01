@@ -19,8 +19,8 @@ pub enum BenchError {
     },
     #[error("the scenario measured before mounting a view")]
     NotMounted,
-    #[error("{case} built {count} render pipelines mid-frame; warm them up before the first frame")]
-    PipelinesBuilt { case: String, count: u64 },
+    #[error("a frame built {0} render pipelines; warm them up before the first frame")]
+    PipelinesBuilt(u32),
     #[error("invalid benchmark report: {0}")]
     Report(String),
     #[error("worker failed for {0}")]

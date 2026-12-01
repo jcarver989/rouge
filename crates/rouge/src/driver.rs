@@ -8,8 +8,6 @@ use rouge_core::{
 };
 use rouge_render::{Gpu, Point, Size, Surfaces, Target, Warmup};
 use std::borrow::Cow;
-#[cfg(not(target_arch = "wasm32"))]
-use std::path::Path;
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "android")]
 use std::sync::mpsc::{Receiver, channel};
@@ -21,7 +19,7 @@ pub(crate) async fn connect(
     shared: &mut Option<(Instance, Gpu)>,
     instance: impl Future<Output = Instance>,
     target: impl Into<SurfaceTarget<'static>>,
-    #[cfg(not(target_arch = "wasm32"))] pipeline_cache: Option<&Path>,
+    warmup: &Warmup,
 ) -> Result<(Gpu, Surface<'static>), AppError> {
     let instance = match shared.as_ref() {
         Some((instance, _)) => instance.clone(),
@@ -33,11 +31,7 @@ pub(crate) async fn connect(
         Some(_) if cfg!(not(target_arch = "wasm32")) => return Err(AppError::UnsupportedSurface),
         _ => {
             let gpu = Gpu::new(instance.clone(), Some(&surface)).await?;
-            #[cfg(not(target_arch = "wasm32"))]
-            let gpu = match pipeline_cache {
-                Some(dir) => gpu.with_pipeline_cache(dir),
-                None => gpu,
-            };
+            let gpu = gpu.with_warmup(warmup.clone());
             shared.get_or_insert((instance, gpu.clone()));
             gpu
         }
@@ -68,12 +62,11 @@ impl Inline {
         gpu: &Gpu,
         mailbox: Mailbox,
         epoch: Instant,
-        warmup: Warmup,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let surfaces = Surfaces::new(gpu).with_waker(wake);
         Inline {
-            actor: CompositorActor::new(gpu.clone(), surfaces).with_warmup(warmup),
+            actor: CompositorActor::new(gpu.clone(), surfaces),
             mailbox,
             epoch,
         }
@@ -83,11 +76,6 @@ impl Inline {
         let now = self.epoch.elapsed().as_secs_f64();
         let _ = self.mailbox.turn(&mut self.actor, now);
         self.next_wake()
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn close(&self) {
-        self.actor.save_pipeline_cache();
     }
 
     pub(crate) fn next_wake(&mut self) -> Option<Instant> {

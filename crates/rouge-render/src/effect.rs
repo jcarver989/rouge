@@ -140,7 +140,7 @@ impl EffectInstance {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Warmup {
-    shaders: Vec<&'static str>,
+    pub(crate) shaders: Vec<&'static str>,
 }
 
 impl Warmup {
@@ -156,15 +156,8 @@ impl Warmup {
     }
 
     pub fn effect<T: ShaderEffect>(mut self) -> Self {
-        let wgsl = T::WGSL;
-        if !self.shaders.iter().any(|known| same_source(known, wgsl)) {
-            self.shaders.push(wgsl);
-        }
+        self.shaders.push(T::WGSL);
         self
-    }
-
-    pub(crate) fn shaders(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.shaders.iter().copied()
     }
 }
 

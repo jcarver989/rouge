@@ -86,24 +86,12 @@ pub(crate) trait Platform {
 
     #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
     fn config_dir(name: &str) -> Option<PathBuf> {
-        xdg_dir("XDG_CONFIG_HOME", name).or_else(|| Self::default_config_dir(name))
+        var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join(name.to_lowercase()))
+            .or_else(|| Self::default_config_dir(name))
     }
-
-    #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
-    fn default_cache_dir(name: &str) -> Option<PathBuf>;
-
-    #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
-    fn cache_dir(name: &str) -> Option<PathBuf> {
-        xdg_dir("XDG_CACHE_HOME", name).or_else(|| Self::default_cache_dir(name))
-    }
-}
-
-#[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
-fn xdg_dir(variable: &str, name: &str) -> Option<PathBuf> {
-    var_os(variable)
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name.to_lowercase()))
 }
 
 pub(crate) fn log(message: &str) {

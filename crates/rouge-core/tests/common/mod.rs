@@ -102,9 +102,8 @@ impl StageBuilder {
     }
 
     pub(crate) fn build(self) -> Result<Stage, GpuError> {
-        let gpu = headless_gpu()?;
-        let mut actor =
-            CompositorActor::new(gpu.clone(), Surfaces::new(&gpu)).with_warmup(self.warmup);
+        let gpu = headless_gpu()?.with_warmup(self.warmup);
+        let mut actor = CompositorActor::new(gpu.clone(), Surfaces::new(&gpu));
         actor.handle(Message::Open(
             WINDOW,
             Target::offscreen(&gpu, CONFIG.width, CONFIG.height),

@@ -23,7 +23,6 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::env::var;
 use std::mem::take;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -71,7 +70,6 @@ pub(crate) fn run(app: App) -> Result<(), AppError> {
         bar,
         fonts: app.fonts,
         warmup: app.warmup,
-        pipeline_cache: app.pipeline_cache,
         profile,
         windows: Vec::new(),
         commands: Vec::new(),
@@ -99,7 +97,6 @@ struct Runner {
     bar: bool,
     fonts: Vec<Cow<'static, [u8]>>,
     warmup: Warmup,
-    pipeline_cache: Option<PathBuf>,
     profile: ProfileSettings,
     windows: Vec<WindowState>,
     commands: Vec<WindowCommand>,
@@ -137,15 +134,15 @@ impl Runner {
                 display,
             ))
         };
-        let cache = self.pipeline_cache.as_deref();
-        let (gpu, surface) = block_on(connect(&mut self.gpu, instance, window.clone(), cache))?;
+        let connecting = connect(&mut self.gpu, instance, window.clone(), &self.warmup);
+        let (gpu, surface) = block_on(connecting)?;
         let waker = self.waker.clone();
         let wake = move || {
             let _ = waker.send_event(None);
         };
         let compositor = match &self.compositor {
             Some(compositor) => compositor,
-            None => (self.compositor).insert(Compositing::open(&gpu, self.warmup.clone(), wake)?),
+            None => (self.compositor).insert(Compositing::open(&gpu, wake)?),
         };
         let physical = Current::surface_size(&window);
         let chrome = !Current::MOBILE

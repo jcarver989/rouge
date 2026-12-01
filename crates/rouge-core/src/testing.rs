@@ -235,11 +235,9 @@ impl TestUi {
             visible: true,
         };
         if self.actor.is_none() {
-            let gpu = headless_gpu()?;
+            let gpu = headless_gpu()?.with_warmup(take(&mut self.warmup));
             let target = Target::offscreen(&gpu, config.width, config.height);
-            let warmup = take(&mut self.warmup);
-            let mut actor =
-                CompositorActor::new(gpu.clone(), Surfaces::new(&gpu)).with_warmup(warmup);
+            let mut actor = CompositorActor::new(gpu.clone(), Surfaces::new(&gpu));
             actor.handle(Message::Open(WINDOW, target, config));
             actor.finish_warmup();
             self.actor = Some(actor);
