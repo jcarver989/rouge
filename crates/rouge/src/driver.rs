@@ -8,6 +8,8 @@ use rouge_core::{
 };
 use rouge_render::{Gpu, Point, Size, Surfaces, Target, Warmup};
 use std::borrow::Cow;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "android")]
 use std::sync::mpsc::{Receiver, channel};
@@ -19,6 +21,7 @@ pub(crate) async fn connect(
     shared: &mut Option<(Instance, Gpu)>,
     instance: impl Future<Output = Instance>,
     target: impl Into<SurfaceTarget<'static>>,
+    #[cfg(not(target_arch = "wasm32"))] pipeline_cache: Option<&Path>,
 ) -> Result<(Gpu, Surface<'static>), AppError> {
     let instance = match shared.as_ref() {
         Some((instance, _)) => instance.clone(),
@@ -30,6 +33,11 @@ pub(crate) async fn connect(
         Some(_) if cfg!(not(target_arch = "wasm32")) => return Err(AppError::UnsupportedSurface),
         _ => {
             let gpu = Gpu::new(instance.clone(), Some(&surface)).await?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let gpu = match pipeline_cache {
+                Some(dir) => gpu.with_pipeline_cache(dir),
+                None => gpu,
+            };
             shared.get_or_insert((instance, gpu.clone()));
             gpu
         }

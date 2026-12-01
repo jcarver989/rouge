@@ -48,6 +48,15 @@ impl Platform for Desktop {
             home_dir().map(|home| home.join(".config").join(name.to_lowercase()))
         }
     }
+
+    #[cfg(feature = "persist")]
+    fn default_cache_dir(name: &str) -> Option<PathBuf> {
+        if cfg!(target_os = "windows") {
+            var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join(name).join("cache"))
+        } else {
+            home_dir().map(|home| home.join(".cache").join(name.to_lowercase()))
+        }
+    }
 }
 
 impl WinitPlatform for Desktop {

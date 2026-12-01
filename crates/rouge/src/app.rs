@@ -6,6 +6,8 @@ use rouge_render::{GpuError, Size};
 use rouge_widgets::{bundled_effects, bundled_fonts};
 use std::borrow::Cow;
 use std::mem::take;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
 use thiserror::Error;
 #[cfg(feature = "tokio-rt")]
 use tokio::runtime::Handle;
@@ -108,6 +110,8 @@ pub struct App {
     pub(crate) icon: Option<Cow<'static, [u8]>>,
     pub(crate) fonts: Vec<Cow<'static, [u8]>>,
     pub(crate) warmup: Warmup,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) pipeline_cache: Option<PathBuf>,
     #[cfg(feature = "tokio-rt")]
     pub(crate) tokio: Option<Handle>,
     pub(crate) platform: Options,
@@ -122,6 +126,8 @@ impl Default for App {
             icon: None,
             fonts: bundled_fonts().map(Cow::Borrowed).collect(),
             warmup: bundled_effects(Warmup::builtin()),
+            #[cfg(not(target_arch = "wasm32"))]
+            pipeline_cache: None,
             #[cfg(feature = "tokio-rt")]
             tokio: None,
             platform: Options::default(),
@@ -156,6 +162,12 @@ impl App {
 
     pub fn effect<T: ShaderEffect>(mut self) -> Self {
         self.warmup = take(&mut self.warmup).effect::<T>();
+        self
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pipeline_cache(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.pipeline_cache = Some(dir.into());
         self
     }
 

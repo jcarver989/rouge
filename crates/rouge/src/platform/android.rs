@@ -67,6 +67,12 @@ impl Platform for Android {
         Some(dir.join(name.to_lowercase()))
     }
 
+    #[cfg(feature = "persist")]
+    fn default_cache_dir(name: &str) -> Option<PathBuf> {
+        let files = APP.get()?.internal_data_path()?;
+        Some(files.parent()?.join("cache").join(name.to_lowercase()))
+    }
+
     #[cfg(feature = "open-url")]
     fn open_url(url: &str) -> Result<(), IoError> {
         java(|env, activity| {

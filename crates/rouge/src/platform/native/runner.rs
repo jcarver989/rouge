@@ -23,6 +23,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::env::var;
 use std::mem::take;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -70,6 +71,7 @@ pub(crate) fn run(app: App) -> Result<(), AppError> {
         bar,
         fonts: app.fonts,
         warmup: app.warmup,
+        pipeline_cache: app.pipeline_cache,
         profile,
         windows: Vec::new(),
         commands: Vec::new(),
@@ -97,6 +99,7 @@ struct Runner {
     bar: bool,
     fonts: Vec<Cow<'static, [u8]>>,
     warmup: Warmup,
+    pipeline_cache: Option<PathBuf>,
     profile: ProfileSettings,
     windows: Vec<WindowState>,
     commands: Vec<WindowCommand>,
@@ -134,7 +137,8 @@ impl Runner {
                 display,
             ))
         };
-        let (gpu, surface) = block_on(connect(&mut self.gpu, instance, window.clone()))?;
+        let cache = self.pipeline_cache.as_deref();
+        let (gpu, surface) = block_on(connect(&mut self.gpu, instance, window.clone(), cache))?;
         let waker = self.waker.clone();
         let wake = move || {
             let _ = waker.send_event(None);

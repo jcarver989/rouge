@@ -58,6 +58,11 @@ impl Platform for MacOs {
     fn default_config_dir(name: &str) -> Option<PathBuf> {
         home_dir().map(|home| home.join("Library/Application Support").join(name))
     }
+
+    #[cfg(feature = "persist")]
+    fn default_cache_dir(name: &str) -> Option<PathBuf> {
+        home_dir().map(|home| home.join("Library/Caches").join(name))
+    }
 }
 
 impl WinitPlatform for MacOs {
