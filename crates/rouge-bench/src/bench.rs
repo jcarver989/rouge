@@ -4,8 +4,8 @@ use crate::scenarios::Case;
 use rouge::core::testing::{TestError, TestUi, TestUiBuilder};
 use rouge::core::{FrameTiming, Wake};
 use rouge::prelude::*;
-use rouge::render::RenderStats;
-use rouge::widgets::bundled_fonts;
+use rouge::render::{RenderStats, Warmup};
+use rouge::widgets::{bundled_effects, bundled_fonts};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,7 @@ pub(crate) struct Bench {
     wait: Vec<f64>,
     timings: Vec<FrameTiming>,
     build_ms: f64,
+    pipelines: u64,
 }
 
 impl Bench {
@@ -40,10 +41,11 @@ impl Bench {
             .scale(2.0)
             .clear(Color::BLACK)
             .fonts(bundled_fonts())
+            .warm(bundled_effects(Warmup::builtin()))
             .build_with(root);
         ui.advance(FRAME);
         self.build_ms = elapsed(start);
-        ui.draw()?;
+        self.pipelines += u64::from(ui.draw()?.pipelines_created);
         ui.wait()?;
         self.ui = Some(ui);
         Ok(value)
@@ -60,8 +62,9 @@ impl Bench {
 
     pub(crate) fn setup<T>(&mut self, act: impl FnOnce(&mut TestUi) -> T) -> Result<T, BenchError> {
         let ui = self.ui()?;
-        let (value, _) = draw(ui, act)?;
+        let (value, render) = draw(ui, act)?;
         ui.wait()?;
+        self.pipelines += u64::from(render.pipelines_created);
         Ok(value)
     }
 
@@ -101,6 +104,7 @@ impl Bench {
         ] {
             *self.work.entry(name).or_default() += n;
         }
+        self.pipelines += u64::from(render.pipelines_created);
         self.cpu.push(cpu);
         self.wait.push(wait);
         self.timings.push(timing);
@@ -137,6 +141,12 @@ pub fn play(case: &Case) -> Result<Metrics, BenchError> {
         ..Bench::default()
     };
     case.run(&mut bench)?;
+    if bench.pipelines > 0 {
+        return Err(BenchError::PipelinesBuilt {
+            case: case.to_string(),
+            count: bench.pipelines,
+        });
+    }
     let frames = bench.cpu.len();
     if frames == 0 {
         return Err(BenchError::Report(format!("{case} measured no frames")));
