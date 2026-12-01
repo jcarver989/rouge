@@ -6,7 +6,7 @@ use rouge_core::{
     AnyView, Appearance, Clipboard, CompositorActor, CompositorEvent, InputKind, Mailbox, Menu,
     Message, Ui, Wake, WindowCommand, WindowConfig, WindowId,
 };
-use rouge_render::{Gpu, Point, Size, Surfaces, Target};
+use rouge_render::{Gpu, Point, Size, Surfaces, Target, Warmup};
 use std::borrow::Cow;
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "android")]
@@ -60,11 +60,12 @@ impl Inline {
         gpu: &Gpu,
         mailbox: Mailbox,
         epoch: Instant,
+        warmup: Warmup,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let surfaces = Surfaces::new(gpu).with_waker(wake);
         Inline {
-            actor: CompositorActor::new(gpu.clone(), surfaces),
+            actor: CompositorActor::new(gpu.clone(), surfaces).with_warmup(warmup),
             mailbox,
             epoch,
         }
@@ -74,6 +75,11 @@ impl Inline {
         let now = self.epoch.elapsed().as_secs_f64();
         let _ = self.mailbox.turn(&mut self.actor, now);
         self.next_wake()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn close(&self) {
+        self.actor.save_pipeline_cache();
     }
 
     pub(crate) fn next_wake(&mut self) -> Option<Instant> {

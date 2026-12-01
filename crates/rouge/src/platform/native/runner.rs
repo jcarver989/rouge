@@ -18,7 +18,7 @@ use rouge_core::{
 use rouge_reactive::Runtime;
 #[cfg(feature = "tokio-rt")]
 use rouge_reactive::set_tokio;
-use rouge_render::{Gpu, Point, Target};
+use rouge_render::{Gpu, Point, Target, Warmup};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::env::var;
@@ -69,6 +69,7 @@ pub(crate) fn run(app: App) -> Result<(), AppError> {
         menus,
         bar,
         fonts: app.fonts,
+        warmup: app.warmup,
         profile,
         windows: Vec::new(),
         commands: Vec::new(),
@@ -95,6 +96,7 @@ struct Runner {
     menus: Vec<Menu>,
     bar: bool,
     fonts: Vec<Cow<'static, [u8]>>,
+    warmup: Warmup,
     profile: ProfileSettings,
     windows: Vec<WindowState>,
     commands: Vec<WindowCommand>,
@@ -139,7 +141,7 @@ impl Runner {
         };
         let compositor = match &self.compositor {
             Some(compositor) => compositor,
-            None => (self.compositor).insert(Compositing::open(&gpu, wake)?),
+            None => (self.compositor).insert(Compositing::open(&gpu, self.warmup.clone(), wake)?),
         };
         let physical = Current::surface_size(&window);
         let chrome = !Current::MOBILE

@@ -5,8 +5,8 @@ use rouge_core::testing::{
     BLUE, LINEAR, RED, TestError, TestResult, TestUi, TestUiBuilder, WHITE, assert_near,
 };
 use rouge_core::{
-    Color, Keyframes, Menu, MenuItem, Point, PointerButton, Rect, Styled, canvas, div, dynamic,
-    scroll,
+    Color, Glass, Keyframes, Menu, MenuItem, Point, PointerButton, Rect, Styled, Warmup, canvas,
+    div, dynamic, scroll, show,
 };
 use rouge_reactive::{Runtime, signal};
 use std::assert_matches;
@@ -231,6 +231,43 @@ fn a_frame_that_changes_no_pixels_is_drawn_but_not_presented() -> TestResult {
     ui.advance(0.0);
     assert_eq!(ui.draw()?.presented, 1, "a changed frame is shown again");
     assert_eq!(ui.pixel(5, 5)?, [0, 0, 255, 255]);
+    Ok(())
+}
+
+#[test]
+fn opening_a_glass_panel_after_warm_up_builds_no_pipelines() -> TestResult {
+    let _rt = Runtime::new().enter();
+    let open = signal(false);
+    let panel = || div().size(40.0).backdrop(Glass::new());
+    let mut ui = TestUiBuilder::default()
+        .warm(Warmup::builtin())
+        .build(move || {
+            div()
+                .size_full()
+                .bg(Color::RED)
+                .child(show(move || open.get(), panel))
+        });
+    assert_eq!(ui.draw()?.pipelines_created, 0, "closed");
+
+    open.set(true);
+    ui.advance(0.0);
+    let opened = ui.draw()?;
+    assert_eq!(opened.backdrop_blurs, 1, "the panel is drawn");
+    assert_eq!(opened.pipelines_created, 0);
+    Ok(())
+}
+
+#[test]
+fn opening_a_glass_panel_without_warm_up_builds_its_pipeline_mid_frame() -> TestResult {
+    let _rt = Runtime::new().enter();
+    let open = signal(false);
+    let panel = || div().size(40.0).backdrop(Glass::new());
+    let mut ui = TestUi::new(move || div().size_full().child(show(move || open.get(), panel)));
+    ui.draw()?;
+
+    open.set(true);
+    ui.advance(0.0);
+    assert_eq!(ui.draw()?.pipelines_created, 1);
     Ok(())
 }
 

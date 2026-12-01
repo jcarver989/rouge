@@ -6,13 +6,15 @@ use rouge_render::GpuError;
 use rouge_render::headless::{Image, read_texture};
 use rouge_render::{
     Acquire, Color, Command, Gpu, RenderMemory, RenderStats, Renderer, SurfaceId, SurfaceStatus,
-    Surfaces, Target, Viewport,
+    Surfaces, Target, Viewport, Warmup,
 };
 use std::mem::take;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
+use tracing::warn;
 use tracing::{trace, trace_span};
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
@@ -76,6 +78,10 @@ impl Window {
         change.map(|at| at.max(self.due_at()))
     }
 
+    fn due(&self, now: f64) -> bool {
+        self.wake_at(now).is_some_and(|at| at <= now)
+    }
+
     fn due_at(&self) -> f64 {
         self.presented.map_or(f64::NEG_INFINITY, |at| {
             at + self.config.interval.as_secs_f64() * 0.75
@@ -100,6 +106,7 @@ pub struct CompositorActor {
     status: Sender<Status>,
     statuses: Receiver<Status>,
     stats: RenderStats,
+    warmup: Warmup,
 }
 
 impl CompositorActor {
@@ -113,7 +120,13 @@ impl CompositorActor {
             status,
             statuses,
             stats: RenderStats::default(),
+            warmup: Warmup::default(),
         }
+    }
+
+    pub fn with_warmup(mut self, warmup: Warmup) -> Self {
+        self.warmup = warmup;
+        self
     }
 
     pub fn into_targets(self) -> Vec<Target> {
@@ -155,7 +168,8 @@ impl CompositorActor {
     pub fn handle(&mut self, message: Message) {
         match message {
             Message::Open(id, target, config) => {
-                let renderer = Renderer::new(&self.gpu, target.format());
+                let mut renderer = Renderer::new(&self.gpu, target.format());
+                renderer.warm(&self.warmup);
                 self.windows.retain(|open| open.id != id);
                 self.windows.push(Window {
                     id,
@@ -253,18 +267,56 @@ impl CompositorActor {
                 .as_secs_f64()
         });
         let wanting = self.windows.iter().filter_map(|window| window.wake_at(now));
-        wanting.chain(maintain).reduce(f64::min)
+        let warming = self.warming();
+        (wanting.chain(maintain).chain(warming.then_some(now))).reduce(f64::min)
     }
 
     pub fn frame(&mut self, now: f64) {
         self.latch();
         for index in 0..self.windows.len() {
-            let window = &self.windows[index];
-            if window.wake_at(now).is_some_and(|at| at <= now) {
+            if self.windows[index].due(now) {
                 self.present(index, now);
             }
         }
+        self.warm(now);
         self.finish();
+    }
+
+    pub fn save_pipeline_cache(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(error) = self.gpu.save_pipeline_cache() {
+            warn!(target: "rouge::render", %error, "failed to save the pipeline cache");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn finish_warmup(&mut self) {
+        for window in &mut self.windows {
+            while window.renderer.is_warming() {
+                window.renderer.warm_next();
+            }
+        }
+    }
+
+    fn warming(&self) -> bool {
+        self.windows
+            .iter()
+            .any(|window| window.renderer.is_warming())
+    }
+
+    fn warm(&mut self, now: f64) {
+        if self.windows.iter().any(|window| window.due(now)) {
+            return;
+        }
+        let mut renderers = self.windows.iter_mut().map(|window| &mut window.renderer);
+        let Some(renderer) = renderers.find(|renderer| renderer.is_warming()) else {
+            return;
+        };
+        let _warm = trace_span!("warm").entered();
+        renderer.warm_next();
+        if !self.warming() {
+            self.save_pipeline_cache();
+        }
     }
 
     pub fn draw(&mut self, window: WindowId, now: f64) {

@@ -1,6 +1,8 @@
 use crate::common::{Stage, StageBuilder, WINDOW, square};
 use rouge_core::testing::{LINEAR, TestResult};
-use rouge_core::{CompositorEvent, Keyframes, LayerProp, Message, MotionId};
+use rouge_core::{
+    CompositorEvent, EffectSlot, Glass, Keyframes, LayerProp, Message, MotionId, Warmup,
+};
 use rouge_render::headless::assert_near;
 use std::error::Error;
 
@@ -250,6 +252,39 @@ fn an_attached_target_shows_what_was_committed_while_detached() -> TestResult {
         "moved square",
     );
     assert_eq!(stage.actor.next_wake(0.2), None, "and then it idles");
+    Ok(())
+}
+
+#[test]
+fn an_idle_compositor_warms_one_pipeline_per_turn_after_the_first_frame() -> TestResult {
+    let mut stage = StageBuilder::default()
+        .child(square())
+        .warm(Warmup::builtin())
+        .build()?;
+    stage.frame(0.0);
+    assert_eq!(stage.presented(), 1, "the first frame does not wait");
+
+    let mut turns = 0;
+    while stage.actor.next_wake(1.0) == Some(1.0) && turns < 20 {
+        stage.frame(1.0);
+        turns += 1;
+    }
+    assert_eq!(turns, 6, "the rest of the seven built-in shaders");
+    assert_eq!(stage.actor.next_wake(1.0), None, "and then it idles");
+
+    stage.effect(stage.child, EffectSlot::Backdrop, &Glass::new(), false);
+    assert_eq!(stage.draw().pipelines_created, 0);
+    Ok(())
+}
+
+#[test]
+fn an_unwarmed_compositor_builds_a_pipeline_on_the_frame_that_first_needs_it() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    assert_eq!(stage.actor.next_wake(1.0), None, "nothing to warm");
+
+    stage.effect(stage.child, EffectSlot::Backdrop, &Glass::new(), false);
+    assert_eq!(stage.draw().pipelines_created, 1);
     Ok(())
 }
 
