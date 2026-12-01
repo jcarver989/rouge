@@ -4,8 +4,9 @@ use crate::common::{
 };
 use rouge_render::headless::{Image, assert_near};
 use rouge_render::{
-    Affine, Color, Command, Corners, DrawList, DrawLists, Edges, EffectDraw, Glass, Glyph,
-    GpuError, Group, ImageData, ImageQuad, LayerDraw, ListKey, Point, Quad, Rect, Shadow,
+    Affine, BackdropBlur, BlendMode, Blur, Color, ColorMatrix, Command, Corners, DrawList,
+    DrawLists, Edges, EffectDraw, Glass, Glyph, GpuError, Group, ImageData, ImageQuad, Inputs,
+    LayerDraw, ListKey, Mask, Point, Quad, Rect, ShaderEffect, Shadow, Warmup,
 };
 use std::error::Error;
 use std::f32::consts::FRAC_PI_4;
@@ -1260,6 +1261,57 @@ fn alpha_images_are_masks_filled_with_the_tint_and_straight_alpha_is_premultipli
     );
     Ok(())
 }
+
+#[test]
+fn each_effect_shader_builds_its_pipeline_once_on_first_draw() -> Result<(), GpuError> {
+    let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
+    let mark = canvas.add(square(Color::RED));
+    let commands = every_builtin_effect(mark);
+
+    let first = canvas.commands_frame(&commands);
+    assert_eq!(
+        first.pipelines_created, 6,
+        "passthrough, mask, color matrix, blend, glass and backdrop blur"
+    );
+    let second = canvas.commands_frame(&commands);
+    assert_eq!(second.pipelines_created, 0, "every pipeline is reused");
+    Ok(())
+}
+
+#[test]
+fn warmed_builtin_effects_build_no_pipelines_mid_frame() -> Result<(), GpuError> {
+    let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
+    canvas.warm(&Warmup::builtin());
+    let mark = canvas.add(square(Color::RED));
+
+    let stats = canvas.commands_frame(&every_builtin_effect(mark));
+    assert_eq!(stats.pipelines_created, 0);
+    Ok(())
+}
+
+#[test]
+fn registered_custom_effects_are_warmed_with_the_builtins() -> Result<(), GpuError> {
+    let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
+    canvas.warm(&Warmup::builtin().effect::<Invert>());
+    let mark = canvas.add(square(Color::RED));
+
+    let stats = canvas.commands_frame(&grouped(mark, 1, EffectDraw::new(&Invert, Rect::ZERO)));
+    assert_eq!(stats.pipelines_created, 0);
+    Ok(())
+}
+
+#[test]
+fn an_effect_with_the_same_source_as_a_warmed_one_shares_its_pipeline() -> Result<(), GpuError> {
+    let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
+    canvas.warm(&Warmup::builtin());
+    let mark = canvas.add(square(Color::RED));
+
+    let twin = EffectDraw::new(&PassthroughTwin, Rect::ZERO);
+    let stats = canvas.commands_frame(&grouped(mark, 1, twin));
+    assert_eq!(stats.pipelines_created, 0);
+    Ok(())
+}
+
 fn checker() -> Result<ImageData, Box<dyn Error>> {
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     Ok(ImageData::rgba8(2, 2, [red, blue, blue, red].concat())?)
@@ -1307,6 +1359,63 @@ fn moved(list: ListKey, x: f32, y: f32) -> LayerDraw {
 
 fn square(color: Color) -> DrawList {
     quads([Quad::new(Rect::new(10.0, 10.0, 20.0, 20.0), color)])
+}
+
+fn grouped(mark: ListKey, key: u64, effect: EffectDraw) -> Vec<Command> {
+    let group = Group {
+        key,
+        signature: key,
+        bounds: Rect::new(0.0, 0.0, 40.0, 40.0),
+        offset: (0, 0),
+        opacity: 1.0,
+        scissor: None,
+        transform: Affine::IDENTITY,
+        effect: Some(effect),
+        len: 1,
+    };
+    vec![Command::Group(group), Command::Draw(LayerDraw::new(mark))]
+}
+
+fn every_builtin_effect(mark: ListKey) -> Vec<Command> {
+    let content = [
+        EffectDraw::new(&Blur::new(2.0), Rect::ZERO),
+        EffectDraw::new(&Mask::shape(), Rect::ZERO),
+        EffectDraw::new(&ColorMatrix::grayscale(), Rect::ZERO),
+        EffectDraw::new(&BlendMode::Multiply, Rect::ZERO),
+    ];
+    let backdrops = [
+        EffectDraw::new(&Glass::new(), Rect::new(0.0, 0.0, 30.0, 30.0)),
+        EffectDraw::new(&BackdropBlur::new(4.0), Rect::new(30.0, 30.0, 30.0, 30.0)),
+    ];
+    let groups = (1..)
+        .zip(content)
+        .flat_map(|(key, effect)| grouped(mark, key, effect));
+    let layers = backdrops.map(|effect| {
+        Command::Draw(LayerDraw {
+            backdrop: Some(effect),
+            ..LayerDraw::default()
+        })
+    });
+    groups.chain(layers).collect()
+}
+
+struct Invert;
+
+impl ShaderEffect for Invert {
+    const WGSL: &'static str = "
+        fn effect(in: EffectInput) -> vec4<f32> {
+            let content = sample_content(in.local);
+            return vec4<f32>(content.a - content.rgb, content.a);
+        }
+    ";
+    const INPUTS: Inputs = Inputs::CONTENT;
+}
+
+struct PassthroughTwin;
+
+impl ShaderEffect for PassthroughTwin {
+    const WGSL: &'static str = include_str!("../src/shaders/passthrough.wgsl");
+    const INPUTS: Inputs = Inputs::CONTENT;
 }
 
 const INSTANCE_BYTES: u64 = 84;

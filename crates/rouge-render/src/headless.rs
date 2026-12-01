@@ -1,7 +1,7 @@
 use crate::gpu::create_texture;
 use crate::{
     Atlas, Color, Gpu, GpuError, Rect, RenderMemory, RenderStats, Renderer, Scene, Surfaces,
-    Viewport,
+    Viewport, Warmup,
 };
 use image::ExtendedColorType::Rgba8;
 use image::codecs::png::PngEncoder;
@@ -108,6 +108,13 @@ impl Headless {
 
     pub fn surfaces(&mut self) -> &mut Surfaces {
         &mut self.surfaces
+    }
+
+    pub fn warm(&mut self, warmup: &Warmup) {
+        self.renderer.warm(warmup);
+        while self.renderer.is_warming() {
+            self.renderer.warm_next();
+        }
     }
 
     pub fn render(&mut self, clear: Color, scene: Scene<'_>, atlas: &mut Atlas) -> RenderStats {

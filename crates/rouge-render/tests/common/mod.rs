@@ -3,7 +3,7 @@
 use rouge_render::headless::{Headless, Image};
 use rouge_render::{
     Atlas, Color, Command, DrawList, DrawLists, EffectDraw, Glass, GpuError, LayerDraw, ListKey,
-    Quad, Rect, RenderMemory, RenderStats, Scene, Viewport,
+    Quad, Rect, RenderMemory, RenderStats, Scene, Viewport, Warmup,
 };
 use std::error::Error;
 
@@ -31,6 +31,10 @@ impl Canvas {
             lists: DrawLists::new(),
             commands: Vec::new(),
         })
+    }
+
+    pub(crate) fn warm(&mut self, warmup: &Warmup) {
+        self.headless.warm(warmup);
     }
 
     pub(crate) fn atlas(&mut self) -> &mut Atlas {
