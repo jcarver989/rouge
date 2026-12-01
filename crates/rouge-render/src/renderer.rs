@@ -1,10 +1,10 @@
 use crate::atlas::INITIAL_HEIGHT;
 use crate::effect::{EffectDraw, PASSTHROUGH_WGSL, Passthrough, SurfaceSample, same_source};
-use crate::gpu::{PipelineDesc, begin_pass, create_pipeline, create_texture};
+use crate::gpu::{PipelineDesc, begin_pass, create_pipeline, create_texture, pipeline_cache};
 use crate::scene::{DrawList, DrawLists, Instance, ListKey};
 use crate::surface::{AlphaMode, BufferRef, Origin, SurfaceId, Surfaces};
 use crate::{
-    Affine, Atlas, AtlasUploads, Color, Corners, ImageData, ImageFormat, Inputs, Point, Rect,
+    Affine, Atlas, AtlasUploads, Color, Corners, Gpu, ImageData, ImageFormat, Inputs, Point, Rect,
     Warmup,
 };
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
@@ -20,11 +20,11 @@ use wgpu::{
     BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, BufferBinding,
     BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color as ClearColor,
     CommandEncoder, CommandEncoderDescriptor, Device, Extent3d, FilterMode, LoadOp, Origin3d,
-    PipelineLayout, PipelineLayoutDescriptor, Queue, RenderPass, RenderPipeline, Sampler,
-    SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource,
-    ShaderStages, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureFormat,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
-    VertexBufferLayout, VertexStepMode,
+    PipelineCache, PipelineLayout, PipelineLayoutDescriptor, Queue, RenderPass, RenderPipeline,
+    Sampler, SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderModuleDescriptor,
+    ShaderSource, ShaderStages, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
+    TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor,
+    TextureViewDimension, VertexBufferLayout, VertexStepMode,
 };
 
 const COMMON_WGSL: &str = include_str!("shaders/common.wgsl");
@@ -1177,6 +1177,7 @@ pub struct Renderer {
     effect_layout: PipelineLayout,
     effects: Vec<(&'static str, RenderPipeline)>,
     warming: VecDeque<&'static str>,
+    cache: Option<PipelineCache>,
     instances: Instances,
     groups: FxHashMap<u64, GroupTarget>,
     backdrops: Vec<BackdropTarget>,
@@ -1193,7 +1194,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(device: &Device, queue: &Queue, format: TextureFormat) -> Self {
+    pub fn new(gpu: &Gpu, format: TextureFormat) -> Self {
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let cache = pipeline_cache(gpu);
         let records_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("rouge records layout"),
             entries: &[BindGroupLayoutEntry {
@@ -1259,6 +1262,7 @@ impl Renderer {
                     step_mode: VertexStepMode::Instance,
                     attributes: &Instance::ATTRIBUTES,
                 })],
+                cache,
             },
         );
         let fullscreen_module = shader_module(device, "rouge fullscreen", FULLSCREEN_WGSL);
@@ -1272,6 +1276,7 @@ impl Renderer {
                     format,
                     blend: None,
                     buffers: &[],
+                    cache,
                 },
             )
         };
@@ -1294,6 +1299,7 @@ impl Renderer {
             effect_layout,
             effects: Vec::new(),
             warming: VecDeque::new(),
+            cache: cache.cloned(),
             instances: Instances::new(device),
             groups: FxHashMap::default(),
             backdrops: Vec::new(),
@@ -1464,6 +1470,7 @@ impl Renderer {
                 format: self.textures.format,
                 blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 buffers: &[],
+                cache: self.cache.as_ref(),
             },
         );
         let index = self.effects.len() as u32;

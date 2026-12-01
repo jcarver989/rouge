@@ -1,22 +1,38 @@
 use thiserror::Error;
 use wgpu::{
     Adapter, BlendState, Color as ClearColor, ColorTargetState, ColorWrites, CommandEncoder,
-    Device, DeviceDescriptor, Extent3d, FragmentState, Instance, Limits, LoadOp, MultisampleState,
-    Operations, PipelineCompilationOptions, PipelineLayout, PowerPreference, PrimitiveState,
-    PrimitiveTopology, Queue, RenderPass, RenderPassColorAttachment, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, RequestAdapterError, RequestAdapterOptions,
-    RequestDeviceError, ShaderModule, StoreOp, Surface, Texture, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureUsages, TextureView, VertexBufferLayout, VertexState,
+    Device, DeviceDescriptor, Extent3d, Features, FragmentState, Instance, Limits, LoadOp,
+    MultisampleState, Operations, PipelineCache, PipelineCompilationOptions, PipelineLayout,
+    PowerPreference, PrimitiveState, PrimitiveTopology, Queue, RenderPass,
+    RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
+    RequestAdapterError, RequestAdapterOptions, RequestDeviceError, ShaderModule, StoreOp, Surface,
+    Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+    VertexBufferLayout, VertexState,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-use wgpu::{MapRangeError, PollError, PollType};
+use {
+    std::fs::{create_dir_all, read, rename, write},
+    std::io::Error as IoError,
+    std::path::{Path, PathBuf},
+    wgpu::util::pipeline_cache_key,
+    wgpu::{MapRangeError, PipelineCacheDescriptor, PollError, PollType},
+};
 
 #[derive(Clone)]
 pub struct Gpu {
     pub adapter: Adapter,
     pub device: Device,
     pub queue: Queue,
+    #[cfg(not(target_arch = "wasm32"))]
+    stored: Option<StoredCache>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone)]
+struct StoredCache {
+    cache: PipelineCache,
+    file: PathBuf,
 }
 
 #[derive(Debug, Error)]
@@ -31,6 +47,9 @@ pub enum GpuError {
     #[cfg(not(target_arch = "wasm32"))]
     #[error("failed to read back the rendered frame: {0}")]
     Readback(#[from] MapRangeError),
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("failed to save the pipeline cache: {0}")]
+    PipelineCache(#[from] IoError),
 }
 
 impl Gpu {
@@ -54,6 +73,7 @@ impl Gpu {
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
                 label: Some("rouge device"),
+                required_features: adapter.features() & Features::PIPELINE_CACHE,
                 required_limits: Limits::default().or_worse_values_from(&adapter.limits()),
                 ..Default::default()
             })
@@ -62,8 +82,59 @@ impl Gpu {
             adapter,
             device,
             queue,
+            #[cfg(not(target_arch = "wasm32"))]
+            stored: None,
         })
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(unsafe_code)]
+    pub fn with_pipeline_cache(mut self, dir: &Path) -> Gpu {
+        if !self.device.features().contains(Features::PIPELINE_CACHE) {
+            return self;
+        }
+        let Some(key) = pipeline_cache_key(&self.adapter.get_info()) else {
+            return self;
+        };
+        let file = dir.join(key);
+        let data = read(&file).ok();
+        let cache = unsafe {
+            self.device.create_pipeline_cache(&PipelineCacheDescriptor {
+                label: Some("rouge pipeline cache"),
+                data: data.as_deref(),
+                fallback: true,
+            })
+        };
+        self.stored = Some(StoredCache { cache, file });
+        self
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn save_pipeline_cache(&self) -> Result<(), GpuError> {
+        let Some(stored) = &self.stored else {
+            return Ok(());
+        };
+        let Some(data) = stored.cache.get_data() else {
+            return Ok(());
+        };
+        if let Some(dir) = stored.file.parent() {
+            create_dir_all(dir)?;
+        }
+        let temporary = stored.file.with_extension("tmp");
+        write(&temporary, data)?;
+        rename(temporary, &stored.file)?;
+        Ok(())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pipeline_cache(gpu: &Gpu) -> Option<&PipelineCache> {
+    gpu.stored.as_ref().map(|stored| &stored.cache)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn pipeline_cache(_gpu: &Gpu) -> Option<&PipelineCache> {
+    None
 }
 
 pub(crate) fn create_texture(
@@ -121,6 +192,7 @@ pub(crate) struct PipelineDesc<'a> {
     pub format: TextureFormat,
     pub blend: Option<BlendState>,
     pub buffers: &'a [Option<VertexBufferLayout<'a>>],
+    pub cache: Option<&'a PipelineCache>,
 }
 
 pub(crate) fn create_pipeline(device: &Device, desc: &PipelineDesc<'_>) -> RenderPipeline {
@@ -150,6 +222,6 @@ pub(crate) fn create_pipeline(device: &Device, desc: &PipelineDesc<'_>) -> Rende
             })],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: desc.cache,
     })
 }

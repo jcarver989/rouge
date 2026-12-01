@@ -155,7 +155,7 @@ impl CompositorActor {
     pub fn handle(&mut self, message: Message) {
         match message {
             Message::Open(id, target, config) => {
-                let renderer = Renderer::new(&self.gpu.device, &self.gpu.queue, target.format());
+                let renderer = Renderer::new(&self.gpu, target.format());
                 self.windows.retain(|open| open.id != id);
                 self.windows.push(Window {
                     id,

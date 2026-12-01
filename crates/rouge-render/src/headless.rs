@@ -90,7 +90,7 @@ impl Headless {
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
         );
         let view = texture.create_view(&TextureViewDescriptor::default());
-        let renderer = Renderer::new(&gpu.device, &gpu.queue, format);
+        let renderer = Renderer::new(&gpu, format);
         let surfaces = Surfaces::new(&gpu);
         Headless {
             gpu,
