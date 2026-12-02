@@ -380,9 +380,11 @@ pub(crate) enum Dirty {
 
 Rouge maintains **no mirrored Taffy tree**. A lightweight borrowed view over the element arena and layout `SecondaryMap` directly implements Taffy's low-level traits (`TraversePartialTree`, `LayoutPartialTree`, `CacheTree`, `LayoutFlexboxContainer`, `LayoutGridContainer`, `LayoutBlockContainer`).
 
-- Layout-affecting mutations invalidate Taffy's cache on the modified element and its ancestors up to the first already-dirty node.
+- Layout-affecting mutations invalidate Taffy's cache on the modified element and its ancestors, stopping at the first already-dirty node or at a **relayout boundary**.
+- **Relayout boundaries.** An element is a boundary when its parent has never measured its content: every size query the parent made was answered from the element's own styles (a definite `w`/`h`, or a percentage of a known parent size). A flex item with an automatic minimum size is measured by content, so it only becomes a boundary with `min_w(0)` or a clipping overflow. Layout re-runs from a boundary using the inputs its parent last passed. If the result the parent reads changes (size, baselines, collapsible margins, overflow that spills past the box, or hoisted absolutely positioned descendants), invalidation continues to the next boundary or the root. Block children re-run inside a fresh, non-root block formatting context, which matches the parent's context because Rouge has no floats.
 - Text (`text`, `rich_text`, `editable`), `image`, `surface`, and measuring `canvas` elements act as Taffy leaf nodes.
 - Bounds are resolved into **layer-relative coordinates** and pixel-snapped in a single pass. Moving a layer never invalidates its children's layout or painted draw lists; transforms never participate in layout.
+- Bounds resolution skips any subtree whose placement, content, layers and inherited origin are unchanged since the last layout. A text edit inside a fixed-size panel visits only the panel's ancestors and the edited element, however large the tree.
 
 ### 6.3 Compositor Scrolling and Virtual Lists
 
