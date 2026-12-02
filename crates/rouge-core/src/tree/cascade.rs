@@ -194,7 +194,7 @@ impl Tree {
         }
         element.resolved = resolved;
         if relayout {
-            self.invalidate_layout(id);
+            self.restyle_layout(id);
         }
         if fresh {
             self.sync_backing(id);

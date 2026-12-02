@@ -152,6 +152,7 @@ impl Tree {
             let layer = self.new_layer(LayerSpec::default());
             self.elements[id].layers[Slot::Own as usize] = Some(Box::new(layer));
             self.sync_backing(id);
+            self.touch_layout(id);
             self.mark(Dirty::Layout);
             self.mark_access_subtree(id);
         }

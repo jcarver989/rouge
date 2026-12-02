@@ -350,6 +350,7 @@ pub(crate) struct Tree {
     elements: SlotMap<ElementId, Element>,
     fragments: SlotMap<FragmentId, Fragment>,
     layouts: SecondaryMap<ElementId, LayoutNode>,
+    boundaries: Vec<ElementId>,
     root: ElementId,
     content: FragmentId,
     size: Size,
@@ -393,6 +394,7 @@ impl Tree {
             elements: SlotMap::with_key(),
             fragments: SlotMap::with_key(),
             layouts: SecondaryMap::new(),
+            boundaries: Vec::new(),
             root: ElementId::default(),
             content: FragmentId::default(),
             size,
@@ -546,7 +548,7 @@ impl Tree {
         if self.size != size {
             self.size = size;
             self.layouts[self.root].style = root_layout(size);
-            self.invalidate_layout(self.root);
+            self.restyle_layout(self.root);
             self.mark_element(self.root, Dirty::Layout);
         }
     }

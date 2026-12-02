@@ -38,6 +38,8 @@ mod theme_test;
 mod timing_test;
 #[path = "tree/fragment_test.rs"]
 mod tree_fragment_test;
+#[path = "tree/layout_test.rs"]
+mod tree_layout_test;
 #[path = "tree/paint_test.rs"]
 mod tree_paint_test;
 mod tree_test;

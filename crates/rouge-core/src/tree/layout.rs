@@ -9,12 +9,12 @@ use crate::text::TextSystem;
 use rouge_render::{Edges, Point, Rect, Size};
 use slotmap::{Key, KeyData, SecondaryMap, SlotMap};
 use std::iter::{Copied, Map};
-use std::mem::replace;
+use std::mem::{replace, take};
 use std::slice::Iter;
 use taffy::{
-    AvailableSpace, BlockContext, Cache, CacheTree, ClearState, Dimension, Display,
+    AvailableSpace, BlockContext, BlockFormattingContext, Cache, CacheTree, Dimension, Display,
     Layout as Placement, LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer,
-    LayoutGridContainer, LayoutInput, LayoutOutput, LayoutPartialTree, Line, NodeId,
+    LayoutGridContainer, LayoutInput, LayoutOutput, LayoutPartialTree, Line, NodeId, Overflow,
     Point as Offset, Rect as Sides, RunMode, Size as Extent, Style as Layout, TraversePartialTree,
     compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_grid_layout,
     compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
@@ -23,7 +23,7 @@ use tracing::trace_span;
 
 const WRAP_TOLERANCE: f32 = 1.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Space {
     origin: Point,
     anchor: Point,
@@ -35,11 +35,18 @@ struct LayoutCx<'a> {
     moved: Vec<LayerRef>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Parent {
     origin: Point,
     unrounded: Offset<f32>,
     containing: Offset<f32>,
+}
+
+#[derive(Clone, Copy)]
+struct Performed {
+    input: LayoutInput,
+    pass: u64,
+    nested: bool,
 }
 
 #[repr(C)]
@@ -47,6 +54,12 @@ pub(super) struct LayoutNode {
     unrounded: Placement,
     pub(super) style: Layout,
     cache: Cache,
+    performed: Option<Performed>,
+    received: Option<(Parent, Space)>,
+    measured: bool,
+    pending: bool,
+    touched: bool,
+    touched_below: bool,
 }
 
 impl LayoutNode {
@@ -55,15 +68,81 @@ impl LayoutNode {
             unrounded: Placement::new(),
             style,
             cache: Cache::new(),
+            performed: None,
+            received: None,
+            measured: false,
+            pending: false,
+            touched: true,
+            touched_below: false,
         }
+    }
+
+    fn forget(&mut self) {
+        self.cache.clear();
+        self.performed = None;
+        self.measured = false;
+    }
+
+    fn is_boundary(&self) -> bool {
+        !self.measured && self.performed.is_some()
+    }
+
+    fn settled(&self, inherited: (Parent, Space)) -> bool {
+        !self.touched && !self.touched_below && self.received == Some(inherited)
     }
 }
 
 struct LayoutTree<'a> {
     elements: &'a mut SlotMap<ElementId, Element>,
     layouts: &'a mut SecondaryMap<ElementId, LayoutNode>,
+    pending: &'a mut Vec<ElementId>,
     text_system: &'a mut TextSystem,
     computations: u64,
+    pass: u64,
+    consulted: bool,
+}
+
+fn touch(
+    elements: &SlotMap<ElementId, Element>,
+    layouts: &mut SecondaryMap<ElementId, LayoutNode>,
+    id: ElementId,
+) {
+    let Some(node) = layouts.get_mut(id) else {
+        return;
+    };
+    node.touched = true;
+    let mut current = elements[id].parent;
+    while let Some(id) = current
+        && let Some(node) = layouts.get_mut(id)
+        && !replace(&mut node.touched_below, true)
+    {
+        current = elements[id].parent;
+    }
+}
+
+fn invalidate(
+    elements: &SlotMap<ElementId, Element>,
+    layouts: &mut SecondaryMap<ElementId, LayoutNode>,
+    pending: &mut Vec<ElementId>,
+    from: Option<ElementId>,
+) {
+    let mut current = from;
+    while let Some(id) = current {
+        let Some(node) = layouts.get_mut(id) else {
+            return;
+        };
+        if node.pending || node.cache.is_empty() {
+            return;
+        }
+        let parent = elements[id].parent;
+        if parent.is_some() && node.is_boundary() {
+            node.pending = true;
+            pending.push(id);
+            return;
+        }
+        node.forget();
+        current = parent;
+    }
 }
 
 #[inline]
@@ -91,9 +170,18 @@ impl Tree {
         let mut tree = LayoutTree {
             elements: &mut self.elements,
             layouts: &mut self.layouts,
+            pending: &mut self.boundaries,
             text_system: &mut *text_system,
             computations: 0,
+            pass: self.stats.layouts,
+            consulted: false,
         };
+        loop {
+            let pending = tree.take_pending();
+            if !tree.settle(pending) {
+                break;
+            }
+        }
         compute_root_layout(&mut tree, root, available);
         self.stats.layout_computations += tree.computations;
         let mut cx = LayoutCx {
@@ -110,7 +198,9 @@ impl Tree {
             unrounded: Offset::ZERO,
             containing: Offset::ZERO,
         };
-        if self.resolve_bounds(self.root, parent, space, &mut cx) {
+        if !self.layouts[self.root].settled((parent, space))
+            && self.resolve_bounds(self.root, parent, space, &mut cx)
+        {
             cx.moved.push((self.root, Slot::Own));
         }
         for layer in cx.moved {
@@ -132,7 +222,10 @@ impl Tree {
         cx: &mut LayoutCx<'_>,
     ) -> bool {
         self.stats.bounds_visited += 1;
-        let node = &self.layouts[id];
+        let node = &mut self.layouts[id];
+        node.touched = false;
+        node.touched_below = false;
+        node.received = Some((parent, space));
         let style = &node.style;
         let out_of_flow = style.position.is_out_of_flow() && style.display != Display::None;
         let base = if out_of_flow {
@@ -230,7 +323,9 @@ impl Tree {
         let mut inner = false;
         for i in 0..count {
             let child = self.elements[id].children[i];
-            inner |= self.resolve_bounds(child, parent, within, cx);
+            if !self.layouts[child].settled((parent, within)) {
+                inner |= self.resolve_bounds(child, parent, within, cx);
+            }
         }
         if contained {
             if inner {
@@ -251,18 +346,112 @@ impl Tree {
     }
 
     pub(super) fn invalidate_layout(&mut self, id: ElementId) {
-        let mut current = Some(id);
-        while let Some(id) = current {
-            let Some(ClearState::Cleared) = self.layouts.get_mut(id).map(|node| node.cache.clear())
-            else {
-                return;
-            };
-            current = self.elements[id].parent;
+        touch(&self.elements, &mut self.layouts, id);
+        invalidate(
+            &self.elements,
+            &mut self.layouts,
+            &mut self.boundaries,
+            Some(id),
+        );
+    }
+
+    pub(super) fn restyle_layout(&mut self, id: ElementId) {
+        touch(&self.elements, &mut self.layouts, id);
+        let Some(node) = self.layouts.get_mut(id) else {
+            return;
+        };
+        if node.cache.is_empty() {
+            return;
         }
+        node.forget();
+        let parent = self.elements[id].parent;
+        invalidate(
+            &self.elements,
+            &mut self.layouts,
+            &mut self.boundaries,
+            parent,
+        );
+    }
+
+    pub(super) fn touch_layout(&mut self, id: ElementId) {
+        touch(&self.elements, &mut self.layouts, id);
     }
 }
 
 impl LayoutTree<'_> {
+    fn take_pending(&mut self) -> Vec<(ElementId, LayoutInput, Option<LayoutOutput>)> {
+        let pending = take(self.pending);
+        pending
+            .into_iter()
+            .filter_map(|id| {
+                let node = self.layouts.get_mut(id)?;
+                node.pending = false;
+                let input = node.performed?.input;
+                let expected = node.cache.get(&input);
+                node.cache.clear();
+                Some((id, input, expected))
+            })
+            .collect()
+    }
+
+    fn settle(&mut self, pending: Vec<(ElementId, LayoutInput, Option<LayoutOutput>)>) -> bool {
+        let mut spread = false;
+        for (id, input, expected) in pending {
+            let Some(performed) = self.layouts.get(id).and_then(|node| node.performed) else {
+                continue;
+            };
+            if performed.pass == self.pass {
+                continue;
+            }
+            let output = if performed.nested {
+                let mut formatting = BlockFormattingContext::new();
+                let mut root = formatting.root_block_context();
+                self.lay_out(node(id), input, Some(&mut root.sub_context(0.0, [0.0; 2])))
+            } else {
+                self.lay_out(node(id), input, None)
+            };
+            let node = &mut self.layouts[id];
+            let outward = |output| outward(&node.style, output);
+            if expected
+                .and_then(outward)
+                .is_none_or(|expected| Some(expected) != outward(output.clone()))
+            {
+                let parent = self.elements[id].parent;
+                invalidate(self.elements, self.layouts, self.pending, parent);
+                spread = true;
+            } else if replace(
+                &mut node.unrounded.scrollable_overflow_rect,
+                output.scrollable_overflow_rect,
+            ) != output.scrollable_overflow_rect
+            {
+                touch(self.elements, self.layouts, id);
+            }
+        }
+        spread
+    }
+
+    fn record(&mut self, id: NodeId, inputs: LayoutInput, nested: bool, consulted: bool) {
+        let pass = self.pass;
+        let node = self.node_mut(id);
+        match inputs.run_mode {
+            RunMode::ComputeSize => node.measured |= consulted,
+            RunMode::PerformLayout => {
+                if let Some(performed) = node.performed
+                    && performed.pass == pass
+                    && performed.input != inputs
+                {
+                    node.measured = true;
+                }
+                node.performed = Some(Performed {
+                    input: inputs,
+                    pass,
+                    nested,
+                });
+            }
+            RunMode::PerformHiddenLayout => {}
+        }
+    }
+
     #[inline]
     fn node(&self, id: NodeId) -> &LayoutNode {
         &self.layouts[element(id)]
@@ -280,10 +469,14 @@ impl LayoutTree<'_> {
         block: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
-            return compute_hidden_layout(self, id);
+            let output = compute_hidden_layout(self, id);
+            self.consulted = true;
+            return output;
         }
-        compute_cached_layout(self, id, inputs, |tree, id, inputs| {
+        let nested = block.is_some();
+        let output = compute_cached_layout(self, id, inputs, |tree, id, inputs| {
             tree.computations += 1;
+            tree.consulted = false;
             let display = tree.node(id).style.display;
             let parent = tree.child_count(id) > 0;
             let mut output = match (display, parent) {
@@ -297,28 +490,38 @@ impl LayoutTree<'_> {
             if inputs.run_mode == RunMode::PerformLayout {
                 compute_oof_layout(tree, id, &mut output);
             }
+            let consulted = tree.consulted;
+            tree.record(id, inputs, nested, consulted);
             output
-        })
+        });
+        self.consulted = true;
+        output
     }
 
     fn measure(&mut self, id: NodeId, inputs: LayoutInput) -> LayoutOutput {
         let id = element(id);
         let kind = &mut self.elements[id].kind;
         let text_system = &mut *self.text_system;
-        compute_leaf_layout(
+        let mut consulted = false;
+        let output = compute_leaf_layout(
             inputs,
             &self.layouts[id].style,
             |_, _| 0.0,
-            |known, available| match kind {
-                Kind::Text(text) => measure_text(text, text_system, known, available),
-                Kind::Image(image) => measure_image(image, known),
-                Kind::Canvas(canvas) => match &mut canvas.measure {
-                    Some(measure) => measure_canvas(measure, text_system, known, available),
-                    None => Extent::ZERO,
-                },
-                Kind::Div | Kind::Surface(_) => Extent::ZERO,
+            |known, available| {
+                consulted = true;
+                match kind {
+                    Kind::Text(text) => measure_text(text, text_system, known, available),
+                    Kind::Image(image) => measure_image(image, known),
+                    Kind::Canvas(canvas) => match &mut canvas.measure {
+                        Some(measure) => measure_canvas(measure, text_system, known, available),
+                        None => Extent::ZERO,
+                    },
+                    Kind::Div | Kind::Surface(_) => Extent::ZERO,
+                }
             },
-        )
+        );
+        self.consulted |= consulted;
+        output
     }
 }
 
@@ -361,7 +564,7 @@ impl CacheTree for LayoutTree<'_> {
 
     #[inline]
     fn cache_clear(&mut self, id: NodeId) {
-        self.node_mut(id).cache.clear();
+        self.node_mut(id).forget();
     }
 }
 
@@ -380,7 +583,9 @@ impl LayoutPartialTree for LayoutTree<'_> {
 
     #[inline]
     fn set_unrounded_layout(&mut self, id: NodeId, layout: &Placement) {
-        self.node_mut(id).unrounded = *layout;
+        if replace(&mut self.node_mut(id).unrounded, *layout) != *layout {
+            touch(self.elements, self.layouts, element(id));
+        }
     }
 
     #[inline]
@@ -478,6 +683,34 @@ impl LayoutGridContainer for LayoutTree<'_> {
     fn get_grid_child_style(&self, id: NodeId) -> &Layout {
         &self.node(id).style
     }
+}
+
+fn outward(style: &Layout, output: LayoutOutput) -> Option<LayoutOutput> {
+    if !output.oof_candidates.is_empty() {
+        return None;
+    }
+    let spills = |overflow: Overflow| {
+        overflow == Overflow::Visible && !style.contain.contains_scrollable_overflow()
+    };
+    let (x, y) = (spills(style.overflow.x), spills(style.overflow.y));
+    let (size, rect) = (output.size, output.scrollable_overflow_rect);
+    Some(LayoutOutput {
+        scrollable_overflow_rect: Sides {
+            left: if x { rect.left.min(0.0) } else { 0.0 },
+            right: if x {
+                rect.right.max(size.width)
+            } else {
+                size.width
+            },
+            top: if y { rect.top.min(0.0) } else { 0.0 },
+            bottom: if y {
+                rect.bottom.max(size.height)
+            } else {
+                size.height
+            },
+        },
+        ..output
+    })
 }
 
 fn snap(unrounded: &Placement, parent: Offset<f32>) -> (Placement, Offset<f32>) {
