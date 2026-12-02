@@ -72,10 +72,25 @@ fn layout_free_frames_compute_no_layout_and_visit_no_bounds() -> TestResult {
 fn relayout_frames_report_their_layout_work_and_phase_timings() -> TestResult {
     let metrics = play(&Case::exact("layout_nested@100")?)?;
     assert!(metrics["frame.layout_computations"] > 0.0);
-    assert!(metrics["frame.bounds_visited"] >= metrics["frame.elements"]);
+    assert!(metrics["frame.bounds_visited"] > 0.0);
+    assert!(
+        metrics["frame.bounds_visited"] < metrics["frame.elements"] / 2.0,
+        "only the row holding the resized cell moves"
+    );
     assert!(metrics["ms.phase.layout"] > 0.0);
     assert!(metrics["ms.cpu.p90"] >= metrics["ms.cpu"]);
     assert!((0.0..=1.0).contains(&metrics["budget.missed"]));
+    Ok(())
+}
+
+#[test]
+fn editing_inside_a_fixed_size_panel_visits_the_same_bounds_at_any_size() -> TestResult {
+    let small = play(&Case::exact("layout_panel_edit@100")?)?;
+    let large = play(&Case::exact("layout_panel_edit@2500")?)?;
+    for key in ["frame.layout_computations", "frame.bounds_visited"] {
+        assert_eq!(small[key], large[key], "{key}");
+    }
+    assert!(large["frame.bounds_visited"] <= 4.0, "{large:?}");
     Ok(())
 }
 
