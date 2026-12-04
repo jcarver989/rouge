@@ -3,7 +3,7 @@ use crate::frame::Frame;
 use crate::stories::{Stories, Story, Wrap, slug};
 use rouge::core::{
     AnyView, Appearance, BuildCx, Div, InputKind, Presentation, Role, Size, Styled, Theme, View,
-    WidthClass, appearance, div, dynamic, pct, presentation, px, route, scroll, text,
+    WidthClass, appearance, div, dynamic, pct, presentation, px, route, scroll, text, view,
     window_handle,
 };
 use rouge::persist::{persisted, provide_storage};
@@ -84,21 +84,17 @@ impl View for Workbench {
         if !chrome {
             return stage.size_full().build(cx);
         }
-        let main = div()
-            .flex_1()
-            .min_w(0.0)
-            .flex()
-            .col()
-            .child(toolbar(title, environment))
-            .child(stage)
-            .child(panel(store));
-        div()
-            .size_full()
-            .flex()
-            .bg(Role::Canvas)
-            .child(sidebar(stories.title, list, selected))
-            .child(main)
-            .build(cx);
+        view! {
+            <div size_full flex bg=Role::Canvas>
+                {sidebar(stories.title, list, selected)}
+                <div flex_1 min_w=0.0 flex col>
+                    {toolbar(title, environment)}
+                    {stage}
+                    {panel(store)}
+                </div>
+            </div>
+        }
+        .build(cx);
     }
 }
 
@@ -177,38 +173,28 @@ fn stage<T: View>(
     let fit = memo(move || frame.get().size().is_none());
     let side = move |side: fn(Size) -> f32| move || px(frame.get().size().map_or(0.0, side));
     let area = dynamic(move || -> AnyView {
-        let stage = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(Role::Canvas)
-            .test_id("stage")
-            .track_size(measured)
-            .overflow_hidden()
-            .child(mounted(presented));
+        let stage = view! {
+            <div flex items_center justify_center bg=Role::Canvas test_id="stage" track_size=measured
+                 overflow_hidden>
+                {mounted(presented)}
+            </div>
+        };
         if fit.get() {
             return stage.size_full().into_any();
         }
-        let framed = stage
-            .flex_none()
-            .w(side(|size| size.width))
-            .h(side(|size| size.height))
-            .border(1.0)
-            .border_color(Role::Border);
-        let page = div()
-            .flex()
-            .justify_center()
-            .min_w(pct(100.0))
-            .p(Space::X6)
-            .child(framed);
-        scroll_view(scroll().child(page)).size_full().into_any()
+        let framed = view! {
+            <scroll_view size_full>
+                <scroll>
+                    <div flex justify_center min_w=pct(100.0) p=Space::X6>
+                        {stage.flex_none().w(side(|size| size.width)).h(side(|size| size.height))
+                            .border(1.0).border_color(Role::Border)}
+                    </div>
+                </scroll>
+            </scroll_view>
+        };
+        framed.into_any()
     });
-    div()
-        .flex_1()
-        .min_h(0.0)
-        .min_w(0.0)
-        .bg(Role::Chrome)
-        .child(area)
+    view! { <div flex_1 min_h=0.0 min_w=0.0 bg=Role::Chrome>{area}</div> }
 }
 
 fn sidebar(title: String, list: Rc<[Story]>, selected: Signal<String>) -> Div {
@@ -235,36 +221,21 @@ fn sidebar(title: String, list: Rc<[Story]>, selected: Signal<String>) -> Div {
             rows.extend(members.map(|story| row(story, usize::from(!group.is_empty()), selected)));
         }
         if rows.is_empty() {
-            rows.push(
-                muted_text("No story matches.".into())
-                    .p(Space::X3)
-                    .into_any(),
-            );
+            let none = muted_text("No story matches.".into()).p(Space::X3);
+            rows.push(none.into_any());
         }
-        div().flex().col().children(rows)
+        view! { <div flex col>{..rows}</div> }
     });
-    let head = div()
-        .flex()
-        .col()
-        .gap(Space::X3)
-        .p(Space::X3)
-        .child(text(title).title().primary().no_wrap())
-        .child(
-            search_field(query)
-                .placeholder("Find a story")
-                .test_id("search"),
-        );
-    div()
-        .w(SIDEBAR)
-        .flex_none()
-        .flex()
-        .col()
-        .bg(Role::Chrome)
-        .border_r(1.0)
-        .border_color(Role::BorderSubtle)
-        .test_id("sidebar")
-        .child(head)
-        .child(scroll_view(scroll().child(rows)).flex_1().min_h(0.0))
+    view! {
+        <div w=SIDEBAR flex_none flex col bg=Role::Chrome border_r=1.0 border_color=Role::BorderSubtle
+             test_id="sidebar">
+            <div flex col gap=Space::X3 p=Space::X3>
+                <text title primary no_wrap>{title}</text>
+                <search_field value=query placeholder="Find a story" test_id="search"/>
+            </div>
+            <scroll_view flex_1 min_h=0.0><scroll>{rows}</scroll></scroll_view>
+        </div>
+    }
 }
 
 fn heading(group: String, open: bool, closed: Signal<Vec<String>>) -> AnyView {
@@ -277,71 +248,55 @@ fn heading(group: String, open: bool, closed: Signal<Vec<String>>) -> AnyView {
             },
         );
     };
-    tree_row(label)
-        .expanded(open)
-        .test_id(id)
-        .on_click(toggle.clone())
-        .on_toggle(toggle)
-        .into_any()
+    let row = view! {
+        <tree_row label=label expanded=open test_id=id on_click={toggle.clone()} on_toggle=toggle/>
+    };
+    row.into_any()
 }
 
 fn row(story: &Story, depth: usize, selected: Signal<String>) -> AnyView {
-    let (slug, picked) = (story.slug.clone(), story.slug.clone());
-    tree_row(story.path().1.to_owned())
-        .depth(depth)
-        .test_id(format!("story-{slug}"))
-        .selection(move || {
-            if selected.with(|now| *now == slug) {
-                SelectionState::Selected
-            } else {
-                SelectionState::None
-            }
-        })
-        .on_click(move || selected.set(picked.clone()))
-        .into_any()
+    let (slug, picked, id) = (
+        story.slug.clone(),
+        story.slug.clone(),
+        format!("story-{}", story.slug),
+    );
+    let selection = move || {
+        if selected.with(|now| *now == slug) {
+            SelectionState::Selected
+        } else {
+            SelectionState::None
+        }
+    };
+    let row = view! {
+        <tree_row label={story.path().1} depth=depth test_id=id selection=selection
+                  on_click={move || selected.set(picked.clone())}/>
+    };
+    row.into_any()
 }
 
 fn toolbar(title: impl Fn() -> String + 'static, environment: Environment) -> Div {
     let frames = Frame::PRESETS.map(|frame| (frame, format!("{frame:?}")));
     let inputs = [(false, "Pointer".to_owned()), (true, "Touch".to_owned())];
     let appearances = [(false, "Light".to_owned()), (true, "Dark".to_owned())];
-    let settings = div()
-        .flex()
-        .items_center()
-        .gap(Space::X3)
-        .child(segments("frame", environment.frame, frames))
-        .child(segments("input", environment.touch, inputs))
-        .child(segments("appearance", environment.dark, appearances));
-    let title = text(title)
-        .body_strong()
-        .primary()
-        .no_wrap()
-        .test_id("title");
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_between()
-        .gap(Space::X3)
-        .px(Space::X4)
-        .h(BAR_HEIGHT)
-        .bg(Role::Chrome)
-        .border_b(1.0)
-        .border_color(Role::BorderSubtle)
-        .child(title)
-        .child(settings)
+    view! {
+        <div flex flex_none items_center justify_between gap=Space::X3 px=Space::X4 h=BAR_HEIGHT
+             bg=Role::Chrome border_b=1.0 border_color=Role::BorderSubtle>
+            <text body_strong primary no_wrap test_id="title">{title}</text>
+            <div flex items_center gap=Space::X3>
+                {segments("frame", environment.frame, frames)}
+                {segments("input", environment.touch, inputs)}
+                {segments("appearance", environment.dark, appearances)}
+            </div>
+        </div>
+    }
 }
 
 fn panel(store: Store) -> impl View {
-    tabs(signal(0))
-        .tab("Controls", move || controls(store.shown))
-        .tab("Events", move || log(store.events))
-        .test_id("panel")
-        .h(PANEL)
-        .flex_none()
-        .border_t(1.0)
-        .border_color(Role::BorderSubtle)
-        .bg(Role::Chrome)
+    view! {
+        <tabs selected={signal(0)} tab=("Controls", move || controls(store.shown))
+              tab=("Events", move || log(store.events)) test_id="panel" h=PANEL flex_none border_t=1.0
+              border_color=Role::BorderSubtle bg=Role::Chrome/>
+    }
 }
 
 fn controls(shown: Signal<Vec<Control>>) -> impl View {
@@ -351,22 +306,16 @@ fn controls(shown: Signal<Vec<Control>>) -> impl View {
             return muted_text("This story has no controls.".into()).into_any();
         }
         let rows = controls.into_iter().map(|control| {
-            let name = text(control.name)
-                .small()
-                .secondary()
-                .font(CODE_FONT)
-                .w(LABEL)
-                .flex_none();
-            div()
-                .flex()
-                .items_center()
-                .gap(Space::X3)
-                .child(name)
-                .child((control.editor)())
+            view! {
+                <div flex items_center gap=Space::X3>
+                    <text small secondary font=CODE_FONT w=LABEL flex_none>{control.name}</text>
+                    {(control.editor)()}
+                </div>
+            }
         });
-        div().flex().col().gap(Space::X3).children(rows).into_any()
+        view! { <div flex col gap=Space::X3>{..rows}</div> }.into_any()
     });
-    scroll_view(scroll().child(div().p(Space::X4).child(rows))).size_full()
+    view! { <scroll_view size_full><scroll><div p=Space::X4>{rows}</div></scroll></scroll_view> }
 }
 
 fn log(events: Signal<Vec<String>>) -> impl View {
@@ -377,30 +326,19 @@ fn log(events: Signal<Vec<String>>) -> impl View {
                 .into_any();
         }
         let rows = events.into_iter().enumerate().map(|(index, event)| {
-            text(format!("{} {event}", index + 1))
-                .small()
-                .primary()
-                .font(CODE_FONT)
+            view! { <text small primary font=CODE_FONT>{format!("{} {event}", index + 1)}</text> }
         });
-        div()
-            .flex()
-            .col()
-            .gap(Space::X1)
-            .test_id("events")
-            .children(rows)
-            .into_any()
+        view! { <div flex col gap=Space::X1 test_id="events">{..rows}</div> }.into_any()
     });
-    let clear = button("Clear")
-        .variant(ButtonVariant::Ghost)
-        .test_id("clear-events")
-        .on_click(move || events.set(Vec::new()));
-    let page = div()
-        .flex()
-        .items_start()
-        .justify_between()
-        .gap(Space::X4)
-        .p(Space::X4)
-        .child(rows)
-        .child(clear);
-    scroll_view(scroll().child(page)).size_full()
+    view! {
+        <scroll_view size_full>
+            <scroll>
+                <div flex items_start justify_between gap=Space::X4 p=Space::X4>
+                    {rows}
+                    <button label="Clear" variant=ButtonVariant::Ghost test_id="clear-events"
+                            on_click={move || events.set(Vec::new())}/>
+                </div>
+            </scroll>
+        </scroll_view>
+    }
 }

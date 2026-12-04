@@ -1,5 +1,5 @@
 use crate::stories::slug;
-use rouge::core::{AnyView, Styled, View, div, text};
+use rouge::core::{AnyView, Styled, View, div, text, view};
 use rouge::persist::{Persist, persisted};
 use rouge::reactive::{Callback, Memo, Scope, Signal, Stored, memo, signal, stored};
 use rouge::widgets::tokens::Space;
@@ -58,36 +58,25 @@ pub struct Controls {
 impl Controls {
     pub fn bool(self, name: &str, default: bool) -> Signal<bool> {
         self.control(name, default, |value, id, label| {
-            toggle(value).access_label(label).test_id(id)
+            view! { <toggle checked=value access_label=label test_id=id/> }
         })
     }
 
     pub fn text(self, name: &str, default: impl Into<String>) -> Signal<String> {
         self.control(name, default.into(), |value, id, label| {
-            text_input(value)
-                .access_label(label)
-                .test_id(id)
-                .w(EDITOR_WIDTH)
+            view! { <text_input value=value access_label=label test_id=id w=EDITOR_WIDTH/> }
         })
     }
 
     pub fn number(self, name: &str, default: f32, range: RangeInclusive<f32>) -> Signal<f32> {
         let range = (*range.start(), *range.end());
         self.control(name, default, move |value, id, label| {
-            let slider = slider(value)
-                .range(range)
-                .access_label(label)
-                .test_id(id)
-                .w(EDITOR_WIDTH);
-            let shown = text(move || format!("{:.2}", value.get()))
-                .small()
-                .secondary();
-            div()
-                .flex()
-                .items_center()
-                .gap(Space::X3)
-                .child(slider)
-                .child(shown)
+            view! {
+                <div flex items_center gap=Space::X3>
+                    <slider value=value range=range access_label=label test_id=id w=EDITOR_WIDTH/>
+                    <text small secondary>{move || format!("{:.2}", value.get())}</text>
+                </div>
+            }
         })
     }
 
@@ -172,11 +161,11 @@ pub(crate) fn segments<T: Clone + PartialEq + 'static>(
     options: impl IntoIterator<Item = (T, String)>,
 ) -> SegmentedControl {
     let segments = options.into_iter().map(|(option, label)| {
-        let picked = option.clone();
-        segment(label.clone())
-            .test_id(format!("{id}-{}", label.to_lowercase()))
-            .selected(move || value.with(|now| *now == option))
-            .on_click(move || value.set(picked.clone()))
+        let (picked, part) = (option.clone(), format!("{id}-{}", label.to_lowercase()));
+        view! {
+            <segment label=label test_id=part selected={move || value.with(|now| *now == option)}
+                     on_click={move || value.set(picked.clone())}/>
+        }
     });
-    segmented_control().test_id(id).children(segments)
+    view! { <segmented_control test_id=id>{..segments}</segmented_control> }
 }
