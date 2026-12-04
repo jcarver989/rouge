@@ -1,4 +1,5 @@
 use super::{Gesture, Step, Target};
+use crate::compositor::LayerId;
 use crate::event::{Chord, Key, KeyEvent, PointerButton};
 use crate::outline::Outline;
 use crate::tree::FrameStats;
@@ -35,7 +36,7 @@ pub(crate) struct Lifter {
     press: Option<Press>,
     pending: Option<(Step, Snapshot, f64)>,
     done: Vec<(Step, Snapshot)>,
-    wheel: Option<Point>,
+    wheel: Option<LayerId>,
 }
 
 impl Lifter {
@@ -85,10 +86,11 @@ impl Lifter {
                 let Some(at) = ui.pointer() else {
                     return;
                 };
-                if self.wheel == Some(at) && self.wheeled(delta, now) {
+                let layer = ui.scroll_target(Point::ZERO - delta, false);
+                if self.wheel == layer && self.wheeled(delta, now) {
                     return;
                 }
-                self.wheel = Some(at);
+                self.wheel = layer;
                 Step::Scroll {
                     target: ui.target_at(at),
                     delta,

@@ -72,16 +72,32 @@ fn typing_gathers_until_it_pauses_and_backspace_takes_back_a_letter() -> TestRes
 }
 
 #[test]
-fn wheeling_in_place_is_one_step_even_as_rows_pass_under_the_pointer() -> TestResult {
+fn wheeling_one_scroller_is_one_step_as_rows_pass_and_the_pointer_drifts() -> TestResult {
     let _rt = Runtime::new().enter();
     let mut ui = lifting(rows());
-    ui.pointer_moved(Point::new(100.0, 10.0));
-    for _ in 0..3 {
+    for drift in [0.0, 7.0, 13.0] {
+        ui.pointer_moved(Point::new(100.0 + drift, 10.0 + drift));
         ui.scroll(Point::new(0.0, -20.0));
         ui.advance(0.1);
     }
     assert_eq!(lifted(&mut ui), ["scroll row 0 -60"]);
     assert_eq!(ui.target_at(Point::new(100.0, 10.0)).to_string(), "row#3");
+    Ok(())
+}
+
+#[test]
+fn wheeling_past_the_end_stays_one_step() -> TestResult {
+    let _rt = Runtime::new().enter();
+    let mut ui = lifting(rows());
+    ui.pointer_moved(Point::new(100.0, 10.0));
+    for _ in 0..30 {
+        ui.scroll(Point::new(0.0, -20.0));
+        ui.advance(0.1);
+    }
+    assert_eq!(
+        lifted(&mut ui),
+        ["scroll row 0 -300", "scroll row#15 0 -300"]
+    );
     Ok(())
 }
 
