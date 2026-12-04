@@ -210,6 +210,23 @@ printf 'click add\nexpect text count "Count: 1"\noutline --interactive\n' | ROUG
 
 Set `ROUGE_SHOTS=dir` to keep the images that `shot` and `film` make, and `ROUGE_SCRIPT_FORMAT=json` to print JSON. [AGENTS.md](AGENTS.md) lists the steps.
 
+### Work on one component
+
+Add `rouge-stories` as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories, controls for their inputs and a choice of frame, input and appearance.
+
+```rust
+fn main() -> Result<(), StoriesError> {
+    Stories::new()
+        .story("Buttons/Save", |controls| {
+            let label = controls.text("label", "Save");
+            button(label).disabled(controls.bool("disabled", false))
+        })
+        .run()
+}
+```
+
+The same program takes `--shots dir` to write a picture of each story and `--check` to check each story without a window. Run `mise run stories` to see the stories of some Rouge widgets. See the [`rouge-stories` README](crates/rouge-stories/README.md).
+
 ## Run the examples
 
 Clone this repository and install [Mise](https://mise.jdx.dev). From the checkout, run `mise trust` and `mise install`, then use `mise run run <example> [platform]`. Omit the platform to run on your macOS or Linux desktop.
@@ -293,6 +310,7 @@ For most apps, use only the `rouge` crate. It exports all of the other crates.
 | `rouge-syntax` | Tree-sitter syntax highlighting. |
 | `rouge-webview` | System web views placed by layout, behind the `webview` feature. |
 | `rouge-framer` | An opt-in Framer preset for packaging and publishing Rouge apps. |
+| `rouge-stories` | An opt-in workbench for components: stories in a window, and pictures and checks without one. |
 
 `rouge-reactive`, `rouge-theme`, `rouge-markdown` and `rouge-syntax` do not need a GPU or a window. You can use them in other apps, for example in a terminal UI.
 
