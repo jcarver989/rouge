@@ -107,6 +107,7 @@ const CASES: &[Case] = &[
     table("rows_clear", 1000, Operation::Clear),
     scene("layout_flat", 2500, |b| relayout(b, false)),
     scene("layout_nested", 2500, |b| relayout(b, true)),
+    scene("layout_panel_edit", 2500, panel_edit),
     scene("resize", 2500, resize),
     scene("mount", 1000, mount),
     scene("mount", 10_000, mount),
@@ -526,6 +527,24 @@ fn relayout(bench: &mut Bench, nested: bool) -> Outcome {
         } else {
             root.children((0..count).map(sized))
         }
+    })
+}
+
+fn panel_edit(bench: &mut Bench) -> Outcome {
+    let count = bench.size();
+    flip(bench, 200, |edited| {
+        let label = move || {
+            if edited.get() {
+                "Edited label"
+            } else {
+                "Label"
+            }
+            .to_owned()
+        };
+        div()
+            .size_full()
+            .child(div().w(200.0).h(40.0).child(text(label)))
+            .child(cells(count))
     })
 }
 
