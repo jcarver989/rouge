@@ -1,4 +1,4 @@
-mod fuzzy;
+pub(crate) mod fuzzy;
 mod state;
 
 use crate::{
@@ -118,6 +118,10 @@ impl PickerItem {
     pub const fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     fn indexed(mut self) -> Self {
@@ -480,8 +484,12 @@ impl SearchPickerHandle {
         });
     }
 
+    pub fn current(&self) -> Option<usize> {
+        self.model.with_untracked(PickerState::highlighted)
+    }
+
     pub fn choose(&self) {
-        if let Some(index) = self.model.with_untracked(PickerState::highlighted) {
+        if let Some(index) = self.current() {
             self.emit.call(SearchPickerEvent::Chose(index));
         }
     }
@@ -512,6 +520,7 @@ impl SearchPickerHandle {
 pub struct SearchPicker {
     handle: SearchPickerHandle,
     searchable: Option<String>,
+    passive: bool,
     title: Option<String>,
     footer: Option<AnyView>,
     empty: Option<String>,
@@ -528,6 +537,7 @@ pub fn search_picker(handle: SearchPickerHandle) -> SearchPicker {
     SearchPicker {
         handle,
         searchable: None,
+        passive: false,
         title: None,
         footer: None,
         empty: None,
@@ -543,6 +553,11 @@ pub fn search_picker(handle: SearchPickerHandle) -> SearchPicker {
 impl SearchPicker {
     pub fn searchable(mut self, hint: impl Into<String>) -> Self {
         self.searchable = Some(hint.into());
+        self
+    }
+
+    pub fn passive(mut self) -> Self {
+        self.passive = true;
         self
     }
 
@@ -591,6 +606,7 @@ impl View for SearchPicker {
             self.test_id,
             self.handle,
             self.searchable,
+            self.passive,
             self.title,
             self.footer,
             self.empty,
@@ -608,6 +624,7 @@ fn search_root(
     id: Option<String>,
     handle: SearchPickerHandle,
     searchable: Option<String>,
+    passive: bool,
     title: Option<String>,
     footer: Option<AnyView>,
     empty: Option<String>,
@@ -625,7 +642,7 @@ fn search_root(
     });
     let highlight = memo(move || model.with(PickerState::highlighted));
     let entries = memo(move || model.with(PickerState::rows));
-    let focus_root = searchable.is_none();
+    let focus_root = searchable.is_none() && !passive;
     let empty = empty.unwrap_or_else(|| "No matching items".into());
     let list_height = max_list_height.unwrap_or(px(tokens::PICKER_LIST_HEIGHT));
     let list = results(handle, entries, highlight, empty, list_height);

@@ -1,6 +1,7 @@
 use crate::style::UiStyle;
 use rouge_core::{Corners, Ease, LayoutTransition, Length, PropFrom, Spring, Timing, Tween};
 use rouge_reactive::{Signal, provide_context, signal, use_context};
+use rouge_theme::Rgba;
 
 pub const UNIT: f32 = 4.0;
 pub const HAIRLINE: f32 = 1.0;
@@ -49,6 +50,39 @@ pub const PICKER_PREVIEW_HEIGHT: f32 = PICKER_PREVIEW_WIDTH / 2.0;
 pub const POPOVER_WIDTH: f32 = 520.0;
 pub const MENU_WIDTH: f32 = 224.0;
 pub const MODAL_TOP_OFFSET: f32 = Space::X24.px();
+
+pub const AVATAR_SIZE_SMALL: f32 = 5.0 * UNIT;
+pub const AVATAR_SIZE_LARGE: f32 = 9.0 * UNIT;
+pub const AVATAR_SIZE_PROFILE: f32 = 14.0 * UNIT;
+pub const UNREAD_DOT_SIZE: f32 = 2.0 * UNIT;
+pub const COUNT_HEIGHT: f32 = 4.0 * UNIT;
+pub const HEADER_HEIGHT: f32 = BAR_HEIGHT + Space::X2.px();
+pub const PANEL_GUTTER: f32 = Space::X4.px();
+pub const THUMBNAIL_SIZE: f32 = Space::X24.px();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Identity {
+    pub light: Rgba,
+    pub dark: Rgba,
+}
+
+pub const IDENTITY: [Identity; 8] = [
+    identity(0x7d3fc4, 0xd2a8ff),
+    identity(0x0f7b60, 0x6fd6b5),
+    identity(0xb83261, 0xf2a7b8),
+    identity(0x9a5500, 0xffb86c),
+    identity(0x0969da, 0x79c0ff),
+    identity(0x2b7a3d, 0xa5d6a7),
+    identity(0x8a4b08, 0xf6c177),
+    identity(0x6639ba, 0xc4a7e7),
+];
+
+const fn identity(light: u32, dark: u32) -> Identity {
+    Identity {
+        light: Rgba::rgb(light),
+        dark: Rgba::rgb(dark),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

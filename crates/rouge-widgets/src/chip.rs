@@ -1,3 +1,4 @@
+use crate::components::ControlSize;
 use crate::icon::{Icon, IconName};
 use crate::tokens::{Pace, Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
@@ -13,6 +14,7 @@ pub struct Chip {
     label: String,
     icon: Option<IconName>,
     count: Prop<usize>,
+    size: ControlSize,
     selected: Prop<bool>,
     disabled: Prop<bool>,
     on_click: Callback,
@@ -26,6 +28,7 @@ pub fn chip(#[prop(into)] label: String) -> Chip {
         label,
         icon: None,
         count: Prop::Static(0),
+        size: ControlSize::Medium,
         selected: Prop::Static(false),
         disabled: Prop::Static(false),
         on_click: Callback::default(),
@@ -52,6 +55,11 @@ impl Chip {
 
     pub fn disabled<T>(mut self, disabled: impl IntoProp<bool, T>) -> Self {
         self.disabled = disabled.into_prop();
+        self
+    }
+
+    pub fn control_size(mut self, size: ControlSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -89,12 +97,17 @@ impl View for Chip {
                 view! { <text caption no_wrap>{move || count.get().to_string()}</text> }
             },
         );
-        let height = by_touch(HEIGHT_TOUCH, HEIGHT);
+        let (height, inset) = match self.size {
+            ControlSize::Small => (by_touch(HEIGHT_TOUCH, HEIGHT_SMALL), Space::X2),
+            ControlSize::Medium | ControlSize::Large => (by_touch(HEIGHT_TOUCH, HEIGHT), Space::X3),
+        };
+        let label = (!self.label.is_empty())
+            .then(|| view! { <text label no_wrap>{self.label.clone()}</text> });
         let face = view! {
-            <div flex flex_none items_center gap=Space::X1 h=height px=Space::X3 rounded=Radius::Control border=1.0
+            <div flex flex_none items_center gap=Space::X1 h=height px=inset rounded=Radius::Control border=1.0
                  border_color=Role::Border text_color={ink.clone()}>
                 {self.icon.map(|icon| Icon::new(icon, ink))}
-                <text label no_wrap>{self.label}</text>
+                {label}
                 {count}
             </div>
         }
@@ -120,5 +133,6 @@ pub fn chip_row() -> Div {
     scroll().flex().flex_none().items_center().gap(Space::X2)
 }
 
+const HEIGHT_SMALL: f32 = 24.0;
 const HEIGHT: f32 = 28.0;
 const HEIGHT_TOUCH: f32 = 32.0;

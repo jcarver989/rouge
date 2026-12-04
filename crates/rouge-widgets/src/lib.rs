@@ -1,21 +1,27 @@
 mod action_bar;
 mod alert;
+mod attachment;
 mod avatar;
 mod badge;
 #[cfg(feature = "webview")]
 mod board;
 mod breadcrumb;
+mod channel;
 mod chip;
 mod choice;
 #[cfg(feature = "syntax")]
 mod code_editor;
 mod code_input;
+mod completion;
 mod components;
+mod composer;
 mod data_table;
 mod date_picker;
 mod dock;
 mod effects;
+mod emoji;
 mod fab;
+mod feed;
 mod field;
 mod fonts;
 mod grid;
@@ -31,13 +37,16 @@ mod markdown;
 mod material;
 mod menu;
 mod menu_bar;
+mod message;
 mod nav_bar;
 mod nav_stack;
 mod number_field;
 mod pager;
 mod picker;
 mod popover;
+mod profile_card;
 mod progress;
+mod quote;
 mod resizable_panel;
 mod roving;
 mod scroll_view;
@@ -68,28 +77,36 @@ mod window_chrome;
 
 pub use action_bar::{ActionBar, action_bar};
 pub use alert::{Alert, alert};
-pub use avatar::{Avatar, AvatarGroup, avatar, avatar_group};
-pub use badge::badge;
+pub use attachment::{file_card, file_chip, lightbox, thumbnail};
+pub use avatar::{
+    Avatar, AvatarGroup, Presence, avatar, avatar_group, format_names, identity_color,
+};
+pub use badge::{badge, count_badge, unread_dot};
 #[cfg(feature = "webview")]
 pub use board::{Artboard, Board, Camera, board};
 pub use breadcrumb::{Breadcrumb, breadcrumb};
+pub use channel::{FadeEdge, channel_header, channel_row, scroll_edge};
 pub use chip::{Chip, chip, chip_row};
 pub use choice::{Radio, Toggle, radio, toggle};
 #[cfg(feature = "syntax")]
 pub use code_editor::{CodeEditor, code_editor};
 pub use code_input::{CodeInput, code_input};
+pub use completion::Trigger;
 pub use components::{
     Backdrop, Button, CheckModel, CheckState, Checkbox, ControlSize, Disclosure, IconButton,
     ListRow, Modal, RowAction, SectionHeader, Segment, SegmentedControl, backdrop, button,
     checkbox, disclosure, empty_state, icon_button, list_row, modal, muted_text, notification,
     row_action, section_header, segment, segmented_control,
 };
+pub use composer::{Composer, composer};
 pub use data_table::{
     Column, DataTable, IndexedRows, Sort, TableRows, column, data_table, table_rows,
 };
 pub use date_picker::{Date, DatePicker, date_picker};
 pub use effects::bundled_effects;
+pub use emoji::emoji_picker;
 pub use fab::{Fab, fab};
+pub use feed::{date_divider, thread_summary, typing_indicator, unread_divider};
 pub use field::{Field, field};
 pub use fonts::{CODE_FONT, FontRole, Fonts, UI_FONT, bundled_fonts};
 pub use grid::{column_grid, grid_cell, grid_overlay, reading_cell, reading_span};
@@ -105,6 +122,7 @@ pub use markdown::{Markdown, MarkdownPaint, MarkdownRow, MarkdownRows, MarkdownS
 pub use material::{Material, MaterialExt, Materials};
 pub use menu::{ContextMenu, MenuFocus, MenuItem, context_menu, select};
 pub use menu_bar::menu_bar;
+pub use message::{Delivery, MessageMark, message_actions, message_row, reactions};
 pub use nav_bar::{NavBar, nav_bar};
 pub use nav_stack::{NavParams, NavStack, nav_stack};
 pub use number_field::{NumberField, number_field};
@@ -114,7 +132,9 @@ pub use picker::{
     SearchPickerHandle, picker_list, search_picker,
 };
 pub use popover::{Hint, HoverCard, Placement, Popover, Tooltip, hover_card, popover, tooltip};
+pub use profile_card::profile_card;
 pub use progress::{Separator, progress, progress_ring, separator, spinner};
+pub use quote::{link_preview, quote};
 pub use resizable_panel::{ResizablePanel, Side, panel_toggle, resizable_panel};
 pub use rouge_theme::{
     ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState,
@@ -134,7 +154,7 @@ pub use tag_input::{TagInput, tag_input};
 pub use toast::{Toast, Toasts, toast};
 pub use tokens::Radii;
 #[cfg(feature = "markdown")]
-pub use transcript::{Composer, Message, Transcript, composer, transcript};
+pub use transcript::{Earlier, Message, Transcript, transcript};
 pub use tree::{TreeRow, indent, tree_row};
 pub use typography::UiStyles;
 #[cfg(feature = "webview")]
