@@ -3,7 +3,7 @@ use rouge::widgets::button;
 use rouge_stories::{Stories, StoriesError};
 
 #[test]
-fn stories_are_named_in_the_order_they_were_added() {
+fn one_story_is_kept_by_its_name_or_by_its_id() -> Result<(), StoriesError> {
     let names: Vec<String> = sample().names().map(str::to_owned).collect();
     assert_eq!(
         names,
@@ -14,10 +14,6 @@ fn stories_are_named_in_the_order_they_were_added() {
             "Canvas"
         ]
     );
-}
-
-#[test]
-fn one_story_is_kept_by_its_name_or_by_its_id() -> Result<(), StoriesError> {
     for name in ["Buttons/Plain", "buttons-plain"] {
         let only = sample().only(name)?;
         assert_eq!(only.names().collect::<Vec<_>>(), ["Buttons/Plain"]);
@@ -32,11 +28,8 @@ fn asking_for_a_story_that_does_not_exist_names_the_ones_that_do() {
     };
     let message = error.to_string();
     assert!(
-        message.contains("no story named \"Buttons/Missing\""),
-        "{message}"
-    );
-    assert!(
-        message.contains("Buttons/Counter, Buttons/Plain"),
+        message.contains("no story named \"Buttons/Missing\"")
+            && message.contains("Buttons/Counter, Buttons/Plain"),
         "{message}"
     );
 }

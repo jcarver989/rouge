@@ -18,18 +18,15 @@ use rouge::prelude::*;
 use rouge_stories::{Controls, Stories, StoriesError};
 
 fn main() -> Result<(), StoriesError> {
-    stories().run()
-}
-
-fn stories() -> Stories {
     Stories::new()
         .title("My app")
         .story("Buttons/Save", save)
         .play("click save\nexpect text save \"Save\"")
         .story("Buttons/Plain", |_| button("Plain"))
+        .run()
 }
 
-fn save(controls: &mut Controls) -> impl View + use<> {
+fn save(controls: Controls) -> impl View {
     let label = controls.text("label", "Save");
     let disabled = controls.bool("disabled", false);
     button(label)
@@ -39,13 +36,7 @@ fn save(controls: &mut Controls) -> impl View + use<> {
 }
 ```
 
-Then run it:
-
-```sh
-cargo run --example stories
-```
-
-The window has four parts:
+Run it with `cargo run --example stories`. To try the workbench in this repository, run `mise run stories`.
 
 | Part | Contents |
 |---|---|
@@ -56,31 +47,24 @@ The window has four parts:
 
 The workbench saves the chosen story, the toolbar settings and the control values, and restores them on the next run. In a browser the address contains the story, so you can link to it.
 
-To try the workbench in this repository, run `mise run stories`.
-
 ## Controls
 
-A control is a signal that the workbench owns. Ask for one by name and use it as you use any other signal.
+A control is a value that the workbench owns. Ask for one by name and use it as you use any other signal.
 
 | Method | Editor | Value |
 |---|---|---|
 | `controls.bool(name, default)` | A toggle | `Signal<bool>` |
 | `controls.text(name, default)` | A text input | `Signal<String>` |
 | `controls.number(name, default, min..=max)` | A slider | `Signal<f32>` |
-| `controls.choice(name, options, default)` | Segments, or a menu for more than four options | `Signal<T>` |
+| `controls.choice(name, options, default)` | Segments, or a menu for more than four options | `Memo<T>` |
 | `controls.action(name)` | None. Each call adds a line to the Events tab. | `Callback` |
 
-A story is built one time, like any Rouge view. Thus the two rules for signals apply to controls:
-
-- Pass the control to a reactive property, or read it in a closure. A change then updates only that property, and the story keeps its state.
-- For a property that is not reactive, read the control in `dynamic`. A change then builds that view again.
+A story is built one time, like any Rouge view. Pass a control to a reactive property or read it in a closure, and a change updates only that property. For a property that is not reactive, read the control in `dynamic`, and a change builds that view again:
 
 ```rust,ignore
 let variant = controls.choice("variant", [ButtonVariant::Primary, ButtonVariant::Ghost], ButtonVariant::Primary);
 dynamic(move || button("Save").variant(variant.get()))
 ```
-
-If a story reads a signal while it is built and outside `dynamic`, Rouge reports a stale read, as it does in an app.
 
 ## Without a window
 
@@ -92,11 +76,8 @@ The same program takes these arguments:
 | `--story <name>` | Opens only that story. The story fills the window, so overlays such as sheets and menus appear as they do in an app. |
 | `--shots <dir>` | Writes a PNG of each story into `<dir>`, one light and one dark. |
 | `--check` | Builds each story and runs the checks below. |
-| `--frame <fit\|phone\|tablet\|desktop\|WxH>` | Sets the size of the story. |
-| `--touch` | Uses touch input. |
-| `--dark`, `--light` | Uses one appearance only. |
 
-`--story` also limits `--shots` and `--check` to one story. A name can be the full name (`Buttons/Save`) or the id (`buttons-save`).
+`--story` also limits `--shots` and `--check` to one story. A name can be the full name (`Buttons/Save`) or the id (`buttons-save`). `Stories::frame`, `Stories::touch` and `Stories::dark` set the size, the input and the appearance of the pictures and of a story that is opened alone.
 
 `ROUGE_SCRIPT` works as it does for an app. With `--story`, the script drives that story alone:
 
@@ -111,7 +92,7 @@ printf 'click save\noutline --interactive\n' | ROUGE_SCRIPT=- cargo run --exampl
 ```rust,ignore
 #[test]
 fn the_stories_pass_their_checks() -> Result<(), StoriesError> {
-    stories().goldens("tests/goldens").check()
+    stories().check()
 }
 ```
 
@@ -120,9 +101,6 @@ For each story, the check reports these problems, all in one error:
 - A signal is read while a view is built, so that view will not update.
 - A control that you can click or focus has no role or no name for assistive technology.
 - A step of the `play` script fails. The steps are those of `ROUGE_SCRIPT`.
-- With `goldens`, the picture differs from the PNG that the first check kept. The check writes the new picture as `<id>.actual.png` next to it. To accept new pictures, run the check with `ROUGE_STORIES_BLESS=1`.
-
-Pictures differ between GPUs, so keep the golden pictures of one machine type only, for example those of your CI.
 
 ## Share one look
 
@@ -132,6 +110,6 @@ Pictures differ between GPUs, so keep the golden pictures of one machine type on
 
 ## Limits
 
-- An overlay attaches to the window, not to the frame. In a Phone frame, a sheet covers the workbench window. Use `--story` with `--frame phone` to see the overlay at the size of a phone.
+- An overlay attaches to the window, not to the frame. In a Phone frame, a sheet covers the workbench window. Use `--story` with `Stories::frame(Frame::Phone)` to see the overlay at the size of a phone.
 - The stage does not show the element outline or the work counters. Use `ROUGE_SCRIPT` with the `outline` and `work` steps.
 - There is no hot reload. After a change, run the program again; it opens the same story with the same control values.

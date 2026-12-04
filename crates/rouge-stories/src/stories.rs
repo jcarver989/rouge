@@ -1,32 +1,28 @@
-#[cfg(not(target_arch = "wasm32"))]
-use crate::cli::parse;
 use crate::controls::Controls;
-use crate::environment::{Frame, Settings};
 use crate::error::StoriesError;
-use crate::stage::Solo;
+use crate::frame::Frame;
 use crate::workbench::Workbench;
-use rouge::core::{AnyView, Palette, UiPalette, View};
+use rouge::core::{AnyView, Palette, Size, UiPalette, View};
 use rouge::persist::Storage;
 #[cfg(not(target_arch = "wasm32"))]
 use rouge::persist::app_storage;
 use rouge::{App, WindowOptions};
 use std::borrow::Cow;
+use std::collections::HashSet;
 #[cfg(not(target_arch = "wasm32"))]
 use std::env::{args, var_os};
-#[cfg(not(target_arch = "wasm32"))]
-use std::path::PathBuf;
 use std::rc::Rc;
 
-const WORKBENCH: (f32, f32) = (1280.0, 832.0);
+const WORKBENCH: Size = Size::new(1280.0, 832.0);
+const HEADLESS: Size = Size::new(800.0, 600.0);
 
-pub(crate) type Build = Rc<dyn Fn(&mut Controls) -> AnyView>;
 pub(crate) type Wrap = Rc<dyn Fn(AnyView) -> AnyView>;
 
 #[derive(Clone)]
 pub(crate) struct Story {
     pub(crate) name: String,
     pub(crate) slug: String,
-    pub(crate) build: Build,
+    pub(crate) build: Rc<dyn Fn(Controls) -> AnyView>,
     pub(crate) play: Option<String>,
 }
 
@@ -44,9 +40,9 @@ pub struct Stories {
     pub(crate) palettes: (Palette, Palette),
     pub(crate) wrap: Option<Wrap>,
     pub(crate) storage: Option<Rc<dyn Storage>>,
-    pub(crate) settings: Settings,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) goldens: Option<PathBuf>,
+    pub(crate) frame: Frame,
+    pub(crate) touch: bool,
+    pub(crate) dark: Option<bool>,
 }
 
 impl Default for Stories {
@@ -61,9 +57,9 @@ impl Default for Stories {
             ),
             wrap: None,
             storage: None,
-            settings: Settings::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            goldens: None,
+            frame: Frame::default(),
+            touch: false,
+            dark: None,
         }
     }
 }
@@ -81,7 +77,7 @@ impl Stories {
     pub fn story<T: View>(
         mut self,
         name: impl Into<String>,
-        build: impl Fn(&mut Controls) -> T + 'static,
+        build: impl Fn(Controls) -> T + 'static,
     ) -> Self {
         let name = name.into();
         self.list.push(Story {
@@ -124,23 +120,17 @@ impl Stories {
     }
 
     pub fn frame(mut self, frame: Frame) -> Self {
-        self.settings.frame = frame;
+        self.frame = frame;
         self
     }
 
     pub fn touch(mut self, touch: bool) -> Self {
-        self.settings.touch = touch;
+        self.touch = touch;
         self
     }
 
     pub fn dark(mut self, dark: bool) -> Self {
-        self.settings.dark = Some(dark);
-        self
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn goldens(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.goldens = Some(dir.into());
+        self.dark = Some(dark);
         self
     }
 
@@ -149,18 +139,22 @@ impl Stories {
     }
 
     pub fn only(mut self, name: &str) -> Result<Self, StoriesError> {
-        let story = self.find(name)?.clone();
+        let wanted = slug(name);
+        let found = self.list.iter().find(|story| story.slug == wanted);
+        let story = found.cloned().ok_or_else(|| StoriesError::UnknownStory {
+            name: name.to_owned(),
+            known: self.names().map(str::to_owned).collect(),
+        })?;
         self.list = vec![story];
         Ok(self)
     }
 
     pub fn workbench(self) -> Workbench {
-        Workbench::new(self)
+        Workbench::new(self, true)
     }
 
-    pub fn solo(self, name: &str) -> Result<Solo, StoriesError> {
-        let story = self.find(name)?.clone();
-        Ok(Solo::new(story, &self))
+    pub fn solo(self, name: &str) -> Result<Workbench, StoriesError> {
+        Ok(Workbench::new(self.only(name)?, false))
     }
 
     pub fn run(self) -> Result<(), StoriesError> {
@@ -170,56 +164,35 @@ impl Stories {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            self.open(None)
+            self.open(false)
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn run_with<T: Into<String>>(
-        self,
-        args: impl IntoIterator<Item = T>,
-    ) -> Result<(), StoriesError> {
-        parse(args.into_iter().map(Into::into))?.run(self)
-    }
-
-    pub(crate) fn open(mut self, story: Option<&str>) -> Result<(), StoriesError> {
+    pub(crate) fn open(mut self, solo: bool) -> Result<(), StoriesError> {
         self.validate()?;
         #[cfg(not(target_arch = "wasm32"))]
         if self.storage.is_none() && var_os("ROUGE_SCRIPT").is_none() {
             self.storage = Some(app_storage(&format!("rouge-stories-{}", slug(&self.title))));
         }
+        let size = if solo { self.window() } else { WORKBENCH };
+        let options = WindowOptions::default()
+            .title(self.title.clone())
+            .size(size.width, size.height);
         let app = App::new().fonts(self.fonts.clone());
-        let options = WindowOptions::default().title(self.title.clone());
-        let app = match story {
-            Some(name) => {
-                let size = self.settings.frame.window();
-                let solo = self.solo(name)?;
-                app.window(options.size(size.width, size.height), move || solo)
-            }
-            None => app.window(options.size(WORKBENCH.0, WORKBENCH.1), move || {
-                self.workbench()
-            }),
-        };
-        Ok(app.run()?)
+        Ok(app
+            .window(options, move || Workbench::new(self, !solo))
+            .run()?)
+    }
+
+    pub(crate) fn window(&self) -> Size {
+        self.frame.size().unwrap_or(HEADLESS)
     }
 
     pub(crate) fn validate(&self) -> Result<(), StoriesError> {
-        let repeated = self.list.iter().enumerate().find(|(index, story)| {
-            let earlier = &self.list[..*index];
-            earlier.iter().any(|other| other.slug == story.slug)
-        });
-        match repeated {
-            Some((_, story)) => Err(StoriesError::DuplicateStory(story.name.clone())),
-            None => Ok(()),
-        }
-    }
-
-    fn find(&self, name: &str) -> Result<&Story, StoriesError> {
-        let wanted = slug(name);
-        let found = self.list.iter().find(|story| story.slug == wanted);
-        found.ok_or_else(|| StoriesError::UnknownStory {
-            name: name.to_owned(),
-            known: self.names().map(str::to_owned).collect(),
+        let mut seen = HashSet::new();
+        let repeated = self.list.iter().find(|story| !seen.insert(&story.slug));
+        repeated.map_or(Ok(()), |story| {
+            Err(StoriesError::DuplicateStory(story.name.clone()))
         })
     }
 }

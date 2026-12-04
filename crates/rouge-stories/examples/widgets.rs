@@ -31,7 +31,7 @@ fn stories() -> Stories {
         .story("Layout/Presentation", a_presentation)
 }
 
-fn a_button(controls: &mut Controls) -> impl View + use<> {
+fn a_button(controls: Controls) -> impl View {
     let label = controls.text("label", "Save");
     let variant = controls.choice(
         "variant",
@@ -56,14 +56,14 @@ fn a_button(controls: &mut Controls) -> impl View + use<> {
     })
 }
 
-fn sizes(controls: &mut Controls) -> impl View + use<> {
+fn sizes(controls: Controls) -> impl View {
     let label = controls.text("label", "Publish");
     let sizes = [ControlSize::Small, ControlSize::Medium, ControlSize::Large];
     let buttons = sizes.map(|size| button(label).control_size(size));
     div().flex().items_center().gap(Space::X3).children(buttons)
 }
 
-fn a_toggle(controls: &mut Controls) -> impl View + use<> {
+fn a_toggle(controls: Controls) -> impl View {
     let checked = controls.bool("checked", true);
     let disabled = controls.bool("disabled", false);
     toggle(checked)
@@ -72,7 +72,7 @@ fn a_toggle(controls: &mut Controls) -> impl View + use<> {
         .test_id("toggle")
 }
 
-fn a_checkbox(controls: &mut Controls) -> impl View + use<> {
+fn a_checkbox(controls: Controls) -> impl View {
     let checked = controls.bool("checked", false);
     let disabled = controls.bool("disabled", false);
     checkbox(checked)
@@ -81,7 +81,7 @@ fn a_checkbox(controls: &mut Controls) -> impl View + use<> {
         .test_id("checkbox")
 }
 
-fn an_input(controls: &mut Controls) -> impl View + use<> {
+fn an_input(controls: Controls) -> impl View {
     let value = controls.text("value", "");
     let placeholder = controls.text("placeholder", "Search the docs");
     dynamic(move || {
@@ -93,7 +93,7 @@ fn an_input(controls: &mut Controls) -> impl View + use<> {
     })
 }
 
-fn a_slider(controls: &mut Controls) -> impl View + use<> {
+fn a_slider(controls: Controls) -> impl View {
     let value = controls.number("value", 0.4, 0.0..=1.0);
     slider(value)
         .access_label("Volume")
@@ -101,7 +101,7 @@ fn a_slider(controls: &mut Controls) -> impl View + use<> {
         .w(280.0)
 }
 
-fn a_badge(controls: &mut Controls) -> impl View + use<> {
+fn a_badge(controls: Controls) -> impl View {
     let label = controls.text("label", "Beta");
     let tone = controls.choice(
         "tone",
@@ -117,7 +117,7 @@ fn a_badge(controls: &mut Controls) -> impl View + use<> {
     dynamic(move || badge(label.get(), tone.get()))
 }
 
-fn a_notification(controls: &mut Controls) -> impl View + use<> {
+fn a_notification(controls: Controls) -> impl View {
     let message = controls.text("message", "Your changes are saved.");
     let titled = controls.bool("titled", true);
     dynamic(move || {
@@ -126,12 +126,12 @@ fn a_notification(controls: &mut Controls) -> impl View + use<> {
     })
 }
 
-fn a_progress(controls: &mut Controls) -> impl View + use<> {
+fn a_progress(controls: Controls) -> impl View {
     let value = controls.number("value", 0.6, 0.0..=1.0);
     progress(value).w(280.0)
 }
 
-fn a_popover(_: &mut Controls) -> impl View + use<> {
+fn a_popover(_: Controls) -> impl View {
     let trigger = button("Open")
         .variant(ButtonVariant::Secondary)
         .test_id("open");
@@ -144,7 +144,7 @@ fn a_popover(_: &mut Controls) -> impl View + use<> {
     })
 }
 
-fn some_tabs(_: &mut Controls) -> impl View + use<> {
+fn some_tabs(_: Controls) -> impl View {
     tabs(signal(0))
         .tab("Overview", || {
             text("An overview.").body().primary().p(Space::X4)
@@ -156,7 +156,7 @@ fn some_tabs(_: &mut Controls) -> impl View + use<> {
         .h(160.0)
 }
 
-fn a_presentation(_: &mut Controls) -> impl View + use<> {
+fn a_presentation(_: Controls) -> impl View {
     let presentation = presentation();
     text(move || {
         let now = presentation.get();

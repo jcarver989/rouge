@@ -212,20 +212,7 @@ Set `ROUGE_SHOTS=dir` to keep the images that `shot` and `film` make, and `ROUGE
 
 ### Work on one component
 
-Add `rouge-stories` as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories, controls for their inputs and a choice of frame, input and appearance.
-
-```rust
-fn main() -> Result<(), StoriesError> {
-    Stories::new()
-        .story("Buttons/Save", |controls| {
-            let label = controls.text("label", "Save");
-            button(label).disabled(controls.bool("disabled", false))
-        })
-        .run()
-}
-```
-
-The same program takes `--shots dir` to write a picture of each story and `--check` to check each story without a window. Run `mise run stories` to see the stories of some Rouge widgets. See the [`rouge-stories` README](crates/rouge-stories/README.md).
+Add [`rouge-stories`](crates/rouge-stories/README.md) as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories and controls for their inputs; `--shots dir` and `--check` work without a window. Run `mise run stories` to see the stories of some Rouge widgets.
 
 ## Run the examples
 

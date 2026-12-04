@@ -4883,11 +4883,8 @@ dependencies = [
 name = "rouge-stories"
 version = "0.1.0"
 dependencies = [
- "image",
- "nucleo-matcher",
  "rouge",
  "serde",
- "serde_json",
  "tempfile",
  "thiserror 2.0.21",
 ]

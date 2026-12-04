@@ -1,72 +1,61 @@
-use crate::common::{open, sample, text_of};
+use crate::common::{open, plays, sample};
 use rouge::core::testing::TestResult;
 use rouge::reactive::Runtime;
 
 #[test]
 fn a_control_read_in_a_closure_changes_the_story_without_building_it_again() -> TestResult {
     let _entered = Runtime::new().enter();
-    let mut ui = open(sample());
-    ui.click_on("count")?;
-    assert_eq!(text_of(&mut ui, "count"), "Count 1");
-    ui.double_click_on("control-label")?;
-    ui.type_text("Taps");
-    assert_eq!(text_of(&mut ui, "count"), "Taps 1", "the count survived");
-    Ok(())
+    let script = r#"
+        click count
+        expect text count "Count 1"
+        double-click control-label
+        type Taps
+        run 1
+        expect text count "Taps 1"
+    "#;
+    plays(&mut open(sample()), script)
 }
 
 #[test]
 fn a_control_read_in_a_dynamic_view_builds_only_that_view_again() -> TestResult {
     let _entered = Runtime::new().enter();
-    let mut ui = open(sample());
-    ui.click_on("count")?;
-    assert_eq!(text_of(&mut ui, "variant"), "Primary");
-    ui.click_on("control-variant-secondary")?;
-    assert_eq!(text_of(&mut ui, "variant"), "Secondary");
-    assert_eq!(
-        text_of(&mut ui, "count"),
-        "Count 1",
-        "the rest of the story stayed"
-    );
-    Ok(())
+    let script = r#"
+        click count
+        expect text variant "Primary"
+        click control-variant-secondary
+        run 1
+        expect text variant "Secondary"
+        expect text count "Count 1"
+    "#;
+    plays(&mut open(sample()), script)
 }
 
 #[test]
 fn a_control_keeps_its_value_while_another_story_is_shown() -> TestResult {
     let _entered = Runtime::new().enter();
-    let mut ui = open(sample());
-    ui.click_on("control-disabled")?;
-    ui.click_on("story-buttons-plain")?;
-    ui.run(1.0);
-    assert!(
-        ui.rect_of("control-disabled").is_err(),
-        "that story has no controls"
-    );
-    ui.click_on("story-buttons-counter")?;
-    ui.run(1.0);
-    ui.click_on("count")?;
-    assert_eq!(
-        text_of(&mut ui, "count"),
-        "Count 0",
-        "the button is still disabled"
-    );
-    Ok(())
+    let script = r#"
+        click control-disabled
+        click story-buttons-plain
+        run 1
+        expect missing control-disabled
+        click story-buttons-counter
+        run 1
+        click count
+        run 1
+        expect text count "Count 0"
+    "#;
+    plays(&mut open(sample()), script)
 }
 
 #[test]
 fn an_action_is_listed_each_time_the_story_reports_it() -> TestResult {
     let _entered = Runtime::new().enter();
     let mut ui = open(sample());
-    ui.click_on("count")?;
-    ui.click_on("count")?;
-    ui.click_text("Events")?;
-    ui.run(1.0);
+    plays(&mut ui, "click count\nclick count\nclick \"Events\"\nrun 1")?;
     let listed = ui.outline().within("events").to_string();
     assert!(
         listed.contains("1 pressed") && listed.contains("2 pressed"),
         "{listed}"
     );
-    ui.click_on("clear-events")?;
-    ui.run(1.0);
-    assert!(ui.rect_of("events").is_err());
-    Ok(())
+    plays(&mut ui, "click clear-events\nrun 1\nexpect missing events")
 }

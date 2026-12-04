@@ -1,20 +1,17 @@
-use crate::controls::{Control, Store};
-use crate::environment::{Environment, Frame};
-use crate::stage::{STAGE, centered, mount};
-use crate::stories::{Stories, Story, slug};
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
+use crate::controls::{Control, Store, segments};
+use crate::frame::Frame;
+use crate::stories::{Stories, Story, Wrap, slug};
 use rouge::core::{
     AnyView, Appearance, BuildCx, Div, InputKind, Presentation, Role, Size, Styled, Theme, View,
     WidthClass, appearance, div, dynamic, pct, presentation, px, route, scroll, text,
     window_handle,
 };
 use rouge::persist::{persisted, provide_storage};
-use rouge::reactive::{ReadSignal, Signal, effect, memo, signal};
+use rouge::reactive::{ReadSignal, Signal, batch, effect, memo, run_once, signal, untrack};
 use rouge::widgets::tokens::{BAR_HEIGHT, Space};
 use rouge::widgets::{
-    ButtonVariant, CODE_FONT, SegmentedControl, SelectionState, UiStyles, button, muted_text,
-    scroll_view, search_field, segment, segmented_control, tabs, tree_row,
+    ButtonVariant, CODE_FONT, SelectionState, UiStyles, button, fuzzy_filter, muted_text,
+    scroll_view, search_field, tabs, tree_row,
 };
 use std::rc::Rc;
 
@@ -22,37 +19,53 @@ const SIDEBAR: f32 = 264.0;
 const PANEL: f32 = 240.0;
 const LABEL: f32 = 160.0;
 
-pub struct Workbench(Stories);
+pub struct Workbench {
+    stories: Stories,
+    chrome: bool,
+}
 
 impl Workbench {
-    pub(crate) fn new(stories: Stories) -> Workbench {
-        Workbench(stories)
+    pub(crate) fn new(stories: Stories, chrome: bool) -> Workbench {
+        Workbench { stories, chrome }
     }
+}
+
+#[derive(Clone, Copy)]
+struct Environment {
+    frame: Signal<Frame>,
+    touch: Signal<bool>,
+    dark: Signal<bool>,
 }
 
 impl View for Workbench {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let stories = self.0;
-        if let Some(storage) = stories.storage.clone() {
+        let (stories, chrome) = (self.stories, self.chrome);
+        let system = appearance().get_untracked() == Appearance::Dark;
+        let environment = Environment {
+            frame: signal(if chrome { stories.frame } else { Frame::Fit }),
+            touch: signal(stories.touch || presentation().get_untracked().is_touch()),
+            dark: signal(stories.dark.unwrap_or(system)),
+        };
+        if let Some(storage) = stories.storage.clone().filter(|_| chrome) {
             provide_storage(storage);
         }
-        let system = appearance().get_untracked() == Appearance::Dark;
-        let environment = Environment::new(stories.settings, system);
-        if stories.settings.frame == Frame::default() {
+        if chrome && stories.frame == Frame::Fit {
             persisted("frame", environment.frame);
         }
-        if !stories.settings.touch {
+        if chrome && !stories.touch {
             persisted("touch", environment.touch);
         }
-        if stories.settings.dark.is_none() {
+        if chrome && stories.dark.is_none() {
             persisted("dark", environment.dark);
         }
         let (theme, (light, dark)) = (Theme::current(), stories.palettes);
         effect(move || theme.set(if environment.dark.get() { dark } else { light }));
         let list: Rc<[Story]> = stories.list.into();
-        let selected = selection(&list);
-        let (store, shown) = (Store::new(), signal(Vec::new()));
-        let events = store.events;
+        let selected = if chrome {
+            selection(&list)
+        } else {
+            signal(String::new())
+        };
         let current = {
             let list = list.clone();
             move || {
@@ -64,25 +77,21 @@ impl View for Workbench {
             let current = current.clone();
             move || current().map_or_default(|story| story.name)
         };
-        let presented = presented(environment);
-        let mounted = move || {
-            let presented = Some(presented.0);
-            mount(
-                current.clone(),
-                store.clone(),
-                stories.wrap.clone(),
-                presented,
-                shown,
-            )
-        };
+        let (store, wrap) = (Store::new(), stories.wrap);
+        let stage = stage(environment, move |presented| {
+            mount(current.clone(), store, wrap.clone(), presented)
+        });
+        if !chrome {
+            return stage.size_full().build(cx);
+        }
         let main = div()
             .flex_1()
             .min_w(0.0)
             .flex()
             .col()
             .child(toolbar(title, environment))
-            .child(stage(environment, presented.1, mounted))
-            .child(panel(shown, events));
+            .child(stage)
+            .child(panel(store));
         div()
             .size_full()
             .flex()
@@ -113,15 +122,12 @@ fn selection(list: &[Story]) -> Signal<String> {
     selected
 }
 
-fn presented(environment: Environment) -> (ReadSignal<Presentation>, Signal<Size>) {
-    let (window, measured) = (presentation(), signal(Size::ZERO));
+fn presented(environment: Environment, measured: Signal<Size>) -> ReadSignal<Presentation> {
+    let window = presentation();
     let presented = signal(window.get_untracked());
     effect(move || {
-        let size = environment
-            .frame
-            .get()
-            .size()
-            .unwrap_or_else(|| measured.get());
+        let framed = environment.frame.get().size();
+        let size = framed.unwrap_or_else(|| measured.get());
         let width = if size.width > 0.0 {
             WidthClass::of(size)
         } else {
@@ -134,195 +140,56 @@ fn presented(environment: Environment) -> (ReadSignal<Presentation>, Signal<Size
         };
         presented.set_if_changed(Presentation { input, width });
     });
-    (presented.read_only(), measured)
+    presented.read_only()
 }
 
-fn sidebar(title: String, list: Rc<[Story]>, selected: Signal<String>) -> Div {
-    let (query, closed) = (signal(String::new()), signal(Vec::<String>::new()));
-    let rows = dynamic(move || {
-        let (wanted, shut) = (query.get(), closed.get());
-        let mut rows: Vec<AnyView> = Vec::new();
-        for (group, stories) in grouped(&matching(&list, &wanted)) {
-            let open = !wanted.is_empty() || !shut.contains(&group);
-            let depth = usize::from(!group.is_empty());
-            if !group.is_empty() {
-                rows.push(heading(group, open, closed));
-            }
-            if open {
-                rows.extend(stories.into_iter().map(|story| row(story, depth, selected)));
-            }
+fn mount(
+    story: impl Fn() -> Option<Story> + 'static,
+    values: Store,
+    wrap: Option<Wrap>,
+    presented: ReadSignal<Presentation>,
+) -> impl View {
+    let input = memo(move || presented.get().input);
+    dynamic(move || -> AnyView {
+        let Some(story) = story() else {
+            values.shown.set(Vec::new());
+            return muted_text("Add a story with Stories::story.".into()).into_any();
+        };
+        input.get();
+        Presentation::provide(presented);
+        let view = batch(|| {
+            let controls = values.controls(&story.slug);
+            untrack(|| run_once(|| (story.build)(controls)))
+        });
+        match &wrap {
+            Some(wrap) => wrap(view),
+            None => view,
         }
-        if rows.is_empty() {
-            rows.push(
-                muted_text("No story matches.".into())
-                    .p(Space::X3)
-                    .into_any(),
-            );
-        }
-        div().flex().col().children(rows)
-    });
-    div()
-        .w(SIDEBAR)
-        .flex_none()
-        .flex()
-        .col()
-        .bg(Role::Chrome)
-        .border_r(1.0)
-        .border_color(Role::BorderSubtle)
-        .test_id("sidebar")
-        .child(
-            div()
-                .flex()
-                .col()
-                .gap(Space::X3)
-                .p(Space::X3)
-                .child(text(title).title().primary().no_wrap())
-                .child(
-                    search_field(query)
-                        .placeholder("Find a story")
-                        .test_id("search"),
-                ),
-        )
-        .child(scroll_view(scroll().child(rows)).flex_1().min_h(0.0))
-}
-
-fn heading(group: String, open: bool, closed: Signal<Vec<String>>) -> AnyView {
-    let (id, label) = (format!("group-{}", slug(&group)), group.clone());
-    let toggle = move || {
-        closed.update(
-            |closed| match closed.iter().position(|name| *name == group) {
-                Some(at) => drop(closed.remove(at)),
-                None => closed.push(group.clone()),
-            },
-        );
-    };
-    tree_row(label)
-        .expanded(open)
-        .test_id(id)
-        .on_click(toggle.clone())
-        .on_toggle(toggle)
-        .into_any()
-}
-
-fn row(story: Story, depth: usize, selected: Signal<String>) -> AnyView {
-    let label = story.path().1.to_owned();
-    let (slug, picked) = (story.slug.clone(), story.slug);
-    tree_row(label)
-        .depth(depth)
-        .test_id(format!("story-{slug}"))
-        .selection(move || {
-            if selected.with(|now| *now == slug) {
-                SelectionState::Selected
-            } else {
-                SelectionState::None
-            }
-        })
-        .on_click(move || selected.set(picked.clone()))
-        .into_any()
-}
-
-fn matching(list: &[Story], query: &str) -> Vec<Story> {
-    if query.trim().is_empty() {
-        return list.to_vec();
-    }
-    let mut matcher = Matcher::new(Config::DEFAULT);
-    let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-    let mut scored: Vec<(u32, &Story)> = list
-        .iter()
-        .filter_map(|story| {
-            let mut buffer = Vec::new();
-            let name = Utf32Str::new(&story.name, &mut buffer);
-            Some((pattern.score(name, &mut matcher)?, story))
-        })
-        .collect();
-    scored.sort_by_key(|(score, _)| u32::MAX - score);
-    scored.into_iter().map(|(_, story)| story.clone()).collect()
-}
-
-fn grouped(stories: &[Story]) -> Vec<(String, Vec<Story>)> {
-    let mut groups: Vec<(String, Vec<Story>)> = Vec::new();
-    for story in stories {
-        let group = story.path().0;
-        match groups.iter_mut().find(|(name, _)| name == group) {
-            Some((_, members)) => members.push(story.clone()),
-            None => groups.push((group.to_owned(), vec![story.clone()])),
-        }
-    }
-    groups
-}
-
-fn toolbar(title: impl Fn() -> String + 'static, environment: Environment) -> Div {
-    let frames = Frame::PRESETS.map(|frame| (frame, frame.to_string()));
-    let inputs = [(false, "Pointer".to_owned()), (true, "Touch".to_owned())];
-    let appearances = [(false, "Light".to_owned()), (true, "Dark".to_owned())];
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_between()
-        .gap(Space::X3)
-        .px(Space::X4)
-        .h(BAR_HEIGHT)
-        .bg(Role::Chrome)
-        .border_b(1.0)
-        .border_color(Role::BorderSubtle)
-        .child(
-            text(title)
-                .body_strong()
-                .primary()
-                .no_wrap()
-                .test_id("title"),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(Space::X3)
-                .child(choices("frame", environment.frame, frames))
-                .child(choices("input", environment.touch, inputs))
-                .child(choices("appearance", environment.dark, appearances)),
-        )
-}
-
-fn choices<T: Copy + PartialEq + 'static>(
-    id: &str,
-    value: Signal<T>,
-    options: impl IntoIterator<Item = (T, String)>,
-) -> SegmentedControl {
-    let segments = options.into_iter().map(|(option, label)| {
-        segment(label.clone())
-            .test_id(format!("{id}-{}", label.to_lowercase()))
-            .selected(move || value.get() == option)
-            .on_click(move || value.set(option))
-    });
-    segmented_control().test_id(id).children(segments)
+    })
 }
 
 fn stage<T: View>(
     environment: Environment,
-    measured: Signal<Size>,
-    mounted: impl Fn() -> T + 'static,
+    mounted: impl Fn(ReadSignal<Presentation>) -> T + 'static,
 ) -> Div {
-    let fit = memo(move || environment.frame.get().size().is_none());
-    let side = move |side: fn(Size) -> f32| {
-        move || {
-            environment
-                .frame
-                .get()
-                .size()
-                .map_or(pct(100.0), |size| px(side(size)))
-        }
-    };
+    let (frame, measured) = (environment.frame, signal(Size::ZERO));
+    let presented = presented(environment, measured);
+    let fit = memo(move || frame.get().size().is_none());
+    let side = move |side: fn(Size) -> f32| move || px(frame.get().size().map_or(0.0, side));
     let area = dynamic(move || -> AnyView {
-        let frame = centered()
-            .test_id(STAGE)
+        let stage = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(Role::Canvas)
+            .test_id("stage")
             .track_size(measured)
             .overflow_hidden()
-            .child(mounted());
+            .child(mounted(presented));
         if fit.get() {
-            return frame.size_full().into_any();
+            return stage.size_full().into_any();
         }
-        let framed = frame
+        let framed = stage
             .flex_none()
             .w(side(|size| size.width))
             .h(side(|size| size.height))
@@ -344,10 +211,131 @@ fn stage<T: View>(
         .child(area)
 }
 
-fn panel(shown: Signal<Vec<Control>>, events: Signal<Vec<String>>) -> impl View {
+fn sidebar(title: String, list: Rc<[Story]>, selected: Signal<String>) -> Div {
+    let (query, closed) = (signal(String::new()), signal(Vec::<String>::new()));
+    let rows = dynamic(move || {
+        let (wanted, shut) = (query.get(), closed.get());
+        let mut found = Vec::new();
+        fuzzy_filter(&wanted, list.iter().map(|story| &story.name), &mut found);
+        let mut groups: Vec<&str> = Vec::new();
+        for index in &found {
+            let group = list[*index].path().0;
+            if !groups.contains(&group) {
+                groups.push(group);
+            }
+        }
+        let mut rows: Vec<AnyView> = Vec::new();
+        for group in groups {
+            let open = !wanted.is_empty() || !shut.iter().any(|name| name == group);
+            if !group.is_empty() {
+                rows.push(heading(group.to_owned(), open, closed));
+            }
+            let members = found.iter().map(|index| &list[*index]);
+            let members = members.filter(|story| open && story.path().0 == group);
+            rows.extend(members.map(|story| row(story, usize::from(!group.is_empty()), selected)));
+        }
+        if rows.is_empty() {
+            rows.push(
+                muted_text("No story matches.".into())
+                    .p(Space::X3)
+                    .into_any(),
+            );
+        }
+        div().flex().col().children(rows)
+    });
+    let head = div()
+        .flex()
+        .col()
+        .gap(Space::X3)
+        .p(Space::X3)
+        .child(text(title).title().primary().no_wrap())
+        .child(
+            search_field(query)
+                .placeholder("Find a story")
+                .test_id("search"),
+        );
+    div()
+        .w(SIDEBAR)
+        .flex_none()
+        .flex()
+        .col()
+        .bg(Role::Chrome)
+        .border_r(1.0)
+        .border_color(Role::BorderSubtle)
+        .test_id("sidebar")
+        .child(head)
+        .child(scroll_view(scroll().child(rows)).flex_1().min_h(0.0))
+}
+
+fn heading(group: String, open: bool, closed: Signal<Vec<String>>) -> AnyView {
+    let (id, label) = (format!("group-{}", slug(&group)), group.clone());
+    let toggle = move || {
+        closed.update(
+            |closed| match closed.iter().position(|name| *name == group) {
+                Some(at) => drop(closed.remove(at)),
+                None => closed.push(group.clone()),
+            },
+        );
+    };
+    tree_row(label)
+        .expanded(open)
+        .test_id(id)
+        .on_click(toggle.clone())
+        .on_toggle(toggle)
+        .into_any()
+}
+
+fn row(story: &Story, depth: usize, selected: Signal<String>) -> AnyView {
+    let (slug, picked) = (story.slug.clone(), story.slug.clone());
+    tree_row(story.path().1.to_owned())
+        .depth(depth)
+        .test_id(format!("story-{slug}"))
+        .selection(move || {
+            if selected.with(|now| *now == slug) {
+                SelectionState::Selected
+            } else {
+                SelectionState::None
+            }
+        })
+        .on_click(move || selected.set(picked.clone()))
+        .into_any()
+}
+
+fn toolbar(title: impl Fn() -> String + 'static, environment: Environment) -> Div {
+    let frames = Frame::PRESETS.map(|frame| (frame, format!("{frame:?}")));
+    let inputs = [(false, "Pointer".to_owned()), (true, "Touch".to_owned())];
+    let appearances = [(false, "Light".to_owned()), (true, "Dark".to_owned())];
+    let settings = div()
+        .flex()
+        .items_center()
+        .gap(Space::X3)
+        .child(segments("frame", environment.frame, frames))
+        .child(segments("input", environment.touch, inputs))
+        .child(segments("appearance", environment.dark, appearances));
+    let title = text(title)
+        .body_strong()
+        .primary()
+        .no_wrap()
+        .test_id("title");
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(Space::X3)
+        .px(Space::X4)
+        .h(BAR_HEIGHT)
+        .bg(Role::Chrome)
+        .border_b(1.0)
+        .border_color(Role::BorderSubtle)
+        .child(title)
+        .child(settings)
+}
+
+fn panel(store: Store) -> impl View {
     tabs(signal(0))
-        .tab("Controls", move || controls(shown))
-        .tab("Events", move || log(events))
+        .tab("Controls", move || controls(store.shown))
+        .tab("Events", move || log(store.events))
         .test_id("panel")
         .h(PANEL)
         .flex_none()
@@ -363,18 +351,17 @@ fn controls(shown: Signal<Vec<Control>>) -> impl View {
             return muted_text("This story has no controls.".into()).into_any();
         }
         let rows = controls.into_iter().map(|control| {
+            let name = text(control.name)
+                .small()
+                .secondary()
+                .font(CODE_FONT)
+                .w(LABEL)
+                .flex_none();
             div()
                 .flex()
                 .items_center()
                 .gap(Space::X3)
-                .child(
-                    text(control.name)
-                        .small()
-                        .secondary()
-                        .font(CODE_FONT)
-                        .w(LABEL)
-                        .flex_none(),
-                )
+                .child(name)
                 .child((control.editor)())
         });
         div().flex().col().gap(Space::X3).children(rows).into_any()

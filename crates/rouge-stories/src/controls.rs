@@ -1,13 +1,12 @@
+use crate::stories::slug;
 use rouge::core::{AnyView, Styled, View, div, text};
 use rouge::persist::{Persist, persisted};
-use rouge::reactive::{Callback, Scope, Signal, Stored, signal, stored};
+use rouge::reactive::{Callback, Memo, Scope, Signal, Stored, memo, signal, stored};
 use rouge::widgets::tokens::Space;
-use rouge::widgets::{UiStyles, segment, segmented_control, select, slider, text_input, toggle};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::Error as JsonError;
+use rouge::widgets::{
+    SegmentedControl, UiStyles, segment, segmented_control, select, slider, text_input, toggle,
+};
 use std::any::Any;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::ops::RangeInclusive;
@@ -17,19 +16,17 @@ const SEGMENTS: usize = 4;
 const EDITOR_WIDTH: f32 = 240.0;
 const KEPT_EVENTS: usize = 200;
 
-type Editor = Rc<dyn Fn() -> AnyView>;
-type Key = (String, String);
-
 #[derive(Clone)]
 pub(crate) struct Control {
     pub(crate) name: String,
-    pub(crate) editor: Editor,
+    pub(crate) editor: Rc<dyn Fn() -> AnyView>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) struct Store {
     scope: Scope,
-    values: Rc<RefCell<HashMap<Key, Box<dyn Any>>>>,
+    values: Stored<HashMap<String, Box<dyn Any>>>,
+    pub(crate) shown: Signal<Vec<Control>>,
     pub(crate) events: Signal<Vec<String>>,
 }
 
@@ -37,75 +34,51 @@ impl Store {
     pub(crate) fn new() -> Store {
         Store {
             scope: Scope::current().unwrap_or_else(Scope::root),
-            values: Rc::default(),
+            values: stored(HashMap::new()),
+            shown: signal(Vec::new()),
             events: signal(Vec::new()),
         }
     }
 
-    fn value<T: Copy + 'static>(&self, key: Key, create: impl FnOnce() -> T) -> T {
-        let known = self
-            .values
-            .borrow()
-            .get(&key)
-            .and_then(|value| value.downcast_ref::<T>())
-            .copied();
-        known.unwrap_or_else(|| {
-            let value = self.scope.run(create);
-            self.values.borrow_mut().insert(key, Box::new(value));
-            value
-        })
+    pub(crate) fn controls(self, story: &str) -> Controls {
+        self.shown.set(Vec::new());
+        Controls {
+            story: stored(story.to_owned()),
+            store: self,
+        }
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Controls {
-    story: String,
-    values: Store,
-    shown: Vec<Control>,
+    story: Stored<String>,
+    store: Store,
 }
 
 impl Controls {
-    pub(crate) fn new(story: &str, values: Store) -> Controls {
-        Controls {
-            story: story.to_owned(),
-            values,
-            shown: Vec::new(),
-        }
+    pub fn bool(self, name: &str, default: bool) -> Signal<bool> {
+        self.control(name, default, |value, id, label| {
+            toggle(value).access_label(label).test_id(id)
+        })
     }
 
-    pub(crate) fn finish(self) -> Vec<Control> {
-        self.shown
-    }
-
-    pub fn bool(&mut self, name: &str, default: bool) -> Signal<bool> {
-        let value = self.kept(name, default);
-        let id = id(name);
-        let label = name.to_owned();
-        self.add(name, move || {
-            toggle(value)
-                .access_label(label.clone())
-                .test_id(id.clone())
-        });
-        value
-    }
-
-    pub fn text(&mut self, name: &str, default: impl Into<String>) -> Signal<String> {
-        let value = self.kept(name, default.into());
-        let id = id(name);
-        let label = name.to_owned();
-        self.add(name, move || {
+    pub fn text(self, name: &str, default: impl Into<String>) -> Signal<String> {
+        self.control(name, default.into(), |value, id, label| {
             text_input(value)
-                .access_label(label.clone())
-                .test_id(id.clone())
+                .access_label(label)
+                .test_id(id)
                 .w(EDITOR_WIDTH)
-        });
-        value
+        })
     }
 
-    pub fn number(&mut self, name: &str, default: f32, range: RangeInclusive<f32>) -> Signal<f32> {
-        let value = self.kept(name, default);
-        let id = id(name);
-        let label = name.to_owned();
-        self.add(name, move || {
+    pub fn number(self, name: &str, default: f32, range: RangeInclusive<f32>) -> Signal<f32> {
+        let range = (*range.start(), *range.end());
+        self.control(name, default, move |value, id, label| {
+            let slider = slider(value)
+                .range(range)
+                .access_label(label)
+                .test_id(id)
+                .w(EDITOR_WIDTH);
             let shown = text(move || format!("{:.2}", value.get()))
                 .small()
                 .secondary();
@@ -113,70 +86,40 @@ impl Controls {
                 .flex()
                 .items_center()
                 .gap(Space::X3)
-                .child(
-                    slider(value)
-                        .range((*range.start(), *range.end()))
-                        .access_label(label.clone())
-                        .test_id(id.clone())
-                        .w(EDITOR_WIDTH),
-                )
+                .child(slider)
                 .child(shown)
-        });
-        value
+        })
     }
 
     pub fn choice<T: Clone + PartialEq + Debug + 'static>(
-        &mut self,
+        self,
         name: &str,
         options: impl IntoIterator<Item = T>,
         default: T,
-    ) -> Signal<T> {
-        let options: Vec<(T, String)> = options
+    ) -> Memo<T> {
+        let options: Vec<(String, T)> = options
             .into_iter()
-            .map(|option| {
-                let label = format!("{option:?}");
-                (option, label)
-            })
+            .map(|option| (format!("{option:?}"), option))
             .collect();
-        let key = self.key(name);
-        let saved = saved_as(&key);
-        let labels = options.clone();
-        let chosen = self.values.value(key, move || {
-            let chosen = Chosen {
-                value: signal(default),
-                options: stored(labels),
-            };
-            persisted(saved, chosen)
-        });
-        let value = chosen.value;
-        let id = id(name);
-        let label = name.to_owned();
-        self.add(name, move || {
-            if options.len() > SEGMENTS {
-                let menu = select(value, options.clone()).access_label(label.clone());
-                return div()
-                    .w(EDITOR_WIDTH)
-                    .test_id(id.clone())
-                    .child(menu)
-                    .into_any();
+        let labels: Vec<(String, String)> = options
+            .iter()
+            .map(|(label, _)| (label.clone(), label.clone()))
+            .collect();
+        let chosen = self.control(name, format!("{default:?}"), move |value, id, label| {
+            if labels.len() <= SEGMENTS {
+                return segments(&id, value, labels.clone()).into_any();
             }
-            let segments = options.iter().cloned().map(|(option, label)| {
-                let (picked, part) = (option.clone(), format!("{id}-{}", label.to_lowercase()));
-                segment(label)
-                    .test_id(part)
-                    .selected(move || value.with(|now| *now == option))
-                    .on_click(move || value.set(picked.clone()))
-            });
-            segmented_control()
-                .test_id(id.clone())
-                .children(segments)
-                .into_any()
+            let menu = select(value, labels.clone()).access_label(label);
+            div().w(EDITOR_WIDTH).test_id(id).child(menu).into_any()
         });
-        value
+        memo(move || {
+            let found = chosen.with(|label| options.iter().find(|(name, _)| name == label));
+            found.map_or_else(|| default.clone(), |(_, option)| option.clone())
+        })
     }
 
-    pub fn action(&mut self, name: &str) -> Callback {
-        let (events, name) = (self.values.events, name.to_owned());
+    pub fn action(self, name: &str) -> Callback {
+        let (events, name) = (self.store.events, name.to_owned());
         Callback::from(move || {
             events.update(|events| {
                 events.push(name.clone());
@@ -186,73 +129,54 @@ impl Controls {
         })
     }
 
-    fn key(&self, name: &str) -> Key {
-        (self.story.clone(), name.to_owned())
-    }
-
-    fn kept<T: Serialize + DeserializeOwned + 'static>(
-        &mut self,
+    fn control<T: 'static, U: View>(
+        self,
         name: &str,
         default: T,
-    ) -> Signal<T> {
-        let key = self.key(name);
-        let saved = saved_as(&key);
-        self.values
-            .value(key, move || persisted(saved, signal(default)))
-    }
-
-    fn add<T: View>(&mut self, name: &str, editor: impl Fn() -> T + 'static) {
-        if self.shown.iter().any(|control| control.name == name) {
-            return;
-        }
-        self.shown.push(Control {
-            name: name.to_owned(),
-            editor: Rc::new(move || editor().into_any()),
+        editor: impl Fn(Signal<T>, String, String) -> U + 'static,
+    ) -> Signal<T>
+    where
+        Signal<T>: Persist,
+    {
+        let (store, slug) = (self.store, slug(name));
+        let key = self.story.with(|story| format!("control-{story}-{slug}"));
+        let known = store.values.with(|values| {
+            let value = values.get(&key)?;
+            value.downcast_ref::<Signal<T>>().copied()
         });
+        let value = known.unwrap_or_else(|| {
+            let value = store.scope.run(|| persisted(key.clone(), signal(default)));
+            store.values.update(|values| {
+                values.insert(key, Box::new(value));
+            });
+            value
+        });
+        let (id, name) = (format!("control-{slug}"), name.to_owned());
+        store.shown.update(|shown| {
+            if shown.iter().all(|control| control.name != name) {
+                let label = name.clone();
+                let editor = move || editor(value, id.clone(), label.clone()).into_any();
+                shown.push(Control {
+                    name,
+                    editor: Rc::new(editor),
+                });
+            }
+        });
+        value
     }
 }
 
-struct Chosen<T: 'static> {
+pub(crate) fn segments<T: Clone + PartialEq + 'static>(
+    id: &str,
     value: Signal<T>,
-    options: Stored<Vec<(T, String)>>,
-}
-
-impl<T> Clone for Chosen<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for Chosen<T> {}
-
-impl<T: Clone + PartialEq + 'static> Persist for Chosen<T> {
-    fn load(&self, saved: &str) -> Result<(), JsonError> {
-        let label: String = serde_json::from_str(saved)?;
-        let option = self.options.with(|options| {
-            let found = options.iter().find(|(_, name)| *name == label);
-            found.map(|(option, _)| option.clone())
-        });
-        if let Some(option) = option {
-            self.value.set(option);
-        }
-        Ok(())
-    }
-
-    fn save(&self) -> Result<String, JsonError> {
-        let label = self.value.with(|value| {
-            self.options.with(|options| {
-                let found = options.iter().find(|(option, _)| option == value);
-                found.map(|(_, label)| label.clone())
-            })
-        });
-        serde_json::to_string(&label.unwrap_or_default())
-    }
-}
-
-fn id(name: &str) -> String {
-    format!("control-{}", name.to_lowercase().replace(' ', "-"))
-}
-
-fn saved_as((story, name): &Key) -> String {
-    format!("control-{story}-{}", name.to_lowercase().replace(' ', "-"))
+    options: impl IntoIterator<Item = (T, String)>,
+) -> SegmentedControl {
+    let segments = options.into_iter().map(|(option, label)| {
+        let picked = option.clone();
+        segment(label.clone())
+            .test_id(format!("{id}-{}", label.to_lowercase()))
+            .selected(move || value.with(|now| *now == option))
+            .on_click(move || value.set(picked.clone()))
+    });
+    segmented_control().test_id(id).children(segments)
 }

@@ -15,13 +15,8 @@ workspace = true
 
 [dependencies]
 rouge = { path = "../rouge", version = "0.10.0", default-features = false, features = ["persist"] }
-nucleo-matcher.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-image.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
