@@ -72,6 +72,20 @@ fn typing_gathers_until_it_pauses_and_backspace_takes_back_a_letter() -> TestRes
 }
 
 #[test]
+fn wheeling_in_place_is_one_step_even_as_rows_pass_under_the_pointer() -> TestResult {
+    let _rt = Runtime::new().enter();
+    let mut ui = lifting(rows());
+    ui.pointer_moved(Point::new(100.0, 10.0));
+    for _ in 0..3 {
+        ui.scroll(Point::new(0.0, -20.0));
+        ui.advance(0.1);
+    }
+    assert_eq!(lifted(&mut ui), ["scroll row 0 -60"]);
+    assert_eq!(ui.target_at(Point::new(100.0, 10.0)).to_string(), "row#3");
+    Ok(())
+}
+
+#[test]
 fn input_made_while_lifting_is_off_is_not_lifted() -> TestResult {
     let _rt = Runtime::new().enter();
     let mut ui = lifting(counter());
@@ -87,6 +101,13 @@ type Case = (fn() -> TestUi, &'static [&'static str]);
 fn list() -> TestUi {
     TestUiBuilder::default().size(200.0, 100.0).build(|| {
         let rows = (0..20).map(|row| text(format!("Row {row}")).h(20.0));
+        scroll().size_full().test_id("list").children(rows)
+    })
+}
+
+fn rows() -> TestUi {
+    TestUiBuilder::default().size(200.0, 100.0).build(|| {
+        let rows = (0..20).map(|row| text(format!("Row {row}")).h(20.0).test_id("row"));
         scroll().size_full().test_id("list").children(rows)
     })
 }

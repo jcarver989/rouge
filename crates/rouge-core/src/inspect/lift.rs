@@ -35,11 +35,18 @@ pub(crate) struct Lifter {
     press: Option<Press>,
     pending: Option<(Step, Snapshot, f64)>,
     done: Vec<(Step, Snapshot)>,
+    wheel: Option<Point>,
 }
 
 impl Lifter {
     pub(crate) fn pending(&self) -> bool {
         self.press.is_some() || self.pending.is_some()
+    }
+
+    pub(crate) fn rebase(&mut self, before: &Snapshot) {
+        if let Some(press) = &mut self.press {
+            press.before.clone_from(before);
+        }
     }
 
     pub(crate) fn input(&mut self, ui: &Ui, input: Input<'_>) {
@@ -74,13 +81,19 @@ impl Lifter {
                 None => return,
             },
             Input::Text(text) => Step::Type(text.to_owned()),
-            Input::Scroll(delta) => match ui.pointer() {
-                Some(at) => Step::Scroll {
+            Input::Scroll(delta) => {
+                let Some(at) = ui.pointer() else {
+                    return;
+                };
+                if self.wheel == Some(at) && self.wheeled(delta, now) {
+                    return;
+                }
+                self.wheel = Some(at);
+                Step::Scroll {
                     target: ui.target_at(at),
                     delta,
-                },
-                None => return,
-            },
+                }
+            }
             Input::Size(size) => Step::Size(size),
         };
         self.push(step, now, || ui.snapshot());
@@ -98,6 +111,18 @@ impl Lifter {
             }
         }
         take(&mut self.done)
+    }
+
+    fn wheeled(&mut self, by: Point, now: f64) -> bool {
+        let Some((Step::Scroll { delta, .. }, _, at)) = &mut self.pending else {
+            return false;
+        };
+        if now - *at >= PAUSE {
+            return false;
+        }
+        *delta = *delta + by;
+        *at = now;
+        true
     }
 
     fn released(&self, press: &Press, to: Point) -> Option<Step> {
