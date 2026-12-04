@@ -1,0 +1,63 @@
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[profile.wasm-release.package.rouge]
+opt-level = 3
+
+[profile.wasm-release.package.rouge-core]
+opt-level = 3
+
+[profile.wasm-release.package.rouge-reactive]
+opt-level = 3
+
+[profile.wasm-release.package.rouge-render]
+opt-level = 3
+
+[profile.wasm-release.package.rouge-editor]
+opt-level = 3
+
+[profile.wasm-release.package.rouge-theme]
+opt-level = 3
+
+[profile.wasm-release.package.rouge-widgets]
+opt-level = 3
+
+[profile.wasm-release.package.taffy]
+opt-level = 3
+
+[profile.wasm-release.package.parley]
+opt-level = 3
+
+[profile.wasm-release.package.parley_engine]
+opt-level = 3
+
+[profile.wasm-release.package.fontique]
+opt-level = 3
+
+[profile.wasm-release.package.harfrust]
+opt-level = 3
+
+[profile.wasm-release.package.skrifa]
+opt-level = 3
+
+[profile.wasm-release.package.read-fonts]
+opt-level = 3
+
+[profile.wasm-release.package.swash]
+opt-level = 3
+
+[profile.wasm-release.package.zeno]
+opt-level = 3
+
+[profile.wasm-release.package.hashbrown]
+opt-level = 3
+
+[profile.wasm-release.package.slotmap]
+opt-level = 3
+
+[profile.wasm-release.package.rustc-hash]
+opt-level = 3

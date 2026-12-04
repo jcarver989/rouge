@@ -41,20 +41,31 @@ run = [
 
 [tasks."platform:web:test"]
 description = "Run browser tests in headless Chrome (requires matching chromedriver and wasm-bindgen-test-runner)"
-run = 'CHROMEDRIVER="$(command -v chromedriver)" CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test --locked --target wasm32-unknown-unknown -p rouge --test platform_web_test --test platform_web_host_test --test platform_web_host_webgl_test --test platform_web_webview_test'
+run = 'CHROMEDRIVER="$(command -v chromedriver)" CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test --locked --target wasm32-unknown-unknown -p rouge --features webgl --test platform_web_test --test platform_web_host_test --test platform_web_host_webgl_test --test platform_web_webview_test'
 
 [tasks."platform:web:build"]
-description = "Build a browser example into target/web (requires wasm-bindgen; uses wasm-opt and brotli when installed)"
+description = "Build a browser example into target/web as a WebGPU module and a WebGL fallback (requires wasm-bindgen and wasm-opt; uses brotli when installed)"
 usage = '''
 arg "[example]" default="component_gallery"
 arg "[package]" default="rouge"
 '''
 run = '''
+set -eu
 out="target/web/$usage_example"
-cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p "$usage_package" --example "$usage_example"
-wasm-bindgen --target web --no-typescript --out-dir "$out" "target/wasm32-unknown-unknown/wasm-release/examples/$usage_example.wasm"
-sed "s/MODULE/$usage_example/g" web/index.html > "$out/index.html"
-sh crates/rouge-framer/src/platform/web/postprocess.sh "$out" "$usage_example"
+web=crates/rouge-framer/src/platform/web
+wasm="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/wasm-release/examples/$usage_example.wasm"
+rm -rf "$out"
+for module in app app_gl; do
+    if [ "$module" = app_gl ]; then features="--features=rouge/webgl"; else features=""; fi
+    cargo build --locked --config "$web/profile.toml" --profile wasm-release --target wasm32-unknown-unknown -p "$usage_package" --example "$usage_example" $features
+    wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-name "$module" --out-dir "$out" "$wasm"
+done
+cp -R crates/rouge-widgets/assets/fonts "$out/fonts"
+fonts=$(cd "$out" && find fonts/inter fonts/lilex -name '*.ttf' | sort | while read -r font; do printf '<link rel="preload" href="./%s" as="fetch" crossorigin>' "$font"; done)
+sed -e "s|@@NAME@@|$usage_example|g" -e "s|@@ICON@@||" -e "s|@@FONTS@@|$fonts|" "$web/index.html" > "$out/index.html"
+for module in app app_gl; do
+    sh "$web/postprocess.sh" "$out" "$module"
+done
 '''
 
 [tasks."platform:web:run"]

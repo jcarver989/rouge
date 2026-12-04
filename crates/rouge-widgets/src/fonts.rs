@@ -43,6 +43,7 @@ impl Default for Fonts {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const FACES: [&[u8]; 8] = [
     include_bytes!("../assets/fonts/inter/Inter-Regular.ttf"),
     include_bytes!("../assets/fonts/inter/Inter-Medium.ttf"),
@@ -54,17 +55,42 @@ const FACES: [&[u8]; 8] = [
     include_bytes!("../assets/fonts/lilex/Lilex-BoldItalic.ttf"),
 ];
 
-#[cfg(feature = "emoji-font")]
+#[cfg(all(not(target_arch = "wasm32"), feature = "emoji-font"))]
 const EMOJI: &[u8] = include_bytes!("../assets/fonts/twemoji/Twemoji-COLRv0.ttf");
+
+#[cfg(all(target_arch = "wasm32", feature = "emoji-font"))]
+const EMOJI: &str = "fonts/twemoji/Twemoji-COLRv0.ttf";
+
+#[cfg(target_arch = "wasm32")]
+const FACES: [&str; 8] = [
+    "fonts/inter/Inter-Regular.ttf",
+    "fonts/inter/Inter-Medium.ttf",
+    "fonts/inter/Inter-SemiBold.ttf",
+    "fonts/inter/Inter-Bold.ttf",
+    "fonts/lilex/Lilex-Regular.ttf",
+    "fonts/lilex/Lilex-Bold.ttf",
+    "fonts/lilex/Lilex-Italic.ttf",
+    "fonts/lilex/Lilex-BoldItalic.ttf",
+];
 
 pub fn bundled_fonts() -> impl Iterator<Item = Font> {
     let [inter, rest @ ..] = FACES;
-    once(Font::new(inter).system_ui()).chain(rest.map(Font::new))
+    once(font(inter).system_ui()).chain(rest.map(font))
 }
 
 #[cfg(feature = "emoji-font")]
 pub fn emoji_font() -> Font {
-    Font::new(EMOJI).emoji()
+    font(EMOJI).emoji()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn font(data: &'static [u8]) -> Font {
+    Font::new(data)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn font(location: &'static str) -> Font {
+    Font::at(location)
 }
 
 pub fn standalone_fonts() -> impl Iterator<Item = Font> {

@@ -150,7 +150,7 @@ fn stage_release(build: &Build, staging: &Path) -> Result<()> {
     let sh = &build.sh;
     let binary = &build.app.target;
     build.copy(
-        build.compile(TRIPLE, true)?.join(binary),
+        build.compile(TRIPLE, "release", &[])?.join(binary),
         staging.join(binary),
     )?;
     sh.write_file(

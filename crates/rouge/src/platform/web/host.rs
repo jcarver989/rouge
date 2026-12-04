@@ -1,10 +1,11 @@
 use super::clipboard::WebClipboard;
 use super::dom_key;
 use super::trace::PerformanceLayer;
+use super::{Web, fetch};
 use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::changes::{TextInput, Tracked};
 use crate::driver::{Driver, Inline, Setup, connect};
-use crate::platform::{LINE_SCROLL, css_cursor, default_menus, web_engine, window_root};
+use crate::platform::{LINE_SCROLL, Platform, css_cursor, default_menus, web_engine, window_root};
 use crate::profile::{ProfileSettings, subscribe};
 use js_sys::{Array, Error as JsError, Function, Reflect};
 use rouge_core::{
@@ -162,10 +163,11 @@ async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppEr
         .map(|names| Backends::from_comma_list(&names))
         .filter(|backends| !backends.is_empty())
         .unwrap_or_default();
+    let fonts = ready(app.fonts).await;
     let mut hosts = Vec::with_capacity(app.windows.len());
     for (options, root) in app.windows {
         let canvas = options.canvas.clone();
-        let (fonts, warmup) = (&app.fonts, &app.warmup);
+        let (fonts, warmup) = (&fonts, &app.warmup);
         let host = Host::mount(
             options, root, &menus, bar, backends, fonts, warmup, &settings,
         )
@@ -175,11 +177,44 @@ async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppEr
     Ok(hosts)
 }
 
+async fn ready(fonts: Vec<Font>) -> Vec<Font> {
+    let loads: Vec<_> = fonts
+        .into_iter()
+        .map(|font| {
+            let load = font
+                .location()
+                .map(|location| (location.to_owned(), fetch(location)));
+            (font, load)
+        })
+        .collect();
+    let mut ready = Vec::with_capacity(loads.len());
+    for (font, load) in loads {
+        let Some((location, load)) = load else {
+            ready.push(font);
+            continue;
+        };
+        match load.await {
+            Ok(data) => ready.push(font.loaded(data)),
+            Err(reason) => Web::warn(&format!(
+                "could not load the font at `{location}`: {reason}"
+            )),
+        }
+    }
+    ready
+}
+
+fn remove_splash(document: &Document) {
+    while let Ok(Some(splash)) = document.query_selector("[data-rouge-splash]") {
+        splash.remove();
+    }
+}
+
 fn report(canvas: Option<&str>, error: &AppError) {
     console::error_1(&format!("rouge: {error}").into());
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
+    remove_splash(&document);
     let Ok(message) = document.create_element("p") else {
         return;
     };
@@ -281,6 +316,7 @@ struct Host {
     pixels: Cell<(u32, u32)>,
     resized: Cell<bool>,
     editable: Cell<bool>,
+    shown: Cell<bool>,
     animate: Closure<dyn FnMut(f64)>,
     observer: ResizeObserver,
     _measured: Closure<dyn FnMut(Array)>,
@@ -408,6 +444,7 @@ impl Host {
             pixels: Cell::new(pixels),
             resized: Cell::new(true),
             editable: Cell::new(false),
+            shown: Cell::new(false),
             animate,
             observer,
             _measured: measured,
@@ -574,6 +611,9 @@ impl Host {
             state.driver.step();
         }
         state.compositor.turn();
+        if !self.shown.replace(true) {
+            remove_splash(&self.document);
+        }
         pump(&mut state);
         let due = self.due(&mut state);
         let input = self.sync(&mut state);

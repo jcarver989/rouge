@@ -4,6 +4,7 @@ use crate::updates::Updates;
 use crate::{RougePublish, secrets};
 use clap::ValueEnum;
 use std::env;
+use std::ffi::OsStr;
 use std::fmt::{self, Display, Formatter};
 use std::path::{self, Path, PathBuf};
 use xshell::{Cmd, Shell, cmd};
@@ -180,16 +181,16 @@ impl Build {
             .env("CARGO_TARGET_DIR", &self.cargo_target)
     }
 
-    pub(crate) fn compile(&self, triple: &str, release: bool) -> Result<PathBuf> {
+    pub(crate) fn compile(
+        &self,
+        triple: &str,
+        profile: &str,
+        options: &[&OsStr],
+    ) -> Result<PathBuf> {
         let (sh, package, binary) = (&self.sh, &self.app.package, &self.app.target);
-        let (profile, dir) = if release {
-            (Some("--release"), "release")
-        } else {
-            (None, "debug")
-        };
         let mut command = self.isolated(cmd!(
             sh,
-            "cargo build --locked {profile...} --package {package} --bin {binary} --target {triple}"
+            "cargo build --locked --profile {profile} {options...} --package {package} --bin {binary} --target {triple}"
         ));
         if let Some(updates) = self.updating() {
             command = command
@@ -199,7 +200,7 @@ impl Build {
                 .env("ROUGE_UPDATE_KEYS", updates.keys()?);
         }
         command.run()?;
-        Ok(self.cargo_target.join(triple).join(dir))
+        Ok(self.cargo_target.join(triple).join(profile))
     }
 
     pub(crate) fn tool(
