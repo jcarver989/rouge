@@ -117,7 +117,9 @@ App::new().fonts([
 
 `fallback_for` draws a script's glyphs when the requested family lacks them, and `emoji()` draws emoji for every family, including spans and code. Fonts you register come before the system's.
 
-On desktop, iOS and Android, text falls back to the system fonts, so emoji look native. A browser has no system fonts. Enable the `emoji-font` feature on `rouge` to bundle Twemoji (about 2 MB); web apps then register it by default. To draw the same emoji on every platform, add it yourself with `App::new().fonts([rouge::widgets::emoji_font()])`, and add `.system_fonts(false)` to use only the fonts you register.
+In the browser, `Font::at("fonts/Brand.ttf")` names a font file by its URL relative to the page; Rouge fetches it before the first frame. Web builds compile no fonts into the WebAssembly module: the bundled Inter and Lilex come from `fonts/inter/` and `fonts/lilex/` the same way. `cargo rouge build web` and `mise run platform:web:build` copy them from `rouge-widgets/assets/fonts` into the site's `fonts/` directory; copy that directory yourself if you build the site another way.
+
+On desktop, iOS and Android, text falls back to the system fonts, so emoji look native. A browser has no system fonts. Enable the `emoji-font` feature on `rouge` to draw Twemoji (about 2 MB); web apps then register it by default and fetch it from `fonts/twemoji/`. To draw the same emoji on every platform, add it yourself with `App::new().fonts([rouge::widgets::emoji_font()])`, and add `.system_fonts(false)` to use only the fonts you register.
 
 Scripts, `component_test()` and stories ignore the system fonts, so their images look the same on every machine. Without `emoji-font` they draw no emoji.
 
@@ -273,7 +275,11 @@ Use `mise tasks` to list workspace tasks, including the `platform:web:*`, `platf
 
 Install Python 3, the `wasm32-unknown-unknown` Rust target, and `wasm-bindgen-cli` at the same version as `wasm-bindgen` in `Cargo.lock`. After `mise run run todomvc web` starts the server, open <http://localhost:8000> in a browser that supports WebGPU or WebGL2. Add `?rouge_backend=gl` to the URL to use WebGL2 where WebGPU is available.
 
-To ship a smaller Markdown app, disable default features on `rouge` and enable `markdown`. Add `rouge-syntax` with `default-features = false` and only the grammar features you need (for example `lang-rust`). Other dependencies can still enable `all-languages` through Cargo feature unification. Web builds use `wasm-opt` and Brotli when installed; to serve `.br` files, configure the host to return `Content-Encoding: br` with the original asset’s content type.
+A browser build makes two modules. `app` draws with WebGPU only, so it leaves out wgpu's WebGL2 backend and its shader translator, about a fifth of the code. `app_gl` enables the `webgl` feature on `rouge` and can draw with either. The page asks the browser for a WebGPU adapter and loads `app_gl` only when it gets none or when `?rouge_backend=` names another backend. Without the `webgl` feature, a `rouge` app built for the browser needs WebGPU.
+
+Both modules are built with the `wasm-release` profile in `crates/rouge-framer/src/platform/web/profile.toml`. It optimizes for size, except for the crates that lay out, shape and draw every frame, and then runs binaryen's `wasm-opt -Oz`, which must be on `PATH`. Pass the file to Cargo with `--config` to use it in your own build. The page shows a spinner from any element with a `data-rouge-splash` attribute; Rouge removes those elements after its first frame or when the app fails to start.
+
+To ship a smaller Markdown app, disable default features on `rouge` and enable `markdown`. Add `rouge-syntax` with `default-features = false` and only the grammar features you need (for example `lang-rust`). Other dependencies can still enable `all-languages` through Cargo feature unification. Web builds use Brotli when installed; to serve `.br` files, configure the host to return `Content-Encoding: br` with the original asset’s content type.
 
 ### In the iOS simulator
 

@@ -677,8 +677,15 @@ impl Script {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+enum FontSource {
+    Data(Cow<'static, [u8]>),
+    #[cfg(target_arch = "wasm32")]
+    At(Cow<'static, str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Font {
-    data: Cow<'static, [u8]>,
+    source: FontSource,
     system_ui: bool,
     emoji: bool,
     scripts: Vec<Script>,
@@ -686,12 +693,34 @@ pub struct Font {
 
 impl Font {
     pub fn new(data: impl Into<Cow<'static, [u8]>>) -> Self {
+        Font::with_source(FontSource::Data(data.into()))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn at(location: impl Into<Cow<'static, str>>) -> Self {
+        Font::with_source(FontSource::At(location.into()))
+    }
+
+    fn with_source(source: FontSource) -> Self {
         Font {
-            data: data.into(),
+            source,
             system_ui: false,
             emoji: false,
             scripts: Vec::new(),
         }
+    }
+
+    pub fn location(&self) -> Option<&str> {
+        match &self.source {
+            #[cfg(target_arch = "wasm32")]
+            FontSource::At(location) => Some(location),
+            FontSource::Data(_) => None,
+        }
+    }
+
+    pub fn loaded(mut self, data: impl Into<Cow<'static, [u8]>>) -> Self {
+        self.source = FontSource::Data(data.into());
+        self
     }
 
     pub fn system_ui(mut self) -> Self {
@@ -713,10 +742,10 @@ impl Font {
         self
     }
 
-    fn key(&self) -> (u64, usize) {
+    fn key(data: &[u8]) -> (u64, usize) {
         let mut hasher = FxHasher::default();
-        self.data.hash(&mut hasher);
-        (hasher.finish(), self.data.len())
+        data.hash(&mut hasher);
+        (hasher.finish(), data.len())
     }
 }
 
@@ -813,12 +842,21 @@ impl TextSystem {
 
     pub fn add_font(&mut self, font: impl Into<Font>) -> Vec<String> {
         let font = font.into();
+        #[cfg_attr(
+            not(target_arch = "wasm32"),
+            allow(clippy::infallible_destructuring_match)
+        )]
+        let data = match &font.source {
+            FontSource::Data(data) => data,
+            #[cfg(target_arch = "wasm32")]
+            FontSource::At(_) => return Vec::new(),
+        };
         self.cache = ShapeCache::default();
         self.spaces.clear();
-        let key = font.key();
+        let key = Font::key(data);
         let collection = &mut self.fonts.collection;
         let families = self.registered.entry(key).or_insert_with(|| {
-            let blob = Blob::new(Arc::new(font.data.clone()));
+            let blob = Blob::new(Arc::new(data.clone()));
             let mut ids = Vec::new();
             for (id, _) in collection.register_fonts(blob, None) {
                 if !ids.contains(&id) {

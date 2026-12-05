@@ -719,38 +719,18 @@ jarsigner -keystore "$key" -storepass "$ANDROID_UPLOAD_STORE_PASSWORD" "$bundle"
 const APP_ID: &str = "com.example.app";
 
 #[test]
-fn web_build_optimizes_precompresses_and_enforces_size_budgets() -> Result {
+fn web_build_makes_a_webgpu_module_and_a_webgl_fallback_with_fonts_within_size_budgets() -> Result {
     in_app(
-        "web_build_optimizes_precompresses_and_enforces_size_budgets",
+        "web_build_makes_a_webgpu_module_and_a_webgl_fallback_with_fonts_within_size_budgets",
         |sh| {
-            sh.write_file(
-                "Cargo.lock",
-                "version = 4\n\n[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.100\"\n",
-            )?;
-            tool(sh, "rustup", "")?;
+            web_fixture(sh)?;
             tool(
                 sh,
                 "cargo",
                 r#"if [ "$1" != build ]; then exec "$REAL_CARGO" "$@"; fi
-mkdir -p "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release"
-printf '0123456789abcdef0123456789abcdef' > "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/app.wasm""#,
-            )?;
-            tool(
-                sh,
-                "wasm-bindgen",
-                r#"if [ "$1" = --version ]; then echo 'wasm-bindgen 0.2.100'; exit; fi
-cp "$8" "$7/app_bg.wasm"
-printf 'export default function init() {}\n' > "$7/app.js""#,
-            )?;
-            tool(
-                sh,
-                "wasm-opt",
-                r#"[ "$1" = -O3 ]; printf '0123456789abcdef' > app_bg.wasm"#,
-            )?;
-            tool(
-                sh,
-                "brotli",
-                r#"shift 3; for asset do printf 'br:%s' "$asset" > "$asset.br"; done"#,
+printf '%s\n' "$*" >> "$ROUGE_TEST_APP/cargo.log"
+mkdir -p "$CARGO_TARGET_DIR/wasm32-unknown-unknown/wasm-release"
+printf '0123456789abcdef0123456789abcdef' > "$CARGO_TARGET_DIR/wasm32-unknown-unknown/wasm-release/app.wasm""#,
             )?;
             let passing = Packager::new(
                 RougePublish::new(APP_ID).web(
@@ -762,10 +742,45 @@ printf 'export default function init() {}\n' > "$7/app.js""#,
             );
             passing.run(Action::Build, Target::Web)?;
 
-            assert_eq!(fs::metadata(".rouge/out/web/app_bg.wasm")?.len(), 16);
-            for asset in ["app_bg.wasm.br", "app.js.br", "index.html.br"] {
-                assert!(sh.path_exists(format!(".rouge/out/web/{asset}")), "{asset}");
+            let builds = sh.read_file("cargo.log")?;
+            let builds: Vec<&str> = builds.lines().collect();
+            assert_eq!(builds.len(), 2, "{builds:?}");
+            for build in &builds {
+                assert!(build.contains("--profile wasm-release --config"), "{build}");
             }
+            assert!(!builds[0].contains("--features"), "{}", builds[0]);
+            assert!(
+                builds[1].contains("--features rouge/webgl"),
+                "{}",
+                builds[1]
+            );
+            assert!(
+                sh.read_file(".rouge/out/tools/wasm-release.toml")?
+                    .contains("opt-level = \"z\"")
+            );
+            for module in ["app", "app_gl"] {
+                let wasm = format!(".rouge/out/web/{module}_bg.wasm");
+                assert_eq!(fs::metadata(&wasm)?.len(), 16, "{wasm}");
+                for asset in [
+                    format!("{wasm}.br"),
+                    format!(".rouge/out/web/{module}.js.br"),
+                ] {
+                    assert!(sh.path_exists(&asset), "{asset}");
+                }
+            }
+            assert!(sh.path_exists(".rouge/out/web/index.html.br"));
+            for font in ["inter/Inter-Regular.ttf", "twemoji/Twemoji.ttf"] {
+                assert!(
+                    sh.path_exists(format!(".rouge/out/web/fonts/{font}")),
+                    "{font}"
+                );
+            }
+            let page = sh.read_file(".rouge/out/web/index.html")?;
+            assert!(page.contains(
+                r#"<link rel="preload" href="./fonts/inter/Inter-Regular.ttf" as="fetch" crossorigin>"#
+            ));
+            assert!(!page.contains("Twemoji"));
+            assert!(page.contains("data-rouge-splash"));
 
             for (web, asset) in [
                 (Web::new(GitHubPages).max_wasm_bytes(8), "app_bg.wasm"),
@@ -899,6 +914,54 @@ fn publish_update(
     let signed = fs::read(format!(".rouge/out/updates/{feed}"))?;
     let manifest = Manifest::verify(&signed, &[update_key()?])?;
     Ok((baked, sh.read_file("upload")?, manifest))
+}
+
+fn web_fixture(sh: &Shell) -> Result {
+    sh.write_file(
+        "Cargo.toml",
+        "[workspace]\n[package]\nname='app'\nversion='1.0.0'\nedition='2024'\n[lib]\ncrate-type=['cdylib']\n[dependencies]\nwasm-bindgen={path='bindgen'}\nrouge-widgets={path='widgets'}\n",
+    )?;
+    for (dir, name, version) in [
+        ("bindgen", "wasm-bindgen", "0.2.100"),
+        ("widgets", "rouge-widgets", "0.1.0"),
+    ] {
+        sh.write_file(
+            format!("{dir}/Cargo.toml"),
+            format!("[package]\nname='{name}'\nversion='{version}'\nedition='2024'\n"),
+        )?;
+        sh.write_file(format!("{dir}/src/lib.rs"), "")?;
+    }
+    sh.write_file("widgets/assets/fonts/inter/Inter-Regular.ttf", "inter")?;
+    sh.write_file("widgets/assets/fonts/twemoji/Twemoji.ttf", "emoji")?;
+    cmd!(sh, "cargo generate-lockfile --offline").run()?;
+    tool(sh, "rustup", "")?;
+    tool(
+        sh,
+        "wasm-bindgen",
+        r#"if [ "$1" = --version ]; then echo 'wasm-bindgen 0.2.100'; exit; fi
+for arg do wasm=$arg; done
+while [ $# -gt 0 ]; do
+    case $1 in
+        --out-name) name=$2; shift ;;
+        --out-dir) dir=$2; shift ;;
+    esac
+    shift
+done
+cp "$wasm" "$dir/${name}_bg.wasm"
+printf 'export default function init() {}\n' > "$dir/$name.js""#,
+    )?;
+    tool(
+        sh,
+        "wasm-opt",
+        r#"[ "$1" = -Oz ]
+for arg do output=$arg; done
+printf '0123456789abcdef' > "$output""#,
+    )?;
+    tool(
+        sh,
+        "brotli",
+        r#"shift 3; for asset do printf 'br:%s' "$asset" > "$asset.br"; done"#,
+    )
 }
 
 fn generate(sh: &Shell, app: RougePublish) -> Result {

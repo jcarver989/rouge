@@ -42,6 +42,17 @@ If the workspace has more than one default package, select one with `.package(..
 
 Pass a platform builder to change its defaults. For example, `.linux(Linux::new(GitHubReleases).apt_packages(["libasound2-dev"]))` adds a Linux build dependency. Every platform builder accepts `runner`, `timeout_minutes`, and `setup`.
 
+## Web apps
+
+`cargo rouge build web` writes the site to `.rouge/out/web`:
+
+- `app.js` and `app_bg.wasm`, which draw with WebGPU only;
+- `app_gl.js` and `app_gl_bg.wasm`, built with the `webgl` feature of `rouge` for browsers without WebGPU, so the app's package must depend on `rouge` directly;
+- `fonts/`, copied from the `rouge-widgets` the app depends on;
+- `index.html`, which shows a spinner, preloads Inter and Lilex and loads the module the browser can run.
+
+Both modules use the size-first `wasm-release` profile from `src/platform/web/profile.toml` and then `wasm-opt -Oz`, so binaryen's `wasm-opt` must be on `PATH`. `Web::max_wasm_bytes` and `Web::max_brotli_bytes` apply to each module.
+
 ## Desktop apps
 
 A desktop app can live in a different crate from the mobile one. `Linux` and `Macos` accept `.package(...)`, `.binary(...)`, `.id(...)` and `.icon(...)`, which override the `RougePublish` settings for that platform only:

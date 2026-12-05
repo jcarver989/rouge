@@ -4,15 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>@@NAME@@</title>@@ICON@@
-  <style>html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }</style>
+  <link rel="modulepreload" href="./app.js">@@FONTS@@
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+    html { color-scheme: light dark; background: Canvas; }
+    [data-rouge-splash] { position: fixed; inset: 0; display: grid; place-items: center; }
+    [data-rouge-splash]::after { content: ""; width: 24px; height: 24px; border-radius: 50%; border: 3px solid color-mix(in srgb, CanvasText 15%, transparent); border-top-color: color-mix(in srgb, CanvasText 60%, transparent); animation: rouge-spin 0.8s linear infinite; }
+    @keyframes rouge-spin { to { transform: rotate(1turn); } }
+    @media (prefers-reduced-motion: reduce) { [data-rouge-splash]::after { animation: none; } }
+  </style>
 </head>
 <body>
+  <div data-rouge-splash role="progressbar" aria-label="Loading @@NAME@@"></div>
   <script type="module">
-    import init from './app.js';
-    init().catch(error => {
+    const query = new URLSearchParams(location.search).get('rouge_backend');
+    const webgpu = query ? /^\s*(browser_)?webgpu\s*$/i.test(query) : 'gpu' in navigator;
+    const load = (module) => {
+      const abort = new AbortController();
+      const wasm = fetch(`./${module}_bg.wasm`, { signal: abort.signal });
+      wasm.catch(() => {});
+      return { module, abort, wasm };
+    };
+    try {
+      let chosen = load(webgpu ? 'app' : 'app_gl');
+      if (webgpu && !query && !(await navigator.gpu.requestAdapter().catch(() => null))) {
+        chosen.abort.abort();
+        chosen = load('app_gl');
+      }
+      const { default: init } = await import(`./${chosen.module}.js`);
+      await init({ module_or_path: chosen.wasm });
+    } catch (error) {
       console.error(error);
       document.body.textContent = 'Could not start the app. Try a browser with WebGPU or WebGL2.';
-    });
+    }
   </script>
 </body>
 </html>

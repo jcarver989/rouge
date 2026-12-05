@@ -4,15 +4,22 @@ use crate::error::{Result, ensure, invalid};
 use crate::packager::{Build, need};
 use crate::platform::Platform;
 use crate::workflow::{self, CHECKOUT, Ci, PUBLISHING, ci_options};
-use crate::{Channel, RougePublish, Target};
+use crate::{Channel, RougePublish, Target, secrets};
+use cargo_metadata::MetadataCommand;
 use framer::github::{Job, Step};
 use framer::yaml::Yaml;
-use std::env;
+use std::ffi::OsStr;
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::{env, iter};
 use xshell::cmd;
 
 const TRIPLE: &str = "wasm32-unknown-unknown";
+const PROFILE: &str = "wasm-release";
+const PROFILE_CONFIG: &str = include_str!("profile.toml");
+const MODULES: [(&str, Option<&str>); 2] = [("app", None), ("app_gl", Some("rouge/webgl"))];
+const PRELOADED: [&str; 2] = ["inter", "lilex"];
 const PAGE_URL: &str = "${{ steps.deployment.outputs.page_url }}";
 const PAGES_ARTIFACT: &str =
     "actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b";
@@ -142,36 +149,50 @@ impl Platform for Web {
 
     fn build(&self, build: &Build) -> Result<()> {
         let bindgen = resolve_bindgen(build)?;
-        let wasm = compile_wasm(build)?;
-        generate_bindings(build, &bindgen, &wasm)?;
-        write_site(build)?;
+        need("wasm-opt")?;
+        let sh = &build.sh;
+        build
+            .isolated(cmd!(sh, "rustup target add {TRIPLE}"))
+            .run()?;
+        let config = build.root.join(format!(".rouge/out/tools/{PROFILE}.toml"));
+        sh.write_file(&config, PROFILE_CONFIG)?;
+        for (module, feature) in MODULES {
+            let wasm = compile_wasm(build, &config, feature)?;
+            generate_bindings(build, &bindgen, &wasm, module)?;
+        }
+        let preloads = copy_fonts(build)?;
+        write_site(build, &preloads)?;
         if self.max_brotli_bytes.is_some() {
             need("brotli")?;
         }
-        let (sh, out) = (&build.sh, &build.out);
-        build
-            .isolated(cmd!(sh, "sh -c {POSTPROCESS} postprocess {out} app"))
-            .run()?;
-        for (asset, limit, required) in [
-            ("app_bg.wasm", self.max_wasm_bytes, true),
-            (
-                "app_bg.wasm.br",
-                self.max_brotli_bytes,
-                self.max_brotli_bytes.is_some(),
-            ),
-        ] {
-            let path = out.join(asset);
-            if !required && !path.try_exists()? {
-                continue;
-            }
-            let bytes = fs::metadata(path)?.len();
-            build.summarize(&format!("Web bundle: `{asset}` {bytes} bytes"))?;
-            if let Some(limit) = limit
-                && bytes > limit
-            {
-                return invalid(format!(
-                    "{asset} is {bytes} bytes, exceeding its {limit} byte budget"
-                ));
+        let out = &build.out;
+        for (module, _) in MODULES {
+            build
+                .isolated(cmd!(sh, "sh -c {POSTPROCESS} postprocess {out} {module}"))
+                .run()?;
+        }
+        for (module, _) in MODULES {
+            for (asset, limit, required) in [
+                (format!("{module}_bg.wasm"), self.max_wasm_bytes, true),
+                (
+                    format!("{module}_bg.wasm.br"),
+                    self.max_brotli_bytes,
+                    self.max_brotli_bytes.is_some(),
+                ),
+            ] {
+                let path = out.join(&asset);
+                if !required && !path.try_exists()? {
+                    continue;
+                }
+                let bytes = fs::metadata(path)?.len();
+                build.summarize(&format!("Web bundle: `{asset}` {bytes} bytes"))?;
+                if let Some(limit) = limit
+                    && bytes > limit
+                {
+                    return invalid(format!(
+                        "{asset} is {bytes} bytes, exceeding its {limit} byte budget"
+                    ));
+                }
             }
         }
         Ok(())
@@ -213,27 +234,69 @@ fn resolve_bindgen(build: &Build) -> Result<PathBuf> {
     build.tool("wasm-bindgen", "wasm-bindgen-cli", version, &[])
 }
 
-fn compile_wasm(build: &Build) -> Result<PathBuf> {
-    let sh = &build.sh;
-    build
-        .isolated(cmd!(sh, "rustup target add {TRIPLE}"))
-        .run()?;
+fn compile_wasm(build: &Build, config: &Path, feature: Option<&str>) -> Result<PathBuf> {
+    let features = feature
+        .into_iter()
+        .flat_map(|feature| [OsStr::new("--features"), OsStr::new(feature)]);
+    let options: Vec<&OsStr> = iter::once(OsStr::new("--config"))
+        .chain(iter::once(config.as_os_str()))
+        .chain(features)
+        .collect();
     Ok(build
-        .compile(TRIPLE, true)?
+        .compile(TRIPLE, PROFILE, &options)?
         .join(format!("{}.wasm", build.app.target)))
 }
 
-fn generate_bindings(build: &Build, bindgen: &Path, wasm: &Path) -> Result<()> {
+fn generate_bindings(build: &Build, bindgen: &Path, wasm: &Path, module: &str) -> Result<()> {
     let (sh, out) = (&build.sh, &build.out);
     cmd!(
         sh,
-        "{bindgen} --target web --no-typescript --out-name app --out-dir {out} {wasm}"
+        "{bindgen} --target web --no-typescript --remove-name-section --remove-producers-section --out-name {module} --out-dir {out} {wasm}"
     )
     .run()?;
     Ok(())
 }
 
-fn write_site(build: &Build) -> Result<()> {
+fn copy_fonts(build: &Build) -> Result<Vec<String>> {
+    let mut command = MetadataCommand::new();
+    command.current_dir(&build.root).other_options([
+        "--locked".to_owned(),
+        "--offline".to_owned(),
+        "--filter-platform".to_owned(),
+        TRIPLE.to_owned(),
+    ]);
+    for secret in secrets::all() {
+        command.env_remove(secret);
+    }
+    let metadata = command.exec()?;
+    let widgets: Vec<_> = metadata
+        .packages
+        .iter()
+        .filter(|package| package.name.as_str() == "rouge-widgets")
+        .collect();
+    let fonts = match widgets.as_slice() {
+        [] => return Ok(Vec::new()),
+        [widgets] => widgets.manifest_path.with_file_name("assets/fonts"),
+        _ => return invalid("Expected one rouge-widgets version in the app's dependencies"),
+    };
+    let (sh, target) = (&build.sh, build.out.join("fonts"));
+    sh.create_dir(&target)?;
+    cmd!(sh, "cp -R {fonts}/. {target}").run()?;
+    let mut preloads = Vec::new();
+    for family in PRELOADED {
+        for file in sh.read_dir(target.join(family)).unwrap_or_default() {
+            if file.extension() == Some(OsStr::new("ttf"))
+                && let Ok(relative) = file.strip_prefix(&build.out)
+            {
+                preloads.push(relative.to_string_lossy().into_owned());
+            }
+        }
+    }
+    preloads.sort();
+    Ok(preloads)
+}
+
+fn write_site(build: &Build, preloads: &[String]) -> Result<()> {
     let (sh, app, out) = (&build.sh, &build.app, &build.out);
     let name = app
         .name
@@ -245,8 +308,16 @@ fn write_site(build: &Build) -> Result<()> {
         build.copy(icon, out.join("icon.png"))?;
         link = "\n  <link rel=\"icon\" href=\"./icon.png\">";
     }
+    let mut fonts = String::new();
+    for font in preloads {
+        let _ = write!(
+            fonts,
+            "\n  <link rel=\"preload\" href=\"./{font}\" as=\"fetch\" crossorigin>"
+        );
+    }
     let page = include_str!("index.html")
         .replace("@@NAME@@", &name)
-        .replace("@@ICON@@", link);
+        .replace("@@ICON@@", link)
+        .replace("@@FONTS@@", &fonts);
     Ok(sh.write_file(out.join("index.html"), page)?)
 }

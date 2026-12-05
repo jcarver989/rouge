@@ -10,10 +10,14 @@ pub use host::Mounted;
 use super::Platform;
 use crate::app::{App, AppError};
 use host::{mount, run};
+use js_sys::{Error as JsError, Promise, Uint8Array};
 use rouge_core::Key;
 #[cfg(feature = "open-url")]
 use std::io::Error as IoError;
 use thiserror::Error;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::Response;
 
 #[derive(Debug, Error)]
 pub enum Error {}
@@ -53,6 +57,34 @@ impl Platform for Web {
             .map(|_| ())
             .ok_or_else(|| IoError::other("the browser blocked the new tab"))
     }
+}
+
+pub(crate) fn fetch(location: &str) -> impl Future<Output = Result<Vec<u8>, String>> + use<> {
+    let request = web_sys::window().map(|window| window.fetch_with_str(location));
+    read(request)
+}
+
+async fn read(request: Option<Promise>) -> Result<Vec<u8>, String> {
+    let request = request.ok_or("there is no window to fetch from")?;
+    let response: Response = JsFuture::from(request)
+        .await
+        .map_err(describe)?
+        .unchecked_into();
+    if !response.ok() {
+        return Err(format!("the server answered {}", response.status()));
+    }
+    let body = JsFuture::from(response.array_buffer().map_err(describe)?)
+        .await
+        .map_err(describe)?;
+    Ok(Uint8Array::new(&body).to_vec())
+}
+
+fn describe(error: JsValue) -> String {
+    error
+        .dyn_ref::<JsError>()
+        .map(|error| String::from(error.message()))
+        .or_else(|| error.as_string())
+        .unwrap_or_else(|| format!("{error:?}"))
 }
 
 #[doc(hidden)]
