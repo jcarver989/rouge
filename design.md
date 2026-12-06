@@ -124,6 +124,7 @@ Rouge is structured into layered crates with strict acyclic dependencies:
 | [`rouge-webview`](crates/rouge-webview) | Optional system web view overlay (`web_page`, `web_view`, `WebEngine`, isolated content scripts). |
 | [`rouge-inspect`](crates/rouge-inspect) / [`rouge-cli`](crates/rouge-cli) | The wire vocabulary of a live session (`Turn`, `Request`, `Reply`) with its socket client, and the `rouge` command built on it. Neither depends on the GPU or the UI crates. |
 | [`rouge-stories`](crates/rouge-stories) | Optional component workbench built on the public API of `rouge`: `Stories`, workbench-owned `Controls`, and one `Workbench` view (a framed stage that is its own container and overlay host, with or without the chrome) that also backs headless shots and checks through `TestUi`. |
+| [`rouge-widgets-stories`](crates/rouge-widgets-stories) | Unpublished catalogue of `rouge-widgets`: one stories file per widget module, checked in the test gate and required for every module by a coverage test. |
 
 ### 3.2 Two-Half Frame Pipeline and Pacing
 

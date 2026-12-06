@@ -12,9 +12,9 @@ raw = true
 run = 'scripts/run-example run "$usage_example" "$usage_platform"'
 
 [tasks.stories]
-description = "Open the component workbench on the widget stories (pass --list, --shots <dir> or --check to run without a window)"
+description = "Open the design-system workbench on the stories of every widget, with devtools (pass --list, --shots <dir> or --check to run without a window)"
 raw_args = true
-run = "cargo run -p rouge-stories --example widgets --"
+run = "cargo run -p rouge-widgets-stories --features devtools --example workbench --"
 
 [tasks.collab]
 description = "Open three editor panes, each a separate user on a simulated network"
@@ -29,7 +29,7 @@ description = "Type-check the browser target"
 run = [
     "cargo check --locked --target wasm32-unknown-unknown -p rouge --tests --all-features",
     "cargo check --locked --target wasm32-unknown-unknown -p rouge --example component_gallery",
-    "cargo check --locked --target wasm32-unknown-unknown -p rouge-stories --example widgets",
+    "cargo check --locked --target wasm32-unknown-unknown -p rouge-widgets-stories --example workbench",
 ]
 
 [tasks."platform:web:lint"]
@@ -38,7 +38,7 @@ run = [
     "cargo clippy --locked --target wasm32-unknown-unknown --workspace --lib --all-features -- -D warnings",
     "cargo clippy --locked --target wasm32-unknown-unknown -p rouge --tests --all-features -- -D warnings",
     "cargo clippy --locked --target wasm32-unknown-unknown -p rouge --example component_gallery -- -D warnings",
-    "cargo clippy --locked --target wasm32-unknown-unknown -p rouge-stories --example widgets -- -D warnings",
+    "cargo clippy --locked --target wasm32-unknown-unknown -p rouge-widgets-stories --example workbench -- -D warnings",
 ]
 
 [tasks."platform:web:test"]
@@ -80,7 +80,7 @@ fi
 cargo check --locked --target aarch64-apple-ios -p rouge --all-features
 cargo check --locked --target aarch64-apple-ios-sim -p rouge --tests --all-features
 cargo check --locked --target aarch64-apple-ios-sim -p rouge --example component_gallery
-cargo check --locked --target aarch64-apple-ios-sim -p rouge-stories --example widgets
+cargo check --locked --target aarch64-apple-ios-sim -p rouge-widgets-stories --example workbench
 cargo check --locked --target aarch64-apple-ios -p rouge-mobile-smoke --lib
 '''
 

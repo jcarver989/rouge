@@ -238,7 +238,7 @@ cargo run -p rouge-cli -- ui history
 
 ### Work on one component
 
-Add [`rouge-stories`](crates/rouge-stories/README.md) as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories and controls for their inputs; `--shots dir` and `--check` work without a window. Run `mise run stories` to see the stories of some Rouge widgets.
+Add [`rouge-stories`](crates/rouge-stories/README.md) as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories and controls for their inputs; `--shots dir` and `--check` work without a window. Run `mise run stories` to open the stories of every Rouge widget, the workbench for Rouge's design system ([`rouge-widgets-stories`](crates/rouge-widgets-stories/README.md)).
 
 ## Run the examples
 
@@ -324,6 +324,7 @@ For most apps, use only the `rouge` crate. It exports all of the other crates.
 | `rouge-webview` | System web views placed by layout, behind the `webview` feature. |
 | `rouge-framer` | An opt-in Framer preset for packaging and publishing Rouge apps. |
 | `rouge-stories` | An opt-in workbench for components: stories in a window, and pictures and checks without one. |
+| `rouge-widgets-stories` | The stories of every widget in `rouge-widgets`. Not published. |
 
 `rouge-reactive`, `rouge-theme`, `rouge-markdown` and `rouge-syntax` do not need a GPU or a window. You can use them in other apps, for example in a terminal UI.
 
