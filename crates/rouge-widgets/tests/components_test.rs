@@ -978,6 +978,38 @@ fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
     Ok(())
 }
 
+#[rouge_core::test]
+fn a_backdrop_dismisses_on_escape_or_outside_and_keeps_clicks_inside() -> TestResult {
+    let (dismissed, dismiss) = counter();
+    let mut ui = component_test().size(400.0, 300.0).build(move || {
+        let panel = div().size(120.0).test_id("panel");
+        backdrop().on_dismiss(dismiss).test_id("layer").child(panel)
+    });
+    ui.run(1.0);
+    ui.click_on("panel")?;
+    assert_eq!(dismissed.get(), 0);
+    ui.press("escape");
+    assert_eq!(dismissed.get(), 1);
+    ui.click_at(8.0, 8.0);
+    assert_eq!(dismissed.get(), 2);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_anchored_backdrop_places_its_panel_below_the_anchor() -> TestResult {
+    let anchor = signal(Rect::new(40.0, 20.0, 100.0, 32.0));
+    let mut ui = component_test().size(400.0, 300.0).build(move || {
+        backdrop()
+            .anchor_below(anchor)
+            .child(div().size(120.0).test_id("panel"))
+    });
+    ui.run(1.0);
+    let panel = ui.rect_of("panel")?;
+    assert!(panel.origin.y >= 52.0, "{panel}");
+    assert_eq!(panel.origin.x, 40.0);
+    Ok(())
+}
+
 fn is_red([red, green, blue, _]: [u8; 4]) -> bool {
     red > 200 && green < 60 && blue < 60
 }

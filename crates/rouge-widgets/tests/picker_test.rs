@@ -1,3 +1,4 @@
+use rouge_core::access::Role;
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
 use rouge_core::{Color, Length, Point, Styled, UiPalette, View, div, pct, px, text, view};
 use rouge_reactive::{Signal, signal};
@@ -189,6 +190,35 @@ fn search_filters_details_and_skips_disabled_rows() -> TestResult {
     assert!(ui.bounds_of("alpha").is_none());
     ui.press("enter");
     assert_eq!(events.with(|events| events.last().cloned()), Some(Chose(2)));
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_passive_picker_filters_by_a_query_typed_elsewhere_and_leaves_that_field_focused() -> TestResult
+{
+    let mut ui = component_test().size(400.0, 360.0).build(|| {
+        let handle = SearchPickerHandle::new(
+            vec![
+                PickerItem::new("ada", "Ada Lindqvist"),
+                PickerItem::new("mira", "Mira Sato"),
+            ],
+            |_| {},
+        );
+        view! {
+            <div flex col>
+                <text_input value={handle.query()} access_label="Mention" test_id="mention"/>
+                <search_picker handle passive test_id="picker"/>
+            </div>
+        }
+    });
+    ui.click_on("mention")?;
+    ui.type_text("ad");
+    assert!(ui.bounds_of("ada").is_some() && ui.bounds_of("mira").is_none());
+    let mention = ui.access_node(Role::TextInput, "Mention")?;
+    assert!(
+        mention.focused,
+        "the picker does not take focus from the field"
+    );
     Ok(())
 }
 
