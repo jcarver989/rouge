@@ -497,6 +497,7 @@ impl Ui {
             match sent {
                 Sent::Window(command) => commands.push(command),
                 Sent::Copy(text) => self.tree.copy_text(&text),
+                Sent::Outline(reply) => reply(self.tree.outline()),
             }
         }
         commands
