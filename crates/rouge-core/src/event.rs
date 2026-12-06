@@ -140,7 +140,7 @@ impl KeyEvent {
     }
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum ChordError {
     #[error("key chord is empty")]
     Empty,
@@ -257,48 +257,56 @@ impl FromStr for Chord {
     type Err = ChordError;
 
     fn from_str(chord: &str) -> Result<Self, ChordError> {
-        let mut modifiers = Modifiers::NONE;
-        let mut key = None;
-        for part in chord.split('-').map(str::trim) {
-            let lower = part.to_lowercase();
-            let named = match lower.as_str() {
-                "cmd" | "command" | "secondary" => Err(Modifiers::COMMAND),
-                "shift" => Err(Modifiers::SHIFT),
-                "ctrl" | "control" => Err(Modifiers::CTRL),
-                "alt" | "option" => Err(Modifiers::ALT),
-                "meta" | "super" => Err(Modifiers::META),
-                "enter" | "return" => Ok(Key::Enter),
-                "tab" => Ok(Key::Tab),
-                "space" => Ok(Key::Space),
-                "backspace" => Ok(Key::Backspace),
-                "delete" => Ok(Key::Delete),
-                "escape" | "esc" => Ok(Key::Escape),
-                "left" => Ok(Key::ArrowLeft),
-                "right" => Ok(Key::ArrowRight),
-                "up" => Ok(Key::ArrowUp),
-                "down" => Ok(Key::ArrowDown),
-                "home" => Ok(Key::Home),
-                "end" => Ok(Key::End),
-                "pageup" => Ok(Key::PageUp),
-                "pagedown" => Ok(Key::PageDown),
-                "" => Ok(Key::Character("-".into())),
-                name => {
-                    let function = name.strip_prefix('f').and_then(|n| n.parse().ok());
-                    match function.filter(|n| (1..=24).contains(n)) {
-                        Some(n) => Ok(Key::F(n)),
-                        None if name.chars().count() == 1 => Ok(Key::Character(lower.clone())),
-                        None => return Err(ChordError::UnknownKey(part.to_owned())),
-                    }
-                }
-            };
-            match named {
-                Err(modifier) => modifiers = modifiers.with(modifier),
-                Ok(named) => key = Some(named),
-            }
+        let joined = parse_joined(chord, '-');
+        match joined {
+            Err(_) if chord.len() > 1 && chord.contains('+') => parse_joined(chord, '+'),
+            joined => joined,
         }
-        key.map(|key| Chord { key, modifiers })
-            .ok_or(ChordError::Empty)
     }
+}
+
+fn parse_joined(chord: &str, joint: char) -> Result<Chord, ChordError> {
+    let mut modifiers = Modifiers::NONE;
+    let mut key = None;
+    for part in chord.split(joint).map(str::trim) {
+        let lower = part.to_lowercase();
+        let named = match lower.as_str() {
+            "cmd" | "command" | "secondary" => Err(Modifiers::COMMAND),
+            "shift" => Err(Modifiers::SHIFT),
+            "ctrl" | "control" => Err(Modifiers::CTRL),
+            "alt" | "option" => Err(Modifiers::ALT),
+            "meta" | "super" => Err(Modifiers::META),
+            "enter" | "return" => Ok(Key::Enter),
+            "tab" => Ok(Key::Tab),
+            "space" => Ok(Key::Space),
+            "backspace" => Ok(Key::Backspace),
+            "delete" => Ok(Key::Delete),
+            "escape" | "esc" => Ok(Key::Escape),
+            "left" => Ok(Key::ArrowLeft),
+            "right" => Ok(Key::ArrowRight),
+            "up" => Ok(Key::ArrowUp),
+            "down" => Ok(Key::ArrowDown),
+            "home" => Ok(Key::Home),
+            "end" => Ok(Key::End),
+            "pageup" => Ok(Key::PageUp),
+            "pagedown" => Ok(Key::PageDown),
+            "" => Ok(Key::Character(joint.to_string())),
+            name => {
+                let function = name.strip_prefix('f').and_then(|n| n.parse().ok());
+                match function.filter(|n| (1..=24).contains(n)) {
+                    Some(n) => Ok(Key::F(n)),
+                    None if name.chars().count() == 1 => Ok(Key::Character(lower.clone())),
+                    None => return Err(ChordError::UnknownKey(part.to_owned())),
+                }
+            }
+        };
+        match named {
+            Err(modifier) => modifiers = modifiers.with(modifier),
+            Ok(named) => key = Some(named),
+        }
+    }
+    key.map(|key| Chord { key, modifiers })
+        .ok_or(ChordError::Empty)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
