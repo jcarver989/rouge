@@ -4957,6 +4957,7 @@ version = "0.1.6"
 dependencies = [
  "rouge",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -5107,6 +5108,14 @@ dependencies = [
  "rouge-webview",
  "roxmltree",
  "zeno",
+]
+
+[[package]]
+name = "rouge-widgets-stories"
+version = "0.1.0"
+dependencies = [
+ "rouge",
+ "rouge-stories",
 ]
 
 [[package]]
