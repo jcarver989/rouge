@@ -1,6 +1,6 @@
 use crate::access::Role;
 use crate::container::InputKind;
-use crate::event::{KeyEvent, PointerButton, TouchPhase};
+use crate::event::{Chord, ChordError, KeyEvent, PointerButton, TouchPhase};
 use crate::outline::Outline;
 use crate::tree::FrameStats;
 use crate::ui::Ui;
@@ -147,6 +147,8 @@ pub enum StepError {
     Number(String),
     #[error("a quote is never closed in {0:?}")]
     Quote(String),
+    #[error("`{chord}` is not a key chord: {error}; join keys with `-`, as in Cmd-A or Shift-Tab")]
+    Chord { chord: String, error: ChordError },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -453,7 +455,13 @@ fn parse(words: &mut Line<'_>) -> Result<Step, StepError> {
         "press" => {
             let chords: Vec<String> = from_fn(|| words.optional()).collect();
             if chords.is_empty() {
-                return Err(words.incomplete("one or more chords such as Enter or Cmd+A"));
+                return Err(words.incomplete("one or more chords such as Enter or Cmd-A"));
+            }
+            for chord in &chords {
+                chord.parse::<Chord>().map_err(|error| StepError::Chord {
+                    chord: chord.clone(),
+                    error,
+                })?;
             }
             Step::Press(chords.join(" "))
         }

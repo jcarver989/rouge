@@ -29,6 +29,12 @@ fn chords_parse_modifiers_named_keys_and_characters() -> Result<(), ChordError> 
         Err(ChordError::UnknownKey("nope".into()))
     );
     assert_eq!("shift".parse::<Chord>(), Err(ChordError::Empty));
+    assert_eq!("Cmd+Shift+S".parse::<Chord>()?, save);
+    assert_eq!(
+        "ctrl++".parse::<Chord>()?,
+        Chord::new(Key::Character("+".into()), Modifiers::CTRL)
+    );
+    assert_eq!("+".parse::<Chord>()?.key, Key::Character("+".into()));
     Ok(())
 }
 

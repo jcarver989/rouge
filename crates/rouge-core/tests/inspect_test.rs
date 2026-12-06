@@ -105,6 +105,10 @@ fn a_step_that_does_not_parse_says_what_it_needs() {
     );
     assert_matches!("type \"open".parse::<Step>(), Err(StepError::Quote(_)));
     assert_matches!("".parse::<Step>(), Err(StepError::Incomplete { .. }));
+    assert_eq!(
+        error("press Shift+Tabb"),
+        Err("`Shift+Tabb` is not a key chord: unknown key `Tabb` in key chord; join keys with `-`, as in Cmd-A or Shift-Tab".to_owned())
+    );
 }
 
 #[rouge_core::test]
