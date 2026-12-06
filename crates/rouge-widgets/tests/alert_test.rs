@@ -71,6 +71,28 @@ fn three_answers_stack_with_cancel_last() -> TestResult {
     Ok(())
 }
 
+#[rouge_core::test]
+fn without_a_cancel_escape_leaves_the_alert_up_until_an_answer_is_chosen() -> TestResult {
+    let open = signal(true);
+    let mut ui = component_test().size(390.0, 700.0).build(move || {
+        view! {
+            <div size_full>
+                <alert open=open title="Choose a plan" test_id="plan" action={row_action("Free", || {})}/>
+            </div>
+        }
+    });
+    ui.run(1.0);
+    ui.press("escape");
+    ui.run(1.0);
+    assert!(
+        open.get(),
+        "Escape is not an answer when there is no cancel"
+    );
+    ui.click_on("plan-action-0")?;
+    assert!(!open.get());
+    Ok(())
+}
+
 fn confirm(input: InputKind) -> (TestUi, Signal<bool>, Signal<u32>) {
     let (open, deleted) = (signal(false), signal(0));
     let ui = component_test()

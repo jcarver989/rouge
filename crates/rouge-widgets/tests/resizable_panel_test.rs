@@ -1,9 +1,10 @@
 use crate::common::{builder, line_widths};
+use rouge_core::access::Role;
 use rouge_core::testing::{BLACK, GREEN, RED, TestError, TestResult, TestUi, WHITE};
 use rouge_core::{Color, Palette, Point, PointerButton, Styled, UiPalette, div};
 use rouge_reactive::{Runtime, signal};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{ResizablePanel, Side, resizable_panel};
+use rouge_widgets::{ResizablePanel, Side, panel_toggle, resizable_panel};
 
 #[test]
 fn panels_resize_with_correct_direction_clamp_and_reset_on_double_click() -> TestResult {
@@ -39,6 +40,23 @@ fn panels_resize_with_correct_direction_clamp_and_reset_on_double_click() -> Tes
         ui.advance(0.0);
         assert_eq!(size.get(), 40.0);
     }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_panel_toggle_is_a_named_button_that_flips_the_panel_and_is_selected_while_it_is_open()
+-> TestResult {
+    let open = signal(true);
+    let mut ui = component_test()
+        .size(120.0, 80.0)
+        .build(move || panel_toggle(Side::Left, open, "files").test_id("toggle"));
+    let shown = |ui: &mut TestUi| -> Result<Option<bool>, TestError> {
+        Ok(ui.access_node(Role::Button, "Toggle files")?.selected)
+    };
+    assert_eq!(shown(&mut ui)?, Some(true));
+    ui.click_on("toggle")?;
+    assert!(!open.get());
+    assert_ne!(shown(&mut ui)?, Some(true));
     Ok(())
 }
 
