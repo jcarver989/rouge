@@ -125,6 +125,16 @@ fn dispatching_an_action_reaches_the_focused_handlers_through_the_window() {
     assert_eq!(pings.get(), 1);
 }
 
+#[rouge_core::test]
+fn a_view_asks_the_window_for_its_outline_and_gets_it_after_the_frame() {
+    let seen = signal(String::new());
+    let (mut ui, window) = TestUiBuilder::default()
+        .build_with(|| (div().child(div().test_id("inside")), window_handle()));
+    window.outline(move |outline| seen.set(outline.to_string()));
+    assert!(ui.take_window_commands().is_empty());
+    assert!(seen.get().contains("inside"), "{}", seen.get());
+}
+
 #[derive(Clone, Copy)]
 struct Ping;
 

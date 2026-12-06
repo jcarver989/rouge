@@ -1,4 +1,5 @@
 use crate::event::{Chord, IntoChord, Key, KeyEvent, Modifiers};
+use crate::outline::Outline;
 use crate::path::Path;
 use crate::tree::edit::EditOp;
 use crate::ui::Ui;
@@ -264,6 +265,7 @@ pub enum WindowCommand {
 pub(crate) enum Sent {
     Window(WindowCommand),
     Copy(String),
+    Outline(Box<dyn FnOnce(Outline)>),
 }
 
 #[derive(Clone, Copy)]
@@ -385,5 +387,9 @@ impl WindowHandle {
 
     pub fn copy_text(self, text: impl Into<String>) {
         self.post(Sent::Copy(text.into()));
+    }
+
+    pub fn outline(self, reply: impl FnOnce(Outline) + 'static) {
+        self.post(Sent::Outline(Box::new(reply)));
     }
 }
