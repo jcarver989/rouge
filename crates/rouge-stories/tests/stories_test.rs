@@ -11,7 +11,8 @@ fn one_story_is_kept_by_its_name_or_by_its_id() -> Result<(), StoriesError> {
             "Buttons/Counter",
             "Buttons/Plain",
             "Layout/Presentation",
-            "Canvas"
+            "Canvas",
+            "Inputs/Range/States"
         ]
     );
     for name in ["Buttons/Plain", "buttons-plain"] {
@@ -43,4 +44,23 @@ fn two_stories_with_one_name_are_refused() {
         panic!("two stories shared an id");
     };
     assert_eq!(name, "buttons plain");
+}
+
+#[test]
+fn named_groups_come_first_in_their_order_and_keep_their_stories_in_order() {
+    let names: Vec<String> = sample()
+        .group_order(["Inputs", "layout"])
+        .names()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Inputs/Range/States",
+            "Layout/Presentation",
+            "Buttons/Counter",
+            "Buttons/Plain",
+            "Canvas"
+        ]
+    );
 }

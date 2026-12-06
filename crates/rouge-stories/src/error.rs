@@ -10,6 +10,12 @@ pub enum StoriesError {
     UnknownStory { name: String, known: Vec<String> },
     #[error("two stories are named {0:?}")]
     DuplicateStory(String),
+    #[error("no theme named {name:?}; the themes are: {}", known.join(", "))]
+    UnknownTheme { name: String, known: Vec<String> },
+    #[error("no story has a control named {name:?}; the controls are: {}", known.join(", "))]
+    UnknownControl { name: String, known: Vec<String> },
+    #[error("{}", .0.join("\n"))]
+    BadControlValue(Vec<String>),
     #[error("{0}")]
     Usage(String),
     #[error("failed checks: {}\n{}", .0.len(), .0.join("\n"))]

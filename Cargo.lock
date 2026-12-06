@@ -5038,6 +5038,7 @@ version = "0.1.7"
 dependencies = [
  "rouge",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
 ]
