@@ -1,5 +1,7 @@
 use rouge::core::testing::{TestResult, TestUi};
-use rouge::core::{Fill, Role, Styled, Theme, View, div, dynamic, input, is_compact, text};
+use rouge::core::{
+    Fill, Rgba, Role, Styled, Theme, UiPalette, View, div, dynamic, input, is_compact, text,
+};
 use rouge::reactive::signal;
 use rouge::widgets::testing::component_test;
 use rouge::widgets::{ButtonVariant, button};
@@ -9,10 +11,28 @@ pub(crate) fn sample() -> Stories {
     Stories::new()
         .title("Sample")
         .story("Buttons/Counter", counter)
+        .states(["variant", "disabled"])
         .play("click count\nexpect text count \"Count 1\"")
         .story("Buttons/Plain", |_| button("Plain").test_id("plain"))
         .story("Layout/Presentation", presented)
         .story("Canvas", canvas)
+        .story("Inputs/Range/States", |_| {
+            button("States").test_id("states")
+        })
+}
+
+pub(crate) fn themed() -> Stories {
+    let rose = |dark: bool| UiPalette {
+        canvas: Rgba::rgb(if dark { 0x3a0d1c } else { 0xffe4ec }),
+        ..UiPalette::for_dark(dark)
+    };
+    sample()
+        .theme(
+            "Plain",
+            UiPalette::for_dark(false),
+            UiPalette::for_dark(true),
+        )
+        .theme("Rose", rose(false), rose(true))
 }
 
 pub(crate) fn open(stories: Stories) -> TestUi {

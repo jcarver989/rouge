@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 rouge = { path = "../rouge", version = "0.12.3", default-features = false, features = ["persist"] }
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

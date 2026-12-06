@@ -34,3 +34,39 @@ fn a_story_that_does_not_exist_is_an_error_before_anything_runs() {
     let result = sample().run_with(["--check", "--story", "missing"]);
     assert!(matches!(result, Err(StoriesError::UnknownStory { .. })));
 }
+
+#[test]
+fn the_settings_and_the_control_values_come_from_the_arguments() -> TestResult {
+    let args = [
+        "--check",
+        "--frame",
+        "phone",
+        "--touch",
+        "--dark",
+        "--interface-size",
+        "18",
+        "--set",
+        "variant=secondary",
+    ];
+    sample().run_with(args)?;
+    sample().run_with(["--list", "--json", "--story", "buttons-counter"])?;
+    let result = sample().run_with(["--check", "--set", "colour=red"]);
+    assert!(matches!(result, Err(StoriesError::UnknownControl { .. })));
+    Ok(())
+}
+
+#[test]
+fn settings_that_are_not_understood_show_the_usage() {
+    for args in [
+        vec!["--frame", "huge"],
+        vec!["--json"],
+        vec!["--set", "label"],
+        vec!["--list", "--check"],
+        vec!["--interface-size", "big"],
+    ] {
+        let Err(StoriesError::Usage(usage)) = sample().run_with(args.clone()) else {
+            panic!("{args:?} was accepted");
+        };
+        assert!(usage.contains("usage: [--story <name>]"), "{usage}");
+    }
+}
