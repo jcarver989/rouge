@@ -67,13 +67,22 @@ depends = [{ task = "platform:web:build", args = ["{{ usage.example }}"] }]
 run = 'python3 -m http.server 8000 --bind 127.0.0.1 -d "target/web/$usage_example"'
 
 [tasks."platform:ios:check"]
-description = "Type-check the iOS targets (requires full Xcode and the iOS Rust targets)"
-run = [
-    "cargo check --locked --target aarch64-apple-ios -p rouge --all-features",
-    "cargo check --locked --target aarch64-apple-ios-sim -p rouge --tests --all-features",
-    "cargo check --locked --target aarch64-apple-ios-sim -p rouge --example component_gallery",
-    "cargo check --locked --target aarch64-apple-ios-sim -p rouge-stories --example widgets",
-]
+description = "Type-check the iOS targets (without the iOS SDK, C dependencies are skipped and only Rust is checked)"
+run = '''
+set -e
+if ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
+    unset RUSTC_WRAPPER
+    export SDKROOT="$PWD/scripts"
+    for target in aarch64_apple_ios aarch64_apple_ios_sim; do
+        export "CC_$target=$PWD/scripts/ios-cc" "CXX_$target=$PWD/scripts/ios-cc" "AR_$target=ar"
+    done
+fi
+cargo check --locked --target aarch64-apple-ios -p rouge --all-features
+cargo check --locked --target aarch64-apple-ios-sim -p rouge --tests --all-features
+cargo check --locked --target aarch64-apple-ios-sim -p rouge --example component_gallery
+cargo check --locked --target aarch64-apple-ios-sim -p rouge-stories --example widgets
+cargo check --locked --target aarch64-apple-ios -p rouge-mobile-smoke --lib
+'''
 
 [tasks."platform:ios:build"]
 description = "Bundle an example into target/ios for the iOS simulator"

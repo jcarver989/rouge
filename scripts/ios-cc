@@ -1,0 +1,12 @@
+#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -E) echo '"clang"'; exit 0 ;;
+        -\?) exit 1 ;;
+        -o) out="$2"; shift ;;
+    esac
+    shift
+done
+[ -n "$out" ] && : > "$out"
+exit 0
