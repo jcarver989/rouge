@@ -418,8 +418,12 @@ fn paces() -> Cell {
         Pace::Layout,
         Pace::Gesture,
     ]
-    .map(|pace| {
-        let spring = pace.spring();
+    .into_iter()
+    .filter_map(|pace| match pace.timing() {
+        Timing::Spring(spring) => Some((pace, spring)),
+        Timing::Tween(_) => None,
+    })
+    .map(|(pace, spring)| {
         let (samples, settles) = response(spring);
         let far = signal(false);
         let curve = view! {

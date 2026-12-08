@@ -6,10 +6,11 @@ use crate::util::{TestId, by_touch, focus_ring, hit_box};
 use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    BuildCx, Color, DelegateStyle, IntoProp, LayoutTransition, Prop, StyleDelta, Styled, View,
-    component, div, text, view,
+    BuildCx, Color, DelegateStyle, IntoProp, Prop, StyleDelta, Styled, View, component, div,
+    motion, text, view,
 };
-use rouge_reactive::{Signal, signal};
+use rouge_reactive::{Signal, effect, signal};
+use std::cell::Cell;
 
 pub struct Toggle {
     checked: Signal<bool>,
@@ -45,17 +46,27 @@ impl View for Toggle {
         let pressed = signal(false);
         let (track_width, thumb) = by_touch(TOUCH, POINTER);
         let (track_height, reach) = (thumb + 4.0, track_width - 4.0);
-        let width = move || thumb + if pressed.get() { STRETCH } else { 0.0 };
+        let width = motion(thumb);
+        let mounted = Cell::new(false);
+        effect(move || {
+            let target = thumb + if pressed.get() { STRETCH } else { 0.0 };
+            if mounted.replace(true) {
+                width.animate_to(target, Pace::Press);
+            }
+        });
         let travel = move || {
-            if checked.get() { reach - width() } else { 0.0 }
+            if checked.get() {
+                reach - width.get()
+            } else {
+                0.0
+            }
         };
         let thumb_id = self.style.test_id.part("thumb");
         let track = view! {
             <div flex_none w=track_width h=track_height rounded=Radius::Full border=1.0 border_color=Color::TRANSPARENT
                  bg=Role::SurfaceSelected>
-                <div test_id?=thumb_id w=width h=thumb m=1.0 rounded=Radius::Full bg=Color::WHITE
-                     translate_x=travel transition=Pace::Move
-                     layout_transition={LayoutTransition::new(Pace::Press).size()}/>
+                <div test_id?=thumb_id w={move || width.get()} h=thumb m=1.0 rounded=Radius::Full bg=Color::WHITE
+                     translate_x=travel transition=Pace::Move/>
             </div>
         }
         .checked(|style| style.bg(Role::Accent))

@@ -651,6 +651,27 @@ impl Styled for StyleDelta {
 }
 
 impl StyleDelta {
+    /// The corners this delta gives its target, when it sets them.
+    pub fn corners(&self) -> Option<Prop<Corners>> {
+        self.declarations
+            .iter()
+            .rev()
+            .find_map(|declaration| match declaration {
+                Prop::Static(Declaration::Rounded(corners)) => Some(Prop::Static(*corners)),
+                Prop::Static(_) => None,
+                Prop::Dynamic(compute) => {
+                    let Declaration::Rounded(_) = rouge_reactive::untrack(|| compute()) else {
+                        return None;
+                    };
+                    let compute = compute.clone();
+                    Some(Prop::Dynamic(Rc::new(move || match compute() {
+                        Declaration::Rounded(corners) => corners,
+                        _ => Corners::default(),
+                    })))
+                }
+            })
+    }
+
     pub fn apply<T: Styled>(self, target: T) -> T {
         let target = self.declarations.into_iter().fold(target, Styled::declare);
         let target = self

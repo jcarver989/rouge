@@ -1,10 +1,13 @@
 use rouge_core::testing::{TestError, TestResult, TestUi};
 use rouge_core::view;
-use rouge_core::{Color, Div, Point, PointerButton, Styled, div};
+use rouge_core::{Color, Div, Point, PointerButton, Styled, UiPalette, div, text};
 use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::tokens::MotionScale;
-use rouge_widgets::{ButtonVariant, button, select};
+use rouge_widgets::tokens::{Hold, MotionScale, Radius};
+use rouge_widgets::{
+    ButtonVariant, IconName, SelectionState, Slotted, button, chip, icon_button, list_row, segment,
+    segmented_control, select,
+};
 
 #[rouge_core::test]
 fn a_press_sends_one_ring_from_the_pointer_inside_the_button_and_then_is_gone() -> TestResult {
@@ -14,7 +17,7 @@ fn a_press_sends_one_ring_from_the_pointer_inside_the_button_and_then_is_gone() 
         .build(|| {
             view! {
                 <div p=20.0 flex>
-                    <button label="Save changes" test_id="save" variant=ButtonVariant::Primary ripple w=200.0 h=40.0/>
+                    <button label="Save changes" test_id="save" variant=ButtonVariant::Primary w=200.0 h=40.0/>
                 </div>
             }
         });
@@ -69,6 +72,68 @@ fn a_press_sends_one_ring_from_the_pointer_inside_the_button_and_then_is_gone() 
 }
 
 #[rouge_core::test]
+fn a_round_button_ripples_inside_its_own_round_shape() -> TestResult {
+    let mut ui = component_test()
+        .size(120.0, 120.0)
+        .clear(Color::WHITE)
+        .build(|| {
+            view! {
+                <div p=20.0 flex bg=Color::WHITE size_full>
+                    <icon_button icon=IconName::X label="Close" test_id="close" size=80.0
+                         rounded=Radius::Full bg=Color::BLACK/>
+                </div>
+            }
+        });
+    let at = ui.rect_of("close")?;
+    let corner = (at.origin.x as u32 + 4, at.origin.y as u32 + 4);
+    let rest = ui.pixel(corner.0, corner.1)?;
+    ui.pointer_moved(at.center());
+    ui.pointer_down(PointerButton::Primary);
+    ui.pointer_up(PointerButton::Primary);
+    for _ in 0..6 {
+        ui.advance(0.05);
+        assert_eq!(
+            ui.pixel(corner.0, corner.1)?,
+            rest,
+            "outside the circle nothing moves"
+        );
+    }
+    let ring = ui.rect_of("close-ripple")?;
+    assert!(
+        at.contains(ring.origin) && at.contains(ring.max()) && ring.size.width >= 78.0,
+        "the ripple fills the button and no more: {ring:?}"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_button_told_not_to_ripple_and_one_held_to_confirm_stay_dry() -> TestResult {
+    let mut ui = component_test().size(300.0, 100.0).build(|| {
+        view! {
+            <div p=20.0 flex gap=8.0>
+                <button label="Plain" test_id="plain" ripple=false/>
+                <button label="Delete" test_id="delete" confirm={Hold::seconds(1.0)}/>
+                <icon_button icon=IconName::Archive label="Archive" test_id="archive"/>
+            </div>
+        }
+    });
+    for (id, ripples) in [("plain", false), ("delete", false), ("archive", true)] {
+        let at = ui.center_of(id)?;
+        ui.pointer_moved(at);
+        ui.pointer_down(PointerButton::Primary);
+        ui.pointer_up(PointerButton::Primary);
+        ui.advance(0.1);
+        assert_eq!(
+            ui.bounds_of(&format!("{id}-ripple")).is_some(),
+            ripples,
+            "{id}"
+        );
+        ui.run(1.5);
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_menu_pours_from_its_trigger_without_layout_or_paint_and_then_is_still() -> TestResult {
     let unit = signal("cfs");
     let mut ui = pouring(unit);
@@ -119,7 +184,7 @@ fn a_pouring_menu_takes_a_click_at_once_and_its_water_falls_away_behind_it() -> 
         ui.bounds_of("menu-item-litres").is_none(),
         "the rows are gone at once, so the page under them is live again"
     );
-    ui.advance(0.05);
+    ui.advance(0.02);
     assert!(ui.is_animating(), "while the water lets go and falls away");
     assert_ne!(sample(&mut ui, under)?, page);
     ui.run(0.6);
@@ -141,6 +206,68 @@ fn without_motion_a_menu_is_there_at_once() -> TestResult {
     assert!(!ui.is_animating(), "nothing pours");
     ui.run(0.6);
     assert_eq!(ui.compositor_frames(1.0)?, 0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn chips_segments_and_list_rows_ripple_by_default_and_selected_segment_icons_match_ink()
+-> TestResult {
+    let mut ui = component_test().size(400.0, 200.0).build(|| {
+        view! {
+            <div p=16.0 flex col gap=8.0>
+                <div flex gap=8.0>
+                    {chip("Today".to_owned()).test_id("today")}
+                    {chip("Dry".to_owned()).ripple(false).test_id("dry")}
+                </div>
+                <segmented_control test_id="view">
+                    <segment label="List" icon=IconName::List labelled selected=true test_id="list"/>
+                    <segment label="Map" icon=IconName::Globe labelled selected=false test_id="map"/>
+                </segmented_control>
+                {list_row().selection(SelectionState::Selected).test_id("row").child(text("Readings"))}
+            </div>
+        }
+    });
+    for (id, ripples) in [
+        ("today", true),
+        ("dry", false),
+        ("map", true),
+        ("row", true),
+    ] {
+        let at = ui.center_of(id)?;
+        ui.pointer_moved(at);
+        ui.pointer_down(PointerButton::Primary);
+        ui.pointer_up(PointerButton::Primary);
+        ui.advance(0.1);
+        assert_eq!(
+            ui.bounds_of(&format!("{id}-ripple")).is_some(),
+            ripples,
+            "{id}"
+        );
+        ui.run(1.5);
+    }
+
+    let icon_rect = ui.rect_of("list-icon")?;
+    let light = UiPalette::light().map(Color::from);
+    let accent = light.accent.to_rgba8();
+    let ink = light.accent_foreground.to_rgba8();
+    let img = ui.render()?;
+    let mut saw_ink = false;
+    for y in (icon_rect.origin.y as u32)..(icon_rect.max().y as u32) {
+        for x in (icon_rect.origin.x as u32)..(icon_rect.max().x as u32) {
+            let px = img.pixel(x, y);
+            if px != accent
+                && px[0].abs_diff(ink[0]) <= 20
+                && px[1].abs_diff(ink[1]) <= 20
+                && px[2].abs_diff(ink[2]) <= 20
+            {
+                saw_ink = true;
+            }
+        }
+    }
+    assert!(
+        saw_ink,
+        "selected segment icon renders in accent foreground"
+    );
     Ok(())
 }
 

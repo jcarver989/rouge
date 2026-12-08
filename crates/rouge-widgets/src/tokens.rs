@@ -30,8 +30,8 @@ pub const PRESS_SCALE: f32 = 0.965;
 pub const GRAB_SCALE: f32 = 1.5;
 pub const POP_SCALE: f32 = 0.94;
 
-/// Inset that keeps a [`Radius::Control`] row concentric inside a [`Radius::Panel`] panel, and a
-/// panel concentric inside a [`Radius::Window`] one.
+/// Inset between a [`Radius::Panel`] panel and the [`Radius::Control`] rows inside it: the
+/// difference of the two radii, brought down to the 4px grid.
 pub const FLOATING_INSET: f32 = Radii::DEFAULT.floating_inset();
 
 pub const CONTROL_PADDING_X_SMALL: f32 = Space::X2.px();
@@ -161,7 +161,11 @@ impl Radii {
 
     pub const fn floating_inset(self) -> f32 {
         let inset = self.panel - self.control;
-        if inset > 0.0 { inset } else { 0.0 }
+        if inset > 0.0 {
+            (inset / UNIT) as u32 as f32 * UNIT
+        } else {
+            0.0
+        }
     }
 
     pub const fn control_at(self, height: f32) -> f32 {
@@ -209,38 +213,88 @@ pub enum Pace {
     Gesture,
     Slide,
     Pop,
+    Stretch,
+    Ripple,
+    Pour,
+    PourLarge,
+    Still,
+    Drain,
+    DrainLarge,
+    Tide,
+    Slack,
+    Ebb,
 }
 
 impl Pace {
-    pub const fn spring(self) -> Spring {
+    pub const ALL: [Pace; 18] = [
+        Pace::Press,
+        Pace::Move,
+        Pace::Enter,
+        Pace::Exit,
+        Pace::Layout,
+        Pace::Gesture,
+        Pace::Slide,
+        Pace::Pop,
+        Pace::Stretch,
+        Pace::Ripple,
+        Pace::Pour,
+        Pace::PourLarge,
+        Pace::Still,
+        Pace::Drain,
+        Pace::DrainLarge,
+        Pace::Tide,
+        Pace::Slack,
+        Pace::Ebb,
+    ];
+
+    pub const fn timing(self) -> Timing {
         match self {
-            Pace::Press | Pace::Move | Pace::Enter => Spring::new(600.0, 40.0),
-            Pace::Exit => Spring::new(900.0, 60.0),
-            Pace::Layout => Spring::new(260.0, 32.0),
-            Pace::Gesture => Spring::new(320.0, 30.0),
-            Pace::Slide => Spring::new(320.0, 36.0),
-            Pace::Pop => Spring::new(520.0, 22.0),
+            Pace::Press | Pace::Move | Pace::Enter => spring(600.0, 40.0),
+            Pace::Exit => spring(900.0, 60.0),
+            Pace::Layout => spring(260.0, 32.0),
+            Pace::Gesture => spring(320.0, 30.0),
+            Pace::Slide => spring(320.0, 36.0),
+            Pace::Pop => spring(520.0, 22.0),
+            Pace::Stretch => tween(0.34, Ease::InOut),
+            Pace::Ripple => tween(1.0, Ease::Linear),
+            Pace::Pour | Pace::Still => tween(0.1, Ease::Linear),
+            Pace::PourLarge => tween(0.16, Ease::Linear),
+            Pace::Drain | Pace::Slack => tween(0.12, Ease::Linear),
+            Pace::DrainLarge => tween(0.18, Ease::Linear),
+            Pace::Tide => tween(0.24, Ease::cubic_bezier(0.18, 1.0, 0.32, 1.0)),
+            Pace::Ebb => tween(0.2, Ease::cubic_bezier(0.4, 0.0, 0.2, 1.0)),
         }
     }
+
+    pub(crate) const fn seconds(self) -> f32 {
+        match self.timing() {
+            Timing::Tween(tween) => tween.seconds(),
+            Timing::Spring(_) => panic!("a spring has no fixed length"),
+        }
+    }
+}
+
+const fn spring(stiffness: f32, damping: f32) -> Timing {
+    Timing::Spring(Spring::new(stiffness, damping))
+}
+
+const fn tween(seconds: f32, ease: Ease) -> Timing {
+    Timing::Tween(Tween::new(seconds).ease(ease))
 }
 
 impl From<Pace> for Timing {
     fn from(pace: Pace) -> Self {
         match MotionScale::current() {
-            MotionScale::Full => pace.spring().into(),
+            MotionScale::Full => pace.timing(),
             MotionScale::None => Tween::new(0.0).into(),
         }
     }
 }
 
-pub const TENSION_SECONDS: f32 = 0.34;
-
 pub fn tension() -> LayoutTransition {
-    let trailing = match MotionScale::current() {
-        MotionScale::Full => Tween::new(TENSION_SECONDS).ease(Ease::InOut),
-        MotionScale::None => Tween::new(0.0),
-    };
-    LayoutTransition::new(Pace::Move).size().trailing(trailing)
+    LayoutTransition::new(Pace::Move)
+        .size()
+        .trailing(Pace::Stretch)
 }
 
 impl PropFrom<Pace> for LayoutTransition {

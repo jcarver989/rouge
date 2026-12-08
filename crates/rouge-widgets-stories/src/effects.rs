@@ -49,7 +49,6 @@ fn bundled(controls: Controls) -> impl View {
         }
         let ripple = button("Press me")
             .variant(ButtonVariant::Primary)
-            .ripple()
             .test_id("ripple")
             .on_click(press);
         let shimmer = view! {
@@ -61,7 +60,7 @@ fn bundled(controls: Controls) -> impl View {
         };
         view! {
             <div flex col gap=Space::X6>
-                {effect("Ripple", "A ring of water that spreads from the press, on a button with ripple()", ripple)}
+                {effect("Ripple", "A ring of water that spreads from the press, on every button unless ripple(false)", ripple)}
                 {effect("Shimmer", "The slow swell that crosses a skeleton", shimmer)}
             </div>
         }
@@ -92,7 +91,6 @@ fn ripple(controls: Controls) -> impl View {
         .map(|(label, id, variant)| {
             button(label)
                 .variant(variant)
-                .ripple()
                 .test_id(format!("ripple-{id}"))
                 .on_click(pressed)
         });

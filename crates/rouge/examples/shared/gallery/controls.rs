@@ -35,7 +35,7 @@ fn buttons(status: Signal<String>) -> Cell {
     .map(|(name, label, variant)| {
         let id = name.to_lowercase();
         let rest = view! {
-            <button label=label.to_owned() test_id=id.clone() variant=variant ripple
+            <button label=label.to_owned() test_id=id.clone() variant=variant
                  on_click=say(status, label)/>
         };
         let disabled = view! {

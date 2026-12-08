@@ -1,11 +1,12 @@
 use crate::components::{IconButton, icon_button};
+use crate::effects::Tide;
 use crate::elevation::{Elevation, ElevationExt};
 use crate::icon::IconName;
 use crate::material::{Material, MaterialExt};
 use crate::popover::{FADED, dismiss_layer};
 use crate::resizable_panel::{Side, Sizing};
 use crate::snap::PROJECTION;
-use crate::tokens::Pace;
+use crate::tokens::{MotionScale, Pace};
 use crate::util::TestId;
 use rouge_core::{
     AnyView, Apply, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase, Key,
@@ -373,14 +374,17 @@ impl View for SplitView {
                     Some((place, width, shown))
                         if (place, width) == (now.0, now.1) && shown != now.2 =>
                     {
-                        Some(if now.2 { Pace::Slide } else { Pace::Exit })
+                        Some(now.2)
                     }
                     _ => None,
                 }
             })
         });
+        let flows = MotionScale::current() == MotionScale::Full;
         let page_transition = move || match follows.and_then(|follows| follows.get()) {
-            Some(pace) => LayoutTransition::new(pace),
+            Some(open) if flows => LayoutTransition::new(Tide::pace(open)),
+            Some(true) => LayoutTransition::new(Pace::Slide),
+            Some(false) => LayoutTransition::new(Pace::Exit),
             None => LayoutTransition::new(Tween::new(0.0)),
         };
         let primary = view! {
@@ -434,10 +438,32 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     });
     let settled = signal(!visible.get_untracked());
     let last = Cell::new(place.get_untracked());
+    let tide = Tide::new(side);
+    let (was, flows) = (
+        Cell::new(visible.get_untracked()),
+        MotionScale::current() == MotionScale::Full,
+    );
     effect(move || {
         let (visible, place) = (visible.get(), place.get());
         let glides = last.replace(place) == place;
-        slide(x, settled, visible, glides, closed());
+        let turned = was.replace(visible) != visible;
+        if !(turned && glides && flows && place != PanePlace::Page) {
+            tide.stop();
+            return slide(x, settled, visible, glides, closed());
+        }
+        if visible {
+            settled.set_if_changed(false);
+            x.animate_to(0.0, Tide::pace(true));
+            tide.run(true, || {});
+        } else {
+            let done = x.animate_to(closed(), Tide::pace(false));
+            tide.run(false, || {});
+            spawn(async move {
+                if done.await {
+                    settled.set_if_changed(true);
+                }
+            });
+        }
     });
     on_back(move || {
         let (place, visible) = (place.get_untracked(), visible.get_untracked());
@@ -464,9 +490,8 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
         .when(move || place.get() != PanePlace::Beside, Styled::hidden);
     let (armed, origin) = (signal(false), signal(0.0));
     let panel = view! {
-        <div absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col bg=Role::Canvas
+        <div absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col
              translate_x=x contain
-             when=(move || place.get() == PanePlace::Drawer, |style| style.elevation(Elevation::Overlay))
              when=(move || settled.get(), Styled::hidden)
              on_key_down={move |event| {
                  if event.key == Key::Escape && place.get_untracked() != PanePlace::Beside && !home {
@@ -474,8 +499,12 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
                      event.stop_propagation();
                  }
              }}>
-            <div flex col flex_1 min_h=0.0>{Lazy(Box::new(move || content(settled.read_only())))}</div>
-            {handle}
+            <div relative flex col flex_1 min_h=0.0 bg=Role::Canvas opacity={tide.opacity()}
+                 when=(move || place.get() == PanePlace::Drawer, |style| style.elevation(Elevation::Overlay))>
+                <div flex col flex_1 min_h=0.0>{Lazy(Box::new(move || content(settled.read_only())))}</div>
+                {handle}
+            </div>
+            {tide.water()}
         </div>
     }
     .when_some(nav, Div::provide)

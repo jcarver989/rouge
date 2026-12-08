@@ -1,4 +1,4 @@
-use crate::components::{Button, RowAction, button};
+use crate::components::{Button, RowAction, button, rippling};
 use crate::dock::{BAR_INSET, Dock, Tier};
 use crate::icon::Icon;
 use crate::material::{Material, MaterialExt};
@@ -73,11 +73,14 @@ fn cell(action: RowAction) -> AnyView {
             <text caption no_wrap color=ink>{action.label}</text>
         </div>
     };
-    focus_ring(cell)
-        .active(|style| style.scale(PRESS_SCALE))
-        .transition(Pace::Press)
-        .on_activate(move || on_select.call())
-        .into_any()
+    rippling(
+        focus_ring(cell)
+            .active(|style| style.scale(PRESS_SCALE))
+            .transition(Pace::Press)
+            .on_activate(move || on_select.call()),
+        Radius::Control,
+    )
+    .into_any()
 }
 
 impl View for ActionBar {

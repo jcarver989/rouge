@@ -1,3 +1,4 @@
+use crate::components::rippling;
 use crate::icon::{Icon, IconName};
 use crate::tokens::{ICON_BUTTON_SIZE, ICON_SIZE_SMALL, Radius, Space};
 use crate::typography::UiStyles;
@@ -57,12 +58,15 @@ impl View for Breadcrumb {
                 parts.push(arrow().into_any());
             }
             let link_id = test_id.part(format_args!("{index}"));
-            let link = focus_ring(crumb())
-                .text_color(Role::TextMuted)
-                .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
-                .on_activate(move || on_click.call())
-                .when_some(link_id, Div::test_id)
-                .child(view! { <text body no_wrap>{label}</text> });
+            let link = rippling(
+                focus_ring(crumb())
+                    .text_color(Role::TextMuted)
+                    .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
+                    .on_activate(move || on_click.call())
+                    .when_some(link_id, Div::test_id)
+                    .child(view! { <text body no_wrap>{label}</text> }),
+                Radius::Inner,
+            );
             parts.push(link.into_any());
         }
         if let Some(current) = self.current {

@@ -1,16 +1,19 @@
-use rouge::core::{Appearance, Scheme, appearance, virtual_items};
+use rouge::core::{
+    Appearance, AppearanceMode, Scheme, appearance, appearance_mode, scheme, virtual_items,
+};
 use rouge::prelude::*;
 use rouge::widgets::tokens::{BAR_HEIGHT, HAIRLINE, Radius, Space};
 use rouge::widgets::{
     ButtonVariant, ControlSize, Elevation, ElevationExt, Icon, IconName, Material, MaterialExt,
     NoticeTone, SelectionState, Side, UiStyles, action_bar, avatar, badge, breadcrumb, button,
-    chip, column, count_badge, data_table, icon_button, list_row, modal, panel_toggle,
-    progress_ring, resizable_panel, row_action, section_header, segment, segmented_control, select,
-    slider, tabs, text_input, toggle, unread_dot,
+    chip, column, count_badge, data_table, icon_button, list_row, modal, pane, pane_nav,
+    panel_toggle, progress_ring, row_action, section_header, segment, segmented_control, select,
+    slider, split_view, tabs, text_input, toggle, unread_dot,
 };
 
 const SIDEBAR: f32 = 216.0;
 const INSPECTOR: f32 = 288.0;
+const MIN_READINGS: f32 = 480.0;
 const ALERT_LINE: f32 = 10.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -99,16 +102,14 @@ const fn reading(
 }
 
 pub(crate) fn survey() -> impl View {
-    let scheme = signal(Scheme::Nisene);
+    let (scheme, mode) = (scheme(), appearance_mode());
     let dark = signal(appearance().get_untracked() == Appearance::Dark);
-    let theme = Theme::current();
     effect(move || {
-        let appearance = if dark.get() {
-            Appearance::Dark
+        mode.set(if dark.get() {
+            AppearanceMode::Dark
         } else {
-            Appearance::Light
-        };
-        theme.set(scheme.get().palette(appearance));
+            AppearanceMode::Light
+        });
     });
     let (sidebar, inspector) = (signal(true), signal(true));
     let (rail, detail) = (signal(SIDEBAR), signal(INSPECTOR));
@@ -128,16 +129,26 @@ pub(crate) fn survey() -> impl View {
             {panel_toggle(Side::Right, inspector, "inspector").test_id("toggle-inspector")}
         </div>
     };
+    let panes = split_view(move || readings(chosen, adding))
+        .min_primary(MIN_READINGS)
+        .leading(
+            pane(rail, places)
+                .min_size(160.0)
+                .max_size(320.0)
+                .open(sidebar)
+                .test_id("sidebar"),
+        )
+        .trailing(
+            pane(detail, move || gauge(chosen))
+                .min_size(240.0)
+                .max_size(400.0)
+                .open(inspector)
+                .test_id("inspector"),
+        );
     view! {
         <div flex col size_full bg=Role::Canvas text_color=Role::Text>
             {bar}
-            <div flex flex_1 min_h=0.0>
-                {resizable_panel(Side::Left, rail).min_size(160.0).max_size(320.0).open(sidebar).test_id("sidebar")
-                    .child(places())}
-                <div flex col flex_1 min_w=0.0>{readings(chosen, adding)}</div>
-                {resizable_panel(Side::Right, detail).min_size(240.0).max_size(400.0).open(inspector).test_id("inspector")
-                    .child(gauge(chosen))}
-            </div>
+            <div flex flex_1 min_h=0.0>{panes}</div>
             {new_reading(adding)}
         </div>
     }
@@ -148,7 +159,7 @@ fn places() -> impl View {
     let row = move |icon: IconName, label: &'static str, count: usize| {
         let trailing = (count > 0).then(|| count_badge(count).quiet());
         list_row()
-            .leading(Icon::new(icon, Role::TextSecondary))
+            .leading(Icon::inherit(icon))
             .selection(move || {
                 if place.get() == label {
                     SelectionState::Selected
@@ -214,16 +225,20 @@ fn readings(chosen: Signal<Option<usize>>, adding: Signal<bool>) -> impl View {
                     .map_or_else(|| "no data".to_owned(), |flow| format!("{flow:.1} cfs")),
             )
             .body()
+            .truncate()
         }))
         .column(column("When", |reading: &Reading| {
-            text(reading.when).small().muted()
+            text(reading.when).small().muted().truncate()
         }))
         .selection(chosen)
         .access_label("Readings")
         .test_id("readings");
     let header = view! {
         <div flex flex_none items_center justify_between gap=Space::X3 px=Space::X4 pt=Space::X3>
-            {breadcrumb().link("Aptos Creek", || {}).current("Readings")}
+            <div flex items_center gap=Space::X2 min_w=0.0>
+                {pane_nav(Some("show-sidebar".to_owned()))}
+                {breadcrumb().link("Aptos Creek", || {}).current("Readings")}
+            </div>
             <div flex items_center gap=Space::X2>
                 <segmented_control test_id="view">
                     <segment label="List" icon=IconName::List labelled selected={move || view.get() == 0}
@@ -231,7 +246,7 @@ fn readings(chosen: Signal<Option<usize>>, adding: Signal<bool>) -> impl View {
                     <segment label="Map" icon=IconName::Globe labelled selected={move || view.get() == 1}
                          on_click={move || view.set(1)}/>
                 </segmented_control>
-                {button("New reading").icon(IconName::Plus).variant(ButtonVariant::Primary).ripple()
+                {button("New reading").icon(IconName::Plus).variant(ButtonVariant::Primary)
                     .on_click(move || adding.set(true)).test_id("new")}
             </div>
         </div>
@@ -363,7 +378,7 @@ fn new_reading(adding: Signal<bool>) -> impl View {
                 {text_input(turbidity).placeholder("Turbidity, NTU")}
                 <div flex justify_end gap=Space::X2 pt=Space::X2>
                     {button("Cancel").on_click(close)}
-                    {button("Save reading").variant(ButtonVariant::Primary).ripple().on_click(close).test_id("save")}
+                    {button("Save reading").variant(ButtonVariant::Primary).on_click(close).test_id("save")}
                 </div>
             </div>
         </modal>

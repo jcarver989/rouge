@@ -158,44 +158,59 @@ fn an_open_signal_collapses_the_panel_with_a_pointer() -> TestResult {
 }
 
 #[rouge_core::test]
-fn a_toggled_panel_runs_in_from_its_edge_as_water_and_draws_back_to_close() -> TestResult {
+fn a_toggled_panel_glides_out_with_a_water_edge_and_recedes_to_close() -> TestResult {
     let (size, open) = (signal(200.0), signal(false));
     let mut ui = component_test()
         .size(800.0, 400.0)
         .clear(Color::WHITE)
         .build(move || {
-            div().flex().size_full().bg(Color::WHITE).child(
-                resizable_panel(Side::Left, size)
-                    .open(open)
-                    .test_id("sidebar")
-                    .child(div().size_full().bg(Color::RED)),
-            )
+            div()
+                .flex()
+                .size_full()
+                .bg(Color::WHITE)
+                .child(
+                    resizable_panel(Side::Left, size)
+                        .open(open)
+                        .test_id("sidebar")
+                        .child(div().size_full().bg(Color::RED).test_id("files")),
+                )
+                .child(div().flex_1().test_id("page"))
         });
     assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
 
     open.set(true);
-    ui.advance(0.0);
-    assert_eq!(
-        ui.rect_of("sidebar")?.size.width,
-        200.0,
-        "room is made at once"
+    ui.advance(0.06);
+    let (edge, page) = (ui.rect_of("sidebar")?.max().x, ui.rect_of("page")?);
+    assert!(
+        edge > 0.0 && edge < 200.0,
+        "the edge is on its way out: {edge}"
     );
-    let ((), work) = ui.measure(|ui| ui.run(0.08))?;
-    work.at_most(&[("layouts", 0), ("paints", 0)])?;
-    let wet = |[red, green, ..]: [u8; 4]| red > 200 && green < 60;
-    assert!(wet(ui.pixel(8, 200)?), "the edge it runs in from is there");
-    assert!(!wet(ui.pixel(190, 200)?), "the far side is still to come");
+    assert_eq!(page.origin.x, edge, "and the page follows it");
+    assert_eq!(
+        ui.rect_of("files")?.size.width,
+        200.0,
+        "what the panel holds keeps its width and is uncovered"
+    );
+    assert_ne!(
+        ui.pixel(2, 200)?,
+        RED,
+        "what it holds has not materialized out of the water yet"
+    );
+    assert_ne!(
+        ui.pixel((edge as u32).saturating_add(2), 200)?,
+        WHITE,
+        "the meniscus refracts the seam as it glides"
+    );
     ui.run(1.0);
-    assert_eq!(ui.pixel(190, 200)?, RED);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 200.0);
+    assert_eq!(ui.pixel(197, 200)?, RED, "it stills into the panel");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "an open panel is still");
 
     open.set(false);
-    ui.advance(0.05);
-    assert_eq!(
-        ui.rect_of("sidebar")?.size.width,
-        200.0,
-        "the panel holds its room while the water draws back"
-    );
+    ui.advance(0.06);
+    let edge = ui.rect_of("sidebar")?.max().x;
+    assert!(edge > 0.0 && edge < 200.0, "the edge draws back: {edge}");
+    assert_eq!(ui.rect_of("page")?.origin.x, edge);
     ui.run(1.0);
     assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
     assert_eq!(ui.compositor_frames(1.0)?, 0);

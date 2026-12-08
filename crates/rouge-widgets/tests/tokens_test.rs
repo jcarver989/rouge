@@ -13,7 +13,7 @@ use rouge_widgets::{
 
 #[test]
 fn every_pace_settles_and_then_draws_no_more_frames() -> TestResult {
-    for pace in PACES {
+    for pace in Pace::ALL {
         let _entered = Runtime::new().enter();
         let (mut ui, x) = sliding(pace);
         x.set(100.0);
@@ -158,15 +158,6 @@ fn on_touch_every_control_stays_on_the_grid_and_offers_a_44_px_target() -> TestR
     assert_eq!((thumb.width, thumb.height), (28.0, 28.0));
     Ok(())
 }
-
-const PACES: [Pace; 6] = [
-    Pace::Press,
-    Pace::Move,
-    Pace::Enter,
-    Pace::Exit,
-    Pace::Layout,
-    Pace::Gesture,
-];
 
 const CONTROLS: [&str; 21] = [
     "small", "regular", "large", "iconed", "icon", "toggle", "mixed", "checked", "radio",

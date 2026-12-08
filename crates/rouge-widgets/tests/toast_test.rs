@@ -13,7 +13,7 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
     let (mut ui, toasts) = component_test().size(500.0, 400.0).build_with(|| {
         let toasts = Toasts::install();
         let save = view! {
-            <button label="Save" test_id="save"
+            <button label="Save" test_id="save" ripple=false
                  on_click={|| {
                      toast("Saved")
                          .tone(NoticeTone::Positive)

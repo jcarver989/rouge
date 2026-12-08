@@ -1,25 +1,24 @@
 use crate::resizable_panel::Side;
-use crate::tokens::{Hold, MotionScale, Radius};
+use crate::tokens::{Hold, MotionScale, Pace, Radius};
 use rouge_core::view;
 use rouge_core::{
-    Color, Div, Glass, Inputs, Motion, Point, ShaderEffect, Styled, Theme, Warmup, div, dynamic,
-    motion,
+    Color, Div, Glass, Inputs, Motion, MotionProp, Point, ShaderEffect, Styled, Theme, Warmup, div,
+    dynamic, motion,
 };
-use rouge_reactive::{signal, spawn};
+use rouge_reactive::{Signal, signal, spawn};
 
-pub(crate) const RIPPLE_SECONDS: f32 = 1.0;
 const RIPPLE_REACH: f32 = 18.0;
 const RIPPLE_SHADE: f32 = 0.5;
 const SHIMMER_SECONDS: f32 = 2.2;
 const SHIMMER_SPAN: f32 = 240.0;
-const POUR_FALL: f32 = 0.15;
-const POUR_FALL_LARGE: f32 = 0.24;
-const POUR_STILL: f32 = 0.18;
-const POUR_DRAIN: f32 = 0.204;
-const POUR_DRAIN_LARGE: f32 = 0.306;
 const POUR_CLOUDS: [f32; 2] = [0.9, 1.3];
 const POUR_CLEARS: f32 = 0.35;
 const POUR_REACH: f32 = 48.0;
+pub(crate) const TIDE_OUTWARD: f32 = 24.0;
+const TIDE_MATERIALIZE: [f32; 2] = [0.56, 1.12];
+const TIDE_DISSOLVE: f32 = 0.35;
+const TIDE_REACH: f32 = 24.0;
+const TIDE_TINT: f32 = 0.018;
 const BEAD_REFRACTION: f32 = 0.8;
 const BEAD_DISPERSION: f32 = 0.1;
 const BEAD_GLINT: f32 = 0.55;
@@ -182,16 +181,16 @@ impl Stream {
     pub const SMALL: Stream = Stream {
         side: Side::Top,
         radius: Some(Radius::Panel),
-        fall: POUR_FALL,
-        still: POUR_STILL,
-        drain: POUR_DRAIN,
+        fall: Pace::Pour.seconds(),
+        still: Pace::Still.seconds(),
+        drain: Pace::Drain.seconds(),
     };
     pub const LARGE: Stream = Stream {
         side: Side::Top,
         radius: Some(Radius::Window),
-        fall: POUR_FALL_LARGE,
-        still: POUR_STILL,
-        drain: POUR_DRAIN_LARGE,
+        fall: Pace::PourLarge.seconds(),
+        still: Pace::Still.seconds(),
+        drain: Pace::DrainLarge.seconds(),
     };
 
     pub const fn from(mut self, side: Side) -> Self {
@@ -270,12 +269,151 @@ impl ShaderEffect for Reveal {
     }
 }
 
+struct TideWave {
+    glide: f32,
+    settle: f32,
+    leaving: bool,
+    side: Side,
+    seed: f32,
+    strength: f32,
+    glint: Color,
+    water: Color,
+}
+
+impl ShaderEffect for TideWave {
+    const WGSL: &'static str = include_str!("shaders/tide.wgsl");
+    const INPUTS: Inputs = Inputs::BACKDROP;
+    const CLOCK: Option<usize> = Some(0);
+
+    fn uniforms(&self, uniforms: &mut [f32; 16]) {
+        let edge = Stream::SMALL.from(self.side).side_index();
+        uniforms[..4].copy_from_slice(&[
+            0.0,
+            self.glide,
+            self.settle,
+            f32::from(u8::from(self.leaving)) + 2.0 * edge,
+        ]);
+        uniforms[4..8].copy_from_slice(&[self.seed, self.strength, 0.0, 0.0]);
+        uniforms[8..12].copy_from_slice(&self.glint.to_array());
+        uniforms[12..].copy_from_slice(&self.water.to_array());
+    }
+
+    fn backdrop_reach(&self) -> Option<f32> {
+        Some(TIDE_REACH)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Tide {
+    side: Side,
+    clock: Motion,
+    active: Signal<Option<bool>>,
+}
+
+impl Tide {
+    pub(crate) fn new(side: Side) -> Tide {
+        Tide {
+            side,
+            clock: motion(0.0),
+            active: signal(None),
+        }
+    }
+
+    pub(crate) const fn pace(open: bool) -> Pace {
+        if open { Pace::Tide } else { Pace::Ebb }
+    }
+
+    pub(crate) fn run(self, open: bool, still: impl FnOnce() + 'static) {
+        let seconds = if open {
+            Pace::Tide.seconds() + Pace::Slack.seconds()
+        } else {
+            Pace::Ebb.seconds()
+        };
+        self.active.set(Some(open));
+        self.clock.set(0.0);
+        let done = self.clock.animate_to(seconds, Hold::seconds(seconds));
+        spawn(async move {
+            if done.await {
+                self.active.set(None);
+                still();
+            }
+        });
+    }
+
+    pub(crate) fn stop(self) {
+        self.active.set_if_changed(None);
+        self.clock.set(0.0);
+    }
+
+    pub(crate) fn opacity(self) -> impl Fn() -> MotionProp {
+        let Tide { clock, active, .. } = self;
+        move || match active.get() {
+            Some(true) => {
+                let open = Pace::Tide.seconds();
+                MotionProp::Mapped(clock.map(TIDE_MATERIALIZE.map(|at| at * open), [0.0, 1.0]))
+            }
+            Some(false) => {
+                let close = Pace::Ebb.seconds();
+                MotionProp::Mapped(clock.map([0.0, TIDE_DISSOLVE * close], [1.0, 0.0]))
+            }
+            None => MotionProp::Value(1.0),
+        }
+    }
+
+    pub(crate) fn water(self) -> Div {
+        let sheet = self.backdrop().absolute();
+        match self.side {
+            Side::Left => sheet.top(0.0).bottom(0.0).left(0.0).right(-TIDE_OUTWARD),
+            Side::Right => sheet.top(0.0).bottom(0.0).left(-TIDE_OUTWARD).right(0.0),
+            Side::Top => sheet.left(0.0).right(0.0).top(0.0).bottom(-TIDE_OUTWARD),
+            Side::Bottom => sheet.left(0.0).right(0.0).top(-TIDE_OUTWARD).bottom(0.0),
+        }
+    }
+
+    pub(crate) fn sheet(self) -> Div {
+        self.backdrop().size_full()
+    }
+
+    fn backdrop(self) -> Div {
+        let theme = Theme::current();
+        let Tide {
+            side,
+            clock,
+            active,
+        } = self;
+        view! { <div pass_through bg=Color::TRANSPARENT/> }
+            .backdrop_at(
+                move || {
+                    let leaving = active.get() == Some(false);
+                    let (glide, settle) = if leaving {
+                        (Pace::Ebb.seconds(), 0.0)
+                    } else {
+                        (Pace::Tide.seconds(), Pace::Slack.seconds())
+                    };
+                    TideWave {
+                        glide,
+                        settle,
+                        leaving,
+                        side,
+                        seed: 0.0,
+                        strength: 1.0,
+                        glint: Color::WHITE,
+                        water: theme.get().accent.with_alpha(TIDE_TINT),
+                    }
+                },
+                clock,
+            )
+            .when(move || active.get().is_none(), Styled::invisible)
+    }
+}
+
 pub fn bundled_effects(warmup: Warmup) -> Warmup {
     warmup
         .effect::<Ripple>()
         .effect::<Shimmer>()
         .effect::<Pour>()
         .effect::<Reveal>()
+        .effect::<TideWave>()
 }
 
 pub fn poured(

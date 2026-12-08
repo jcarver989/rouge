@@ -242,6 +242,7 @@ fn a_pane_beside_the_page_slides_in_and_out_while_the_page_reflows_once() -> Tes
     })?;
     work.at_most(&[("layouts", 0)])?;
     assert_eq!(at, 840.0);
+    assert_eq!(ui.compositor_frames(1.0)?, 0, "a settled pane is still");
     shell.thread.set(false);
     ui.run(0.05);
     let leaving = ui.rect_of("thread")?.origin.x;
@@ -252,6 +253,7 @@ fn a_pane_beside_the_page_slides_in_and_out_while_the_page_reflows_once() -> Tes
     assert_eq!(ui.rect_of("shell-primary")?.size.width, 928.0);
     ui.run(1.0);
     assert_eq!(ui.bounds_of("thread"), None);
+    assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
 }
 

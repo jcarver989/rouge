@@ -26,16 +26,6 @@ const CURVE: (f32, f32) = (112.0, 32.0);
 const LANE: f32 = 176.0;
 const PUCK: f32 = Space::X4.px();
 const HOLD_SECONDS: f32 = 0.3;
-const PACES: [Pace; 8] = [
-    Pace::Press,
-    Pace::Move,
-    Pace::Enter,
-    Pace::Exit,
-    Pace::Layout,
-    Pace::Gesture,
-    Pace::Slide,
-    Pace::Pop,
-];
 const RADII: [Radius; 5] = [
     Radius::Inner,
     Radius::Control,
@@ -52,7 +42,7 @@ enum Corners {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Curve {
-    Spring(Pace),
+    Pace(Pace),
     Hold,
 }
 
@@ -257,7 +247,7 @@ fn radius(controls: Controls) -> impl View {
                         {..rows}
                     </div>
                     <text caption muted font=FontRole::Code>
-                        {format!("panel {} − inset {inset} = control {}", radii.panel, radii.control)}
+                        {format!("panel {} · inset {inset} · control {}", radii.panel, radii.control)}
                     </text>
                 </div>
                 <div flex flex_wrap justify_center gap=Space::X3>
@@ -276,8 +266,8 @@ fn motion(controls: Controls) -> impl View {
         if reduced.get() {
             MotionScale::None.provide();
         }
-        let rows: Vec<_> = PACES
-            .map(Curve::Spring)
+        let rows: Vec<_> = Pace::ALL
+            .map(Curve::Pace)
             .into_iter()
             .chain([Curve::Hold])
             .map(|curve| pace_row(curve, far))
@@ -294,7 +284,7 @@ fn motion(controls: Controls) -> impl View {
     page(view! {
         <div flex col gap=Space::X4>
             <text small secondary>
-                "Each pace is a spring, so a move can be interrupted and keeps its velocity. Hold is a linear wait. With reduced motion every pace is instant."
+                "A pace that moves something is a spring, so a move can be interrupted and keeps its velocity. A water pace has a fixed length, because its shader runs on a clock. Hold is a linear wait. With reduced motion every pace is instant."
             </text>
             <div flex items_center gap=Space::X4>
                 <button label="Play" test_id="play" variant=ButtonVariant::Primary on_click={move || far.toggle()}/>
@@ -308,20 +298,28 @@ fn motion(controls: Controls) -> impl View {
 fn pace_row(curve: Curve, far: Signal<bool>) -> impl View {
     let theme = Theme::current();
     let (name, detail, samples, timing): (String, String, Vec<f32>, Timing) = match curve {
-        Curve::Spring(pace) => {
-            let spring = pace.spring();
-            let (samples, settles) = response(spring);
-            (
-                format!("Pace::{pace:?}"),
-                format!(
-                    "{} / {} · {:.0} ms",
-                    spring.stiffness,
-                    spring.damping,
-                    settles * 1000.0
-                ),
-                samples,
-                pace.into(),
-            )
+        Curve::Pace(pace) => {
+            let (detail, samples) = match pace.timing() {
+                Timing::Spring(spring) => {
+                    let (samples, settles) = response(spring);
+                    let detail = format!(
+                        "{} / {} · {:.0} ms",
+                        spring.stiffness,
+                        spring.damping,
+                        settles * 1000.0
+                    );
+                    (detail, samples)
+                }
+                Timing::Tween(tween) => {
+                    let samples = (0..=SAMPLES)
+                        .map(|step| tween.easing().apply(step as f32 / SAMPLES as f32))
+                        .collect();
+                    let detail =
+                        format!("{:?} · {:.0} ms", tween.easing(), tween.seconds() * 1000.0);
+                    (detail, samples)
+                }
+            };
+            (format!("Pace::{pace:?}"), detail, samples, pace.into())
         }
         Curve::Hold => (
             format!("Hold::seconds({HOLD_SECONDS})"),

@@ -1,7 +1,7 @@
 use crate::effects::{Stream, poured};
 use crate::elevation::{Elevation, ElevationExt};
 use crate::{
-    effects::{self, RIPPLE_SECONDS, Ripple},
+    effects::Ripple,
     icon::{Icon, IconName},
     material::{Material, MaterialExt},
     popover::{AnchoredOverlay, FADED, Hint, POPPED, Tooltip, dismiss_layer, floating},
@@ -9,7 +9,6 @@ use crate::{
     sheet::{Detent, Presenter},
     style::UiStyle,
     tokens::{self, Hold, MotionScale, Pace, Space},
-    transient::transient,
     tree::indent,
     typography::UiStyles,
     util::{Slotted, Spot, TestId, focus_ring, hit_box, is_touch, tone_icon},
@@ -19,8 +18,9 @@ use rouge_core::access::{Role as AccessRole, Toggled};
 use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Chord, Color, Container, Corners, Cursor, DelegateStyle, Div,
     DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
-    MotionProp, Path, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text, Theme,
-    Timing, View, anchor, auto, canvas, component, div, dynamic, motion, pct, px, show, text, view,
+    MotionProp, Path, Point, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text,
+    Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, motion, pct, px, show,
+    summon, text, view,
 };
 use rouge_reactive::{Callback, Signal, signal, spawn, use_context};
 use rouge_theme::{
@@ -84,6 +84,7 @@ pub struct ButtonControl<T> {
     selected: Prop<bool>,
     focus: FocusPolicy,
     on_click: Callback,
+    ripple: bool,
     style: StyleDelta,
 }
 
@@ -98,8 +99,16 @@ impl<T> ButtonControl<T> {
             selected: Prop::default(),
             focus: FocusPolicy::Tab,
             on_click: Callback::default(),
+            ripple: true,
             style: StyleDelta::default(),
         }
+    }
+
+    /// Whether a press sends a ripple across the control. It does unless this is `false`, the
+    /// control is held to confirm, or motion is reduced.
+    pub fn ripple(mut self, ripple: bool) -> Self {
+        self.ripple = ripple;
+        self
     }
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
@@ -137,7 +146,8 @@ impl<T> ButtonControl<T> {
         self
     }
 
-    fn actuate(self, root: Div, busy: Prop<bool>) -> (Div, T) {
+    fn actuate(self, root: Div, busy: Prop<bool>, corners: Corners) -> (Div, T) {
+        let ripples = self.ripple && self.confirm.is_none();
         let root = actuated(
             root.is_selected(self.selected),
             self.disabled,
@@ -146,6 +156,12 @@ impl<T> ButtonControl<T> {
             self.on_click,
             self.focus,
         );
+        let root = if ripples {
+            let corners = self.style.corners().unwrap_or(Prop::Static(corners));
+            rippled(root, corners, self.style.test_id.part("ripple"))
+        } else {
+            root
+        };
         (self.style.apply(root), self.content)
     }
 }
@@ -162,7 +178,6 @@ pub struct ButtonContent {
     icon: Option<IconName>,
     tooltip: Option<String>,
     loading: Prop<bool>,
-    ripple: bool,
 }
 
 #[component]
@@ -188,11 +203,6 @@ impl Button {
         self.content.loading = loading.into_prop();
         self
     }
-
-    pub fn ripple(mut self) -> Self {
-        self.content.ripple = true;
-        self
-    }
 }
 
 impl View for Button {
@@ -214,10 +224,7 @@ impl View for Button {
         };
         let loading = self.content.loading.clone();
         let idle = matches!(loading, Prop::Static(false));
-        let (spinner_id, ripple_id) = (
-            self.style.test_id.part("spinner"),
-            self.style.test_id.part("ripple"),
-        );
+        let spinner_id = self.style.test_id.part("spinner");
         let spinner = (!idle).then(|| {
             let ring_arc = match variant {
                 ButtonVariant::Primary => Fill::Role(Role::AccentForeground),
@@ -267,12 +274,12 @@ impl View for Button {
                 .font_weight(600.0)
         });
         let size = self.size;
-        let (root, content) = self.actuate(sized(root, size), loading);
-        let root = if content.ripple {
-            rippled(root, tokens::Radius::Control, ripple_id)
-        } else {
-            root
-        };
+        let height = size
+            .unwrap_or(ControlSize::of(InputKind::Pointer))
+            .metrics()
+            .0;
+        let corners = Corners::all(UiStyle::current().radii.control_at(height));
+        let (root, content) = self.actuate(sized(root, size), loading, corners);
         root.hint(content.tooltip).build(cx);
     }
 }
@@ -342,28 +349,40 @@ fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Di
 const OFFSTAGE: f32 = 4096.0;
 
 pub fn rippling(surface: Div, radius: tokens::Radius) -> Div {
-    rippled(surface, radius, None)
+    rippled(surface, Prop::Static(Corners::from(radius)), None)
 }
 
-fn rippled(root: Div, radius: tokens::Radius, test_id: Option<Prop<String>>) -> Div {
+pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<String>>) -> Div {
     if MotionScale::current() == MotionScale::None {
         return root;
     }
-    let spot = transient(Hold::seconds(RIPPLE_SECONDS));
-    let wave = spot.each(move |center| {
-        effects::overlay(radius)
+    let wave = summon(move |center: Point, wave| {
+        let spent = motion(0.0).animate_to(1.0, Pace::Ripple);
+        spawn(async move {
+            if spent.await {
+                wave.clear();
+            }
+        });
+        div()
+            .absolute()
+            .inset(0.0)
+            .pass_through()
+            .bg(Color::TRANSPARENT)
+            .rounded(corners.clone())
             .when_some(test_id.clone(), Div::test_id)
             .backdrop(Ripple {
                 center,
                 glint: Color::WHITE.with_alpha(RIPPLE_GLINT),
             })
     });
-    root.on_pointer_down(move |event| {
-        if event.button == PointerButton::Primary {
-            spot.flash(event.local());
-        }
-    })
-    .child(wave)
+    let press = wave.clone();
+    root.relative()
+        .on_pointer_down(move |event| {
+            if event.button == PointerButton::Primary {
+                press.show(event.local());
+            }
+        })
+        .child(wave)
 }
 
 const RIPPLE_GLINT: f32 = 0.7;
@@ -449,12 +468,13 @@ impl View for IconButton {
             None => root
                 .text_color(Role::TextMuted)
                 .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
-                .selected(|style| style.bg(Role::SurfaceSelected).text_color(Role::Text))
+                .selected(|style| style.bg(Role::Accent).text_color(Role::AccentForeground))
                 .disabled(|style| style.bg(Color::TRANSPARENT)),
         };
         let label = self.content.label.clone();
         let root = root.role(AccessRole::Button).access_label(label);
-        let (root, content) = self.actuate(root, Prop::Static(false));
+        let corners = Corners::from(tokens::Radius::Control);
+        let (root, content) = self.actuate(root, Prop::Static(false), corners);
         root.tooltip(content.label)
             .when_some(content.shortcut, Tooltip::shortcut)
             .build(cx);
@@ -627,8 +647,7 @@ pub fn segmented_control() -> SegmentedControl {
     SegmentedControl {
         indicator: StyleDelta::default()
             .rounded(tokens::Radius::Inner)
-            .bg(Role::Elevated)
-            .elevation(Elevation::Rest),
+            .bg(Role::Accent),
         children: Vec::new(),
         style: StyleDelta::default(),
     }
@@ -681,6 +700,7 @@ pub struct Segment {
     badge: Option<AnyView>,
     selected: Prop<bool>,
     disabled: Prop<bool>,
+    ripple: bool,
     on_click: Callback,
     style: StyleDelta,
 }
@@ -695,6 +715,7 @@ pub fn segment(#[prop(into)] label: String) -> Segment {
         badge: None,
         selected: Prop::Static(false),
         disabled: Prop::Static(false),
+        ripple: true,
         on_click: Callback::default(),
         style: StyleDelta::default(),
     }
@@ -735,6 +756,11 @@ impl Segment {
         self.on_click = on_click.into();
         self
     }
+
+    pub fn ripple(mut self, ripple: bool) -> Self {
+        self.ripple = ripple;
+        self
+    }
 }
 
 impl DelegateStyle for Segment {
@@ -753,6 +779,7 @@ impl View for Segment {
             badge,
             selected,
             disabled,
+            ripple,
             on_click,
             style,
         } = self;
@@ -773,7 +800,7 @@ impl View for Segment {
         };
         let icon = icon.map(|icon| {
             let icon_id = style.test_id.part("icon");
-            view! { <div flex flex_none test_id?=icon_id>{Icon::new(icon, Role::TextSecondary)}</div> }
+            view! { <div flex flex_none test_id?=icon_id>{Icon::inherit(icon)}</div> }
         });
         let badge = badge.map(|badge| {
             view! { <div absolute top=0.0 right=0.0 flex pass_through>{badge}</div> }
@@ -789,13 +816,13 @@ impl View for Segment {
         }
         .touch(|style| style.h(SEGMENT_TOUCH))
         .hover(|style| style.text_color(Role::Text))
-        .selected(|style| style.text_color(Role::Text));
+        .selected(|style| style.text_color(Role::AccentForeground));
         let root = match use_context::<SegmentIndicator>() {
             Some(SegmentIndicator(spot)) => {
                 let on = selected.clone();
                 spot.track(root, move || on.get())
             }
-            None => root.selected(|style| style.bg(Role::SurfaceSelected)),
+            None => root.selected(|style| style.bg(Role::Accent)),
         }
         .is_selected(selected.clone())
         .role(AccessRole::RadioButton)
@@ -805,6 +832,14 @@ impl View for Segment {
             .disabled(|style| style.opacity(tokens::DISABLED_OPACITY))
             .enabled(disabled.map(|disabled| !disabled));
         let root = activate(root, on_click, FocusPolicy::Tab);
+        let root = if ripple {
+            let corners = style
+                .corners()
+                .unwrap_or(Prop::Static(Corners::from(tokens::Radius::Inner)));
+            rippled(root, corners, style.test_id.part("ripple"))
+        } else {
+            root
+        };
         style.apply(root).hint(hint).build(cx);
     }
 }
@@ -886,6 +921,11 @@ impl View for Disclosure {
         let header = activate(focus_ring(header), self.on_toggle, FocusPolicy::Tab)
             .role(AccessRole::Button)
             .expanded(expanded.clone());
+        let corners = self
+            .style
+            .corners()
+            .unwrap_or(Prop::Static(Corners::from(tokens::Radius::Inner)));
+        let header = rippled(header, corners, self.style.test_id.part("ripple"));
         let header = self.style.apply(header);
         let Some(body) = self.body else {
             return header.build(cx);
@@ -1152,6 +1192,7 @@ pub struct ListRow {
     detail: Option<String>,
     trailing: Option<AnyView>,
     chevron: bool,
+    ripple: bool,
     role: Option<AccessRole>,
     style: StyleDelta,
     children: Vec<AnyView>,
@@ -1171,6 +1212,7 @@ pub fn list_row() -> ListRow {
         detail: None,
         trailing: None,
         chevron: false,
+        ripple: true,
         role: None,
         style: StyleDelta::default(),
         children: Vec::new(),
@@ -1220,6 +1262,11 @@ impl ListRow {
 
     pub fn leading(mut self, leading: impl View) -> Self {
         self.leading = Some(leading.into_any());
+        self
+    }
+
+    pub fn ripple(mut self, ripple: bool) -> Self {
+        self.ripple = ripple;
         self
     }
 }
@@ -1285,6 +1332,11 @@ impl View for ListRow {
             ),
             (trailing, pointer) => trailing.or(pointer),
         };
+        let ripple_id = self.style.test_id.part("ripple");
+        let ripple_corners = self
+            .style
+            .corners()
+            .unwrap_or(Prop::Static(Corners::from(tokens::Radius::Control)));
         let root = view! {
             <div flex items_center min_h=base pl={inset + indent(self.depth)} pr={inset} gap=gap
                  rounded=tokens::Radius::Control text_color=foreground>
@@ -1300,6 +1352,11 @@ impl View for ListRow {
         .when_some(self.role, Div::role)
         .when_some(self.style.test_id.take(), Div::test_id)
         .when_some(self.style.access_label.take(), Div::access_label);
+        let root = if self.ripple {
+            rippled(root, ripple_corners, ripple_id)
+        } else {
+            root
+        };
         let resting = |trailing: AnyView| view! { <div flex flex_none items_center ml=auto()>{trailing}</div> };
         let root = if self.actions.is_empty() {
             activate(

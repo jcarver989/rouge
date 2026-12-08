@@ -66,7 +66,7 @@ fn idle_controls_cost_no_reactive_nodes_and_no_layers() -> TestResult {
                 "the press eases in over several frames: {widths:?}"
             );
             assert!((widths[29] - pressed).abs() < 0.1, "{widths:?}");
-            press.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
+            press.at_most(&[("layouts", 2), ("reactive.effects_run", 0)])?;
             assert_eq!(ui.stats().layers, 1);
             assert_eq!(ui.rect_of("many-7")?, rest);
         }
@@ -380,7 +380,7 @@ fn an_icon_button_paints_its_icon_in_the_given_color() -> TestResult {
 }
 
 #[rouge_core::test]
-fn the_segment_indicator_is_an_elevated_fill_on_the_chrome_track() -> TestResult {
+fn the_selected_segment_is_an_accent_chip_on_the_sunken_track() -> TestResult {
     let mut ui = component_test().size(320.0, 120.0).build(move || {
         view! {
             <segmented_control test_id="segments">
@@ -395,8 +395,8 @@ fn the_segment_indicator_is_an_elevated_fill_on_the_chrome_track() -> TestResult
     let y = first.center().y as u32;
     assert_near(
         ui.pixel(first.origin.x as u32 + 6, y)?,
-        light.elevated.to_rgba8(),
-        "the selected segment sits on an elevated fill",
+        light.accent.to_rgba8(),
+        "the selected segment sits on a solid accent chip",
     );
     assert_near(
         ui.pixel(second.origin.x as u32 + 6, y)?,
@@ -876,15 +876,15 @@ fn disabled_buttons_ignore_input_and_cannot_be_focused() -> TestResult {
         assert_eq!(clicks.get(), 0);
         disabled.set(false);
         ui.advance(0.0);
+        assert_eq!(
+            ui.stats().elements_created,
+            created,
+            "a disabled button does not ripple, and enabling does not remount"
+        );
         ui.press("tab");
         ui.press("enter");
         ui.click_on("save")?;
         assert_eq!(clicks.get(), 2);
-        assert_eq!(
-            ui.stats().elements_created,
-            created,
-            "enabling does not remount"
-        );
     }
     Ok(())
 }

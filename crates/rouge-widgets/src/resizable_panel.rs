@@ -1,18 +1,18 @@
 use crate::components::{IconButton, icon_button};
-use crate::effects::Stream;
+use crate::effects::{TIDE_OUTWARD, Tide};
 use crate::icon::IconName;
-use crate::tokens::{Hold, MotionScale};
+use crate::tokens::MotionScale;
 use rouge_core::Role;
 use rouge_core::component;
 use rouge_core::{
-    BuildCx, Container, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length, Prop,
-    Styled, Theme, View, anchor, div, dynamic, motion, overlay,
+    AnyView, BuildCx, Container, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length,
+    Prop, Rect, Styled, Theme, View, anchor, div, motion, overlay,
 };
-use rouge_reactive::{Memo, Signal, effect, memo, signal, spawn};
+use rouge_reactive::{Memo, Signal, effect, memo, signal};
 use std::cell::Cell;
 use std::rc::Rc;
 
-const HANDLE_SIZE: f32 = 6.0;
+const HANDLE_SIZE: f32 = 8.0;
 const DIVIDER_SIZE: f32 = 1.0;
 const ACTIVE_DIVIDER_SIZE: f32 = 4.0;
 const ACTIVE_DIVIDER_ALPHA: f32 = 0.5;
@@ -25,19 +25,9 @@ pub enum Side {
     Bottom,
 }
 
-impl Side {
-    const fn opposite(self) -> Side {
-        match self {
-            Side::Left => Side::Right,
-            Side::Right => Side::Left,
-            Side::Top => Side::Bottom,
-            Side::Bottom => Side::Top,
-        }
-    }
-}
-
 pub struct ResizablePanel {
     root: Div,
+    children: Vec<AnyView>,
     sizing: Sizing,
     open: Option<Signal<bool>>,
 }
@@ -46,6 +36,7 @@ pub struct ResizablePanel {
 pub fn resizable_panel(edge: Side, size: Signal<f32>) -> ResizablePanel {
     ResizablePanel {
         root: div().relative().flex_none(),
+        children: Vec::new(),
         sizing: Sizing::new(edge, size, 0.0, f32::MAX),
         open: None,
     }
@@ -83,15 +74,19 @@ impl ResizablePanel {
     }
 
     pub fn child(mut self, child: impl View) -> Self {
-        self.root = self.root.child(child);
+        self.children.push(child.into_any());
         self
     }
 
     pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.root = self.root.children(children);
+        self.children
+            .extend(children.into_iter().map(View::into_any));
         self
     }
 
+    /// Shows the panel while `open` is true. Clear water glides out from its side as the adjacent
+    /// view moves with it, then the panel materializes out of the stilling water. Closing dissolves
+    /// it back into water that recedes into its edge.
     pub fn open(mut self, open: Signal<bool>) -> Self {
         self.open = Some(open);
         self
@@ -104,82 +99,107 @@ impl DelegateStyle for ResizablePanel {
     }
 }
 
+impl Side {
+    pub(crate) const fn opposite(self) -> Side {
+        match self {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+            Side::Top => Side::Bottom,
+            Side::Bottom => Side::Top,
+        }
+    }
+}
+
 impl View for ResizablePanel {
     fn build(self, cx: &mut BuildCx<'_>) {
         let Self {
-            mut root,
+            root,
+            children,
             sizing,
             open,
         } = self;
-        let size = sizing.size;
-        let edge = sizing.side;
-        let flowing = open.filter(|_| MotionScale::current() == MotionScale::Full);
-        let draining = signal(false);
-        let shown = move || open.is_none_or(|open| open.get()) || draining.get();
-        let extent = move || if shown() { size.get() } else { 0.0 };
-        if open.is_some() {
-            root = root
-                .overflow_hidden()
-                .when(move || !shown(), Styled::invisible);
-        }
-        let water = flowing.map(|open| {
-            let stream = Stream::LARGE.from(edge).square();
-            let (pour, drain) = (motion(stream.seconds()), motion(0.0));
-            let (falling, mounted) = (signal(false), Cell::new(false));
-            effect(move || {
-                let open = open.get();
-                if !mounted.replace(true) {
-                    return;
-                }
-                let (clock, seconds, running) = if open {
-                    (pour, stream.seconds(), falling)
-                } else {
-                    (drain, stream.drain_seconds(), draining)
-                };
-                falling.set(false);
-                draining.set(false);
-                running.set(true);
-                clock.set(0.0);
-                let done = clock.animate_to(seconds, Hold::seconds(seconds));
-                spawn(async move {
-                    if done.await {
-                        running.set(false);
-                    }
-                });
-            });
-            let (bounds, host) = (anchor(), Container::overlay_host());
-            let sheet = overlay(move || {
-                dynamic(move || {
-                    let sheet = if falling.get() {
-                        stream.sheet(pour, false)
-                    } else if draining.get() {
-                        stream.from(edge.opposite()).sheet(drain, true)
-                    } else {
-                        return None;
-                    };
-                    let at = host.localize(bounds.bounds());
-                    Some(
-                        div()
-                            .absolute()
-                            .pass_through()
-                            .left(at.origin.x)
-                            .top(at.origin.y)
-                            .w(at.size.width)
-                            .h(at.size.height)
-                            .child(sheet),
-                    )
-                })
-            });
-            (stream, pour, sheet, bounds)
-        });
-        let root = thickness(root, edge, extent).child(sizing.handle());
-        match water {
-            Some((stream, pour, sheet, bounds)) => {
-                stream.reveal(root.anchor(bounds), pour).child(sheet)
+        let (size, edge) = (sizing.size, sizing.side);
+        let Some(open) = open else {
+            return thickness(root, edge, size)
+                .children(children)
+                .child(sizing.handle())
+                .build(cx);
+        };
+        let flows = MotionScale::current() == MotionScale::Full;
+        let level = |open: bool| if open { 1.0 } else { 0.0 };
+        let (tide, shown) = (Tide::new(edge), motion(level(open.get_untracked())));
+        let mounted = Cell::new(false);
+        effect(move || {
+            let open = open.get();
+            if !mounted.replace(true) {
+                return;
             }
-            None => root,
-        }
-        .build(cx);
+            if !flows {
+                tide.stop();
+                return shown.set(level(open));
+            }
+            shown.animate_to(level(open), Tide::pace(open));
+            tide.run(open, || {});
+        });
+        let (bounds, host) = (anchor(), Container::overlay_host());
+        let place = move || {
+            let (now, size) = (host.localize(bounds.bounds()), size.get());
+            let (mut origin, mut area) = (now.origin, now.size);
+            let mut strip = Rect::new(0.0, 0.0, now.size.width, now.size.height);
+            match edge {
+                Side::Left => {
+                    area.width = size + TIDE_OUTWARD;
+                    strip.size.width = now.size.width + TIDE_OUTWARD;
+                }
+                Side::Right => {
+                    origin.x += now.size.width - size - TIDE_OUTWARD;
+                    area.width = size + TIDE_OUTWARD;
+                    strip.origin.x = size - now.size.width;
+                    strip.size.width = now.size.width + TIDE_OUTWARD;
+                }
+                Side::Top => {
+                    area.height = size + TIDE_OUTWARD;
+                    strip.size.height = now.size.height + TIDE_OUTWARD;
+                }
+                Side::Bottom => {
+                    origin.y += now.size.height - size - TIDE_OUTWARD;
+                    area.height = size + TIDE_OUTWARD;
+                    strip.origin.y = size - now.size.height;
+                    strip.size.height = now.size.height + TIDE_OUTWARD;
+                }
+            }
+            (Rect { origin, size: area }, strip)
+        };
+        let water = overlay(move || {
+            div()
+                .absolute()
+                .overflow_hidden()
+                .pass_through()
+                .left(move || place().0.origin.x)
+                .top(move || place().0.origin.y)
+                .w(move || place().0.size.width)
+                .h(move || place().0.size.height)
+                .child(
+                    div()
+                        .absolute()
+                        .pass_through()
+                        .left(move || place().1.origin.x)
+                        .top(move || place().1.origin.y)
+                        .w(move || place().1.size.width)
+                        .h(move || place().1.size.height)
+                        .child(tide.sheet()),
+                )
+        });
+        let body = thickness(pin_to_edge(div().absolute(), edge.opposite()), edge, size);
+        thickness(root, edge, move || size.get() * shown.get())
+            .overflow_hidden()
+            .opacity(tide.opacity())
+            .when(move || shown.get() <= 0.0, Styled::invisible)
+            .anchor(bounds)
+            .child(body.children(children))
+            .child(sizing.handle())
+            .child(water)
+            .build(cx);
     }
 }
 

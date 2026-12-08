@@ -26,7 +26,7 @@ use std::rc::Rc;
 use web_thread_view::web_thread;
 
 #[rouge::test]
-fn the_aptos_example_is_a_survey_whose_panels_and_dialog_pour() -> TestResult {
+fn the_aptos_example_is_a_survey_whose_sidebar_slides_and_dialog_pours() -> TestResult {
     let mut ui = example(1180.0, 720.0, aptos::survey);
     ui.run(0.3);
     ui.play("expect fit")?;
@@ -38,10 +38,10 @@ fn the_aptos_example_is_a_survey_whose_panels_and_dialog_pour() -> TestResult {
     assert_eq!(
         ui.rect_of("sidebar")?.size.width,
         sidebar,
-        "the sidebar holds its place while its water draws back"
+        "the sidebar keeps its width while it slides away"
     );
     ui.run(1.0);
-    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+    assert_eq!(ui.bounds_of("sidebar"), None, "then it is gone");
 
     ui.click_on("flagged")?;
     ui.run(0.3);
@@ -62,6 +62,25 @@ fn the_aptos_example_is_a_survey_whose_panels_and_dialog_pour() -> TestResult {
         0,
         "at rest the app draws nothing"
     );
+    Ok(())
+}
+
+#[rouge::test]
+fn the_aptos_example_keeps_its_readings_whole_in_a_narrow_window() -> TestResult {
+    let mut ui = example(690.0, 760.0, aptos::survey);
+    ui.run(1.0);
+    assert!(
+        ui.bounds_of("show-sidebar").is_some(),
+        "the sidebar steps aside and leaves a way back"
+    );
+    ui.click_on("toggle-inspector")?;
+    ui.run(1.0);
+    ui.play("expect fit")?;
+    let (table, header) = (ui.rect_of("readings")?, ui.rect_of("new")?);
+    assert!(header.max().x <= 690.0 && table.max().x <= 690.0);
+    ui.click_on("readings-row-2")?;
+    ui.run(0.5);
+    ui.play("expect fit")?;
     Ok(())
 }
 

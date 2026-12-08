@@ -1,4 +1,4 @@
-use crate::components::RowAction;
+use crate::components::{RowAction, rippling};
 use crate::dock::Dock;
 use crate::elevation::{Elevation, ElevationExt};
 use crate::icon::{Icon, IconName};
@@ -77,9 +77,11 @@ fn disc(icon: IconName, id: Option<Prop<String>>, action: impl Fn() + 'static) -
             {Icon::new(icon, Role::AccentForeground).size(GLYPH)}
         </div>
     };
-    disc.active(|style| style.scale(PRESS_SCALE))
+    let disc = disc
+        .active(|style| style.scale(PRESS_SCALE))
         .transition(Pace::Press)
-        .on_activate(action)
+        .on_activate(action);
+    rippling(disc, Radius::Full)
 }
 
 impl View for Fab {

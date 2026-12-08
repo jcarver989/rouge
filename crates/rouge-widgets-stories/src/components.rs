@@ -104,7 +104,7 @@ fn button_playground(controls: Controls) -> impl View {
     let disabled = controls.bool("disabled", false);
     let loading = controls.bool("loading", false);
     let selected = controls.bool("selected", false);
-    let ripple = controls.bool("ripple", false);
+    let ripple = controls.bool("ripple", true);
     let click = controls.action("click");
     dynamic(move || {
         let button = button(label)
@@ -121,11 +121,7 @@ fn button_playground(controls: Controls) -> impl View {
         } else {
             button
         };
-        if ripple.get() {
-            button.ripple()
-        } else {
-            button
-        }
+        button.ripple(ripple.get())
     })
 }
 

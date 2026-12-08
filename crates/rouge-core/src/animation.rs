@@ -218,6 +218,14 @@ impl Tween {
         self.ease = ease;
         self
     }
+
+    pub const fn seconds(self) -> f32 {
+        self.duration
+    }
+
+    pub const fn easing(self) -> Ease {
+        self.ease
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
