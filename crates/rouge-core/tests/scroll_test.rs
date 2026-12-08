@@ -400,6 +400,24 @@ fn writing_the_scroll_state_scrolls_to_that_offset() -> TestResult {
 }
 
 #[rouge_core::test]
+fn an_offset_past_the_old_end_reads_as_requested_until_the_content_grows() {
+    let handle = scroll_handle();
+    let height = signal(150.0);
+    let mut ui = scroller(handle, move || div().h(height));
+    ui.update();
+    height.set(400.0);
+    handle.scroll_to(Point::new(0.0, 250.0));
+    ui.flush();
+    assert_eq!(
+        handle.offset().y,
+        250.0,
+        "a read before the next layout sees the target, not the target clamped to the old extent"
+    );
+    ui.update();
+    assert_eq!(handle.offset().y, 250.0);
+}
+
+#[rouge_core::test]
 fn an_offset_written_before_the_content_grows_lands_after_the_next_layout() {
     let handle = scroll_handle();
     let height = signal(150.0);

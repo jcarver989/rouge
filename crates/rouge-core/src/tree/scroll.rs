@@ -28,11 +28,8 @@ impl Tree {
         if let Some(&id) = self.scroll_handles.get(&handle) {
             self.scroll_to(id, offset, anchored);
             if let Some(scroll) = self.elements.get(id).and_then(Element::scroll) {
-                for bound in &scroll.handles {
-                    if bound.id() == handle {
-                        bound.ack(seq);
-                    }
-                }
+                let bound = scroll.handles.iter().filter(|bound| bound.id() == handle);
+                self.acked.extend(bound.map(|bound| (*bound, seq)));
             }
         }
     }
@@ -155,6 +152,9 @@ impl Tree {
             if let Some(scroll) = self.elements.get_mut(id).and_then(Element::scroll_mut) {
                 scroll.pending = None;
             }
+        }
+        for (handle, seq) in take(&mut self.acked) {
+            handle.ack(seq);
         }
     }
 }

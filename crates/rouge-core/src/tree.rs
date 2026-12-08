@@ -10,6 +10,7 @@ use crate::focus::FocusHandle;
 use crate::image::ImageSpec;
 use crate::keymap::Keymap;
 use crate::motion::{Clock, Motion, MotionProp};
+use crate::scroll::ScrollHandle;
 use crate::style::{Declaration, Dirty, Style, base_layout};
 use crate::surface::{StatusSink, SurfaceSpec};
 use crate::text::TextStats;
@@ -434,6 +435,7 @@ pub(crate) struct Tree {
     themes: Vec<(Theme, Palette)>,
     inputs: Vec<(ReadSignal<InputKind>, InputKind)>,
     scrolled: Vec<ElementId>,
+    acked: Vec<(ScrollHandle, u64)>,
     motions: FxHashMap<MotionId, Motion>,
     focused: Option<ElementId>,
     replaced_focus: Option<ReplacedFocus>,
@@ -488,6 +490,7 @@ impl Tree {
             themes: Vec::new(),
             inputs: Vec::new(),
             scrolled: Vec::new(),
+            acked: Vec::new(),
             motions: FxHashMap::default(),
             focused: None,
             replaced_focus: None,
