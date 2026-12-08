@@ -167,7 +167,7 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
                             </div>
                         }
                         .hover(|style| style.bg(Role::SurfaceHover))
-                        .selected(|style| style.bg(Role::Accent).text_color(Role::AccentForeground))
+                        .selected(|style| style.bg(Role::AccentTint))
                         .when_some(key.map(|key| chosen.is(Some(key))), Div::is_selected)
                         .when_some(id.row("row"), Div::test_id)
                     }

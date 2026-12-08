@@ -19,6 +19,7 @@ Settings, for the window and for each action:
   --dark, --light         use one appearance
   --theme <name>          use one of the themes
   --interface-size <px>   the size of the interface text, 16 by default
+  --scale <factor>        the pixels of a shot for each point, 1 by default
   --set <control>=<value> start a control with a value, once for each control";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -75,6 +76,15 @@ impl Stories {
                         .parse::<f32>()
                         .map_err(|_| usage(format!("--interface-size {wanted} is not a number")))?;
                     stories.interface_size(size)
+                }
+                "--scale" => {
+                    let wanted = value()?;
+                    let scale = wanted
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|scale| *scale > 0.0)
+                        .ok_or_else(|| usage(format!("--scale {wanted} is not a scale")))?;
+                    stories.scale(scale)
                 }
                 "--set" => {
                     let wanted = value()?;

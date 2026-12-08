@@ -54,6 +54,7 @@ pub struct Stories {
     pub(crate) dark: Option<bool>,
     pub(crate) theme: Option<String>,
     pub(crate) interface_size: Option<f32>,
+    pub(crate) scale: f32,
     pub(crate) values: Vec<(String, String)>,
     pub(crate) show_states: bool,
 }
@@ -72,6 +73,7 @@ impl Default for Stories {
             dark: None,
             theme: None,
             interface_size: None,
+            scale: 1.0,
             values: Vec::new(),
             show_states: false,
         }
@@ -168,6 +170,11 @@ impl Stories {
 
     pub fn interface_size(mut self, size: f32) -> Self {
         self.interface_size = Some(size);
+        self
+    }
+
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
         self
     }
 

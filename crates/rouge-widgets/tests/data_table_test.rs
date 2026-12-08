@@ -1,4 +1,4 @@
-use rouge_core::testing::{TestResult, TestUi, assert_near};
+use rouge_core::testing::{TestResult, TestUi};
 use rouge_core::view;
 use rouge_core::{Color, Point, Styled, UiPalette, div, text, virtual_items};
 use rouge_reactive::{KeyedList, Signal, keyed_list, signal};
@@ -18,11 +18,17 @@ fn rows_select_by_pointer_and_keyboard_and_open_on_enter() -> TestResult {
     assert_eq!(selection.get(), Some("Harmattan"));
     ui.run(0.3);
     let row = ui.rect_of("tracks-row-1")?;
+    let (x, other) = (row.origin.x as u32 + 2, ui.rect_of("tracks-row-0")?);
+    let [red, green, blue, _] = ui.pixel(x, row.center().y as u32)?;
+    assert_ne!(
+        [red, green, blue],
+        ui.pixel(x, other.center().y as u32)?[..3],
+        "the selected row is tinted"
+    );
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
-    assert_near(
-        ui.pixel(row.origin.x as u32 + 2, row.center().y as u32)?,
-        accent,
-        "the selected row is a flat accent fill",
+    assert!(
+        red > accent[0] && green > accent[1],
+        "with the accent, not filled with it, so its cells stay readable"
     );
     ui.press("down");
     assert_eq!(selection.get(), Some("Low Tide"));

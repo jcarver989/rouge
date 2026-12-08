@@ -110,6 +110,7 @@ These settings apply to the window and to each action:
 | `--dark`, `--light` | One appearance | `Stories::dark` |
 | `--theme <name>` | One of the themes | `Stories::in_theme` |
 | `--interface-size <px>` | The size of the interface text; 16 is the base size | `Stories::interface_size` |
+| `--scale <factor>` | The pixels of a shot for each point; 1 unless set. The window keeps the scale of its display | `Stories::scale` |
 | `--set <control>=<value>` | The first value of a control; repeat it for each control | `Stories::set` |
 
 `--story` also limits `--shots`, `--check` and `--list` to one story. A name can be the full name (`Buttons/Save`) or the id (`buttons-save`). A `--set` that no story uses, or a value that its control cannot take, is an error that names the controls and the values they take.

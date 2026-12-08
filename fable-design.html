@@ -1,0 +1,1362 @@
+<!doctype html>
+<html lang="en" data-theme="nisene" data-mode="light" data-motion="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aptos · a design system for Rouge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="aptos/aptos.css">
+<style>
+/* ───────────── Gallery chrome ───────────── */
+.top{position:sticky;top:0;z-index:50;height:52px;display:flex;align-items:center;gap:16px;padding:0 20px;border-radius:0;box-shadow:0 1px 0 rgb(var(--deep)/calc(.08*var(--sk)))}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand b{font:500 22px/1 var(--display);letter-spacing:-.01em}
+.brand span{color:var(--text-3);font-size:12px}
+.shell{display:grid;grid-template-columns:196px minmax(0,1fr);max-width:1400px;margin:0 auto}
+.side{position:sticky;top:52px;align-self:start;height:calc(100vh - 52px);overflow:auto;padding:20px 8px 20px 16px}
+.side h6{margin:14px 8px 4px;font:var(--f-caption);color:var(--text-3);letter-spacing:.02em}
+.side a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:var(--r-control);color:var(--text-2);transition:background var(--t-move),color var(--t-move)}
+.side a:hover{background:var(--hover);color:var(--text)}
+.side a.is-on{background:var(--selected);color:var(--text);font-weight:500}
+.side a i{color:var(--text-3)}
+main{padding:20px 28px 120px 16px;min-width:0}
+.sec{padding-top:56px}
+.sec>header{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px;align-items:end;margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--border-2)}
+.sec>header h2{font:400 40px/44px var(--display);letter-spacing:-.02em}
+.sec>header h2 small{display:block;font:var(--f-caption);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+.sec>header p{color:var(--text-2);font-size:14px;line-height:22px;max-width:62ch}
+.specs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:28px 20px}
+.spec{grid-column:span 12;display:flex;flex-direction:column;gap:10px;min-width:0}
+.w3{grid-column:span 3}.w4{grid-column:span 4}.w5{grid-column:span 5}.w6{grid-column:span 6}.w7{grid-column:span 7}.w8{grid-column:span 8}
+.spec>header{display:flex;align-items:baseline;gap:10px;min-width:0}
+.spec>header h3{font:var(--f-title);white-space:nowrap}
+.spec>header code{color:var(--text-3);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.spec>p{color:var(--text-2);max-width:74ch}
+.stage{position:relative;flex:1;background:var(--canvas);border-radius:var(--r-panel);box-shadow:var(--sh1);padding:24px;display:flex;flex-direction:column;gap:20px;min-width:0;transition:background-color .3s}
+.stage.scene{background:var(--scene)}
+.stage.flush{padding:0;overflow:hidden}
+.stage>h4{font:var(--f-caption);color:var(--text-3);letter-spacing:.01em}
+.stage.scene>h4{color:var(--on-water-2)}
+@media(max-width:1080px){.shell{grid-template-columns:1fr}.side{display:none}main{padding-left:20px;padding-right:20px}.w3,.w4,.w5,.w6,.w7,.w8{grid-column:span 12}.sec>header{grid-template-columns:1fr;gap:12px}}
+
+/* ───────────── Hero ───────────── */
+.hero{position:relative;height:468px;border-radius:var(--r-window);overflow:hidden;box-shadow:var(--sh2);background:var(--scene);cursor:crosshair}
+canvas[data-water]{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hero__card{position:absolute;left:28px;bottom:28px;width:min(500px,calc(100% - 56px));padding:26px 28px 24px;border-radius:var(--r-panel);cursor:default}
+.hero__card h1{font:400 76px/76px var(--display);letter-spacing:-.035em;margin:6px 0 12px}
+.hero__card p{font-size:15px;line-height:24px;color:var(--text-2)}
+.hero__eyebrow{font:var(--f-caption);letter-spacing:.07em;text-transform:uppercase;color:var(--accent)}
+.hero__hint{position:absolute;right:20px;top:20px;height:28px;padding:0 12px;border-radius:var(--r-control);display:flex;align-items:center;gap:8px;font:500 12px/1 var(--ui);color:var(--text-2)}
+.hero__meta{position:absolute;right:28px;bottom:28px;display:flex;gap:8px}
+
+/* ───────────── Foundations specimens ───────────── */
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.sw div{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.sw i{display:block;height:44px;border-radius:var(--r-control);box-shadow:inset 0 0 0 1px rgb(var(--deep)/calc(.1*var(--sk)))}
+[data-mode="dark"] .sw i{box-shadow:inset 0 0 0 1px rgb(var(--rim)/.1)}
+.sw b{font-weight:500}.sw code{color:var(--text-3);font-size:11px}
+.mini{border-radius:var(--r-panel);padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:inset 0 0 0 1px var(--border-2);background:var(--canvas);color:var(--text);cursor:default;text-align:left;transition:box-shadow var(--t-move)}
+.mini.is-on{box-shadow:inset 0 0 0 1.5px var(--accent),0 0 0 3px var(--accent-tint)}
+.mats{position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;padding:36px 24px 28px;min-height:300px;align-items:end}
+.mat{position:relative;height:190px;border-radius:var(--r-panel);padding:14px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;color:var(--text)}
+.mat b{font:var(--f-title)}.mat span{font-size:12px;line-height:16px;color:var(--text-2)}
+.mat em{position:absolute;top:12px;left:14px;font:500 22px/1 var(--display);font-style:normal;letter-spacing:-.01em}
+.mat.m-dew,.mat.m-deep{color:var(--on-water)}.mat.m-dew span,.mat.m-deep span{color:var(--on-water-2)}
+.mat.m-pigment{color:var(--accent-fg)}.mat.m-pigment span{color:inherit;opacity:.82}
+.radii{display:flex;gap:18px;align-items:flex-end}
+.radii div{display:flex;flex-direction:column;gap:8px;font-size:12px}
+.radii i{display:block;background:var(--surface);box-shadow:var(--sh1),inset 0 0 0 1px var(--border-2)}
+.elev{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.elev div{height:84px;border-radius:var(--r-panel);background:var(--surface);padding:12px;font-size:12px;display:flex;flex-direction:column;justify-content:flex-end}
+.pad{position:relative;height:150px;border-radius:var(--r-panel);background:var(--surface);box-shadow:var(--sh1);display:grid;place-items:center;overflow:hidden;color:var(--text-3);font-size:12px;user-select:none}
+.pace{display:grid;grid-template-columns:88px 64px 1fr;gap:6px 14px;align-items:center;font-size:12px}
+.pace i{display:block;height:6px;border-radius:6px;background:var(--accent);width:calc(var(--ms)/7*1%)}
+.maptbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.maptbl th{text-align:left;font:var(--f-caption);color:var(--text-3);padding:0 12px 8px 0}
+.maptbl td{padding:8px 12px 8px 0;border-top:1px solid var(--border-2);vertical-align:top}
+.maptbl td:first-child{font-weight:500;white-space:nowrap}
+.side a i,.side a svg{color:var(--text-3)}
+.pad[data-ripple]{background-image:linear-gradient(var(--border-2) 1px,transparent 1px),linear-gradient(90deg,var(--border-2) 1px,transparent 1px);background-size:15px 15px;background-position:7px 7px}
+.pad[data-ripple]>span{padding:4px 10px;border-radius:8px;background:var(--surface)}
+.split-demo{position:relative}
+.split-demo__main{height:100%;padding:14px 16px;gap:10px;margin-left:var(--pane-left,170px);margin-right:var(--pane-right,150px);transition:margin var(--t-flow-l) var(--e-io)}
+</style>
+</head>
+<body>
+<header class="top m-mist">
+  <a class="brand" href="#top"><b>Aptos</b><span>a design system for Rouge</span></a>
+  <div class="grow"></div>
+  <div class="seg" data-ind data-set="theme" role="radiogroup" aria-label="Theme">
+    <i class="ind"></i>
+    <button class="is-on" data-v="nisene"><i data-i="trees"></i>Nisene</button>
+    <button data-v="rio"><i data-i="waves"></i>Rio</button>
+  </div>
+  <div class="seg" data-ind data-set="mode" role="radiogroup" aria-label="Appearance">
+    <i class="ind"></i>
+    <button class="is-on" data-v="light"><i data-i="sun"></i>Light</button>
+    <button data-v="dark"><i data-i="moon"></i>Dark</button>
+  </div>
+  <label class="choice t-small c-2">Motion <button class="tog" role="switch" aria-checked="true" data-set="motion" aria-label="Motion"><i></i></button></label>
+</header>
+
+<div class="shell" id="top">
+<nav class="side" aria-label="Sections">
+  <h6>Aptos</h6>
+  <a href="#top" class="is-on"><i data-i="droplet"></i>Overview</a>
+  <a href="#foundations"><i data-i="layers"></i>Foundations</a>
+  <a href="#water"><i data-i="waves"></i>Water</a>
+  <h6>Components</h6>
+  <a href="#actions"><i data-i="pointer"></i>Actions</a>
+  <a href="#inputs"><i data-i="edit"></i>Inputs</a>
+  <a href="#feedback"><i data-i="bell"></i>Feedback</a>
+  <a href="#overlays"><i data-i="copy"></i>Overlays</a>
+  <a href="#navigation"><i data-i="compass"></i>Navigation</a>
+  <a href="#layout"><i data-i="sidebar"></i>Layout</a>
+  <a href="#collections"><i data-i="list"></i>Collections</a>
+  <a href="#content"><i data-i="file"></i>Content</a>
+  <h6>Together</h6>
+  <a href="#context"><i data-i="window"></i>In context</a>
+  <a href="#migration"><i data-i="arrow-right"></i>From Rouge today</a>
+</nav>
+
+<main>
+<section class="hero" id="hero" aria-label="Aptos">
+  <canvas data-water></canvas>
+  <div class="hero__hint m-mist"><i data-i="droplet"></i>Touch the water</div>
+  <div class="hero__card m-seaglass">
+    <div class="hero__eyebrow" data-themed-text="Nisene · redwood creek|Rio · Monterey Bay">Nisene · redwood creek</div>
+    <h1>Aptos</h1>
+    <p>A calm, round, flat design system for people doing real work. It is still at rest, and it behaves like water when you touch it: a press ripples, a menu falls out of its button as clear water and settles into sea glass.</p>
+  </div>
+</section>
+
+<!-- ═════════════ FOUNDATIONS ═════════════ -->
+<section class="sec" id="foundations">
+  <header>
+    <h2><small>01 · Foundations</small>Still at rest,<br>water in motion</h2>
+    <p>Aptos replaces Rouge's neutral grey palette, 4 · 8 · 12 corners and single frosted glass with two themes drawn from Aptos, California, a four-step corner ladder, tinted shadows and a family of water materials. Every role, token and widget below maps to something that exists in <code>rouge-theme</code> and <code>rouge-widgets</code> today.</p>
+  </header>
+  <div class="specs">
+
+    <article class="spec">
+      <div class="stage" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px">
+        <div class="col gap-2"><i data-i="corner" class="c-accent"></i><b class="t-title">Round, not bubbly</b><p class="c-2">Corners step 6, 10, 16 and 22 and stay concentric. Pills are kept for dots, tracks and thumbs, never for anything that holds text.</p></div>
+        <div class="col gap-2"><i data-i="layers" class="c-accent"></i><b class="t-title">Flat, with real shadows</b><p class="c-2">Every fill is one colour. Depth comes from four shadows tinted with the theme's deep water, not from gradients or bevels.</p></div>
+        <div class="col gap-2"><i data-i="minus" class="c-accent"></i><b class="t-title">Still at rest</b><p class="c-2">Nothing moves until you act. A menu is ready in 150 ms and a panel in 240. Motion can always be interrupted, and one setting turns it all into plain fades.</p></div>
+        <div class="col gap-2"><i data-i="droplet" class="c-accent"></i><b class="t-title">Water when touched</b><p class="c-2">A press sends one ripple. A menu falls from its trigger as clear water and clouds into sea glass. A selection stretches like a drop, then lets go.</p></div>
+      </div>
+    </article>
+
+    <article class="spec w8">
+      <header><h3>Colour roles</h3><code>UiPalette · Role</code></header>
+      <div class="stage"><div class="sw" id="swatches"></div>
+        <p class="note">The twenty roles of <code>UiPalette</code> keep their names. Aptos adds five: <code>sunken</code> for wells and tracks, <code>accent_hover</code>, <code>accent_tint</code> for selection, and the two colours materials are mixed from, <code>glass</code> and <code>deep</code>.</p>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Themes</h3><code>Nisene · Rio</code></header>
+      <div class="stage" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start" id="minis"></div>
+    </article>
+
+    <article class="spec">
+      <header><h3>Materials</h3><code>Material</code></header>
+      <p>Six surfaces, ordered by how much of the water behind them you can see. Opaque ones carry reading and data. Translucent ones float, and pick up the colour of whatever is beneath.</p>
+      <div class="stage flush scene">
+        <canvas data-water data-calm></canvas>
+        <div class="mats">
+          <div class="mat m-shore" style="box-shadow:var(--sh1)"><em>100</em><b>Shore</b><span>The page. Matte, opaque, never moves.</span></div>
+          <div class="mat m-foam"><em>100</em><b>Foam</b><span>Cards, inputs and dialogs. One step brighter than Shore.</span></div>
+          <div class="mat m-seaglass"><em data-alpha="seaglass">62</em><b>Sea glass</b><span>Menus, popovers, toasts, the composer. Frosted, tinted.</span></div>
+          <div class="mat m-mist"><em data-alpha="mist">34</em><b>Mist</b><span>Bars and headers that content scrolls under.</span></div>
+          <div class="mat m-dew" id="dew-tile"><em data-alpha="dew">7</em><b>Dew</b><span>Clear and refracting. Lenses, thumbs in motion, a menu while it falls.</span></div>
+          <div class="mat m-deep"><em data-alpha="deep">30</em><b>Deep</b><span>The scrim. Blurs and drains colour instead of going black.</span></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="spec w6">
+      <header><h3>Shape</h3><code>Radius</code></header>
+      <div class="stage">
+        <div class="radii">
+          <div><i style="width:40px;height:40px;border-radius:6px"></i><b>Inner · 6</b><span class="c-3">inside a control</span></div>
+          <div><i style="width:60px;height:40px;border-radius:10px"></i><b>Control · 10</b><span class="c-3">buttons, inputs, rows</span></div>
+          <div><i style="width:88px;height:60px;border-radius:16px"></i><b>Panel · 16</b><span class="c-3">menus, cards, toasts</span></div>
+          <div><i style="width:112px;height:76px;border-radius:22px"></i><b>Window · 22</b><span class="c-3">dialogs, sheets, windows</span></div>
+        </div>
+        <div class="row gap-6 nowrap start">
+          <div style="width:176px;flex:none;border-radius:22px;padding:6px;background:var(--surface);box-shadow:var(--sh2)">
+            <div style="border-radius:16px;padding:6px;background:var(--sunken)">
+              <div style="border-radius:10px;padding:4px;background:var(--surface);box-shadow:var(--sh1)">
+                <div style="border-radius:6px;height:26px;background:var(--accent)"></div>
+              </div>
+            </div>
+          </div>
+          <p class="note">Each step is the one outside it minus the padding between them, so nested corners share a centre: 22 − 6 = 16, 16 − 6 = 10, 10 − 4 = 6. Control corners follow height: 8 at 24, 10 at 32, 14 at 44.</p>
+        </div>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Elevation</h3><code>BoxShadow</code></header>
+      <div class="stage">
+        <div class="elev">
+          <div style="box-shadow:var(--sh1)"><b>Rest</b><span class="c-3">cards, wells</span></div>
+          <div style="box-shadow:var(--sh2)"><b>Raised</b><span class="c-3">hover, thumbs</span></div>
+          <div style="box-shadow:var(--sh3)"><b>Floating</b><span class="c-3">menus, toasts</span></div>
+          <div style="box-shadow:var(--sh4)"><b>Overlay</b><span class="c-3">dialogs</span></div>
+        </div>
+        <p class="note" style="margin-top:20px">Shadows are mixed from <code>deep</code>, the darkest water of the theme, so they read green under redwoods and blue at the beach. Dark mode keeps the same four and raises their strength instead of adding glows.</p>
+      </div>
+    </article>
+
+    <article class="spec w7">
+      <header><h3>Type</h3><code>TypeScale</code></header>
+      <div class="stage" style="gap:14px">
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Display 28/34</span><span class="t-display trunc">Five Finger Falls, after rain</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Heading 17/24</span><span class="t-heading trunc">Valencia Creek culvert survey</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Title 14/20</span><span class="t-title trunc">Permit review, Seacliff bluff</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Reading 15/24</span><span class="t-reading trunc">Flow at the trestle was 4.2 cfs on Tuesday morning.</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Body 13/20</span><span class="t-body trunc">Flow at the trestle was 4.2 cfs on Tuesday morning.</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Strong 13/20</span><span class="t-strong trunc">Marisol Vega assigned you 3 sites</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Label 12/16</span><span class="t-label trunc">Sample interval</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Small 12/16</span><span class="t-small c-2 trunc">Last synced 4 minutes ago from the Trout Gulch gauge</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Caption 11/16</span><span class="t-caption c-3 trunc">UPDATED 09:40 · 12 READINGS</span></div>
+        <div class="row nowrap gap-6"><span class="c-3 t-small" style="width:92px;flex:none">Code 12/20</span><code class="trunc">gauge.read(Site::TroutGulch).await?</code></div>
+        <p class="note">Inter does the work and Lilex sets code, as today. Display is new: Newsreader, a quiet serif used only for titles, empty states and this page's headings. Heading drops from 20 to 17 so Display has room above it.</p>
+      </div>
+    </article>
+    <article class="spec w5">
+      <header><h3>Icons</h3><code>Icon · IconName</code></header>
+      <div class="stage"><div id="icons" style="display:grid;grid-template-columns:repeat(8,1fr);gap:14px 0;justify-items:center;color:var(--text-2)"></div>
+        <p class="note">Lucide stays. Strokes thin from 2 to 1.7 at 16 px so glyphs sit lighter next to rounder controls.</p></div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ WATER ═════════════ -->
+<section class="sec" id="water">
+  <header>
+    <h2><small>02 · Water</small>Four things<br>water does</h2>
+    <p>Aptos has four signature behaviours and no others. Each is a compositor effect: it samples pixels already on screen, runs without layout or paint, and never holds up the action that caused it. Try them here, then look for them in every component below.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w3">
+      <header><h3>Ripple</h3><code>.ripple()</code></header>
+      <div class="pad" data-ripple="big" style="cursor:pointer"><span>Press anywhere</span></div>
+      <p>A press sends one ring from the pointer that bends what is under it as it passes. On a control it is small and gone in under half a second. On a large surface like this pad it is deeper and slower. It never leaves the thing that was pressed. It replaces the ink flood of today's <code>Ripple</code> shader.</p>
+    </article>
+    <article class="spec w3">
+      <header><h3>Pour</h3><code>Material::Dew → SeaGlass</code></header>
+      <div class="pad"><button class="btn btn--secondary" data-ripple data-pop="pop-demo">Open a menu<i data-i="chev-down"></i></button></div>
+      <p>Menus, selects and popovers fall from their trigger as a sheet of clear water with a line of foam at its front. You see the page through it, bent. The rows follow right behind the front, and once it lands the water clouds over into sea glass. Closing turns it back to water, which lets go of the trigger and falls away. Dialogs and side panels are the same water at a larger size.</p>
+    </article>
+    <article class="spec w3">
+      <header><h3>Tension</h3><code>segmented_control()</code></header>
+      <div class="pad">
+        <div class="seg" data-ind><i class="ind"></i><button class="is-on">Day</button><button>Week</button><button>Month</button><button>Year</button></div>
+      </div>
+      <p>A selection is one drop. Its leading edge runs ahead, the trailing edge holds a moment and then lets go, so the pill stretches across the gap and snaps whole.</p>
+    </article>
+    <article class="spec w3">
+      <header><h3>Bead</h3><code>toggle() · slider()</code></header>
+      <div class="pad"><div class="col gap-4" style="width:70%">
+        <div class="row between"><span class="c-2">Auto-sync</span><button class="tog" role="switch" aria-checked="true"><i></i></button></div>
+        <div class="sld" data-sld data-min="0" data-max="100" data-val="62" data-suffix="%" tabindex="0" role="slider"><div class="sld__track"><i class="sld__fill"></i></div><i class="sld__thumb"></i><span class="sld__val"></span></div>
+      </div></div>
+      <p>Thumbs are beads of water. Held, a bead widens along its track. Dragged, it turns to a clear drop drawn by one shader from one surface: the track bent through it by refraction, the room reflected at its rim, a shade on the lit side, and the light it gathers falling on the far side beside its shadow. The drop is soft. It wobbles as it swells, stretches and trails while you pull it, and jiggles to rest when you stop.</p>
+    </article>
+    <article class="spec w6">
+      <header><h3>Pace</h3><code>tokens::Pace</code></header>
+      <div class="stage"><div class="pace">
+        <b>Press</b><span class="c-3 num">100 ms</span><i style="--ms:100"></i>
+        <b>Drain</b><span class="c-3 num">120 ms</span><i style="--ms:120"></i>
+        <b>Pour</b><span class="c-3 num">150 ms</span><i style="--ms:150"></i>
+        <b>Move</b><span class="c-3 num">160 ms</span><i style="--ms:160"></i>
+        <b>Drain, large</b><span class="c-3 num">180 ms</span><i style="--ms:180"></i>
+        <b>Pour, large</b><span class="c-3 num">240 ms</span><i style="--ms:240"></i>
+        <b>Layout</b><span class="c-3 num">300 ms</span><i style="--ms:300"></i>
+        <b>Still</b><span class="c-3 num">+180 ms</span><i style="--ms:180;opacity:.4"></i>
+        <b>Ripple</b><span class="c-3 num">480 ms</span><i style="--ms:480;opacity:.4"></i>
+      </div>
+      <p class="note">Things leave faster than they arrive, and larger things take longer. A menu takes input from the first frame, shows its first rows inside 60 ms and is complete at 150. A dialog or a side panel is complete at 240. Material, Carbon and Fluent all put small components at 150 to 200 ms and large ones at 240 to 300, and Aptos sits at the fast end of both. The faded bars are decoration: the last streaks of a pour settle over a surface you can already use, closing water goes on falling after the surface under it is live again, and a ripple starts after the click has happened. Nothing waits for any of them.</p></div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Rules for water</h3></header>
+      <div class="stage" style="gap:12px">
+        <div class="row nowrap start gap-2"><i data-i="check" class="c-accent"></i><p><b>One effect per action.</b> A press ripples or a menu pours. Never both on the same element.</p></div>
+        <div class="row nowrap start gap-2"><i data-i="check" class="c-accent"></i><p><b>Water never carries meaning.</b> State is always shown by colour, shape and text as well, so reduced motion loses nothing.</p></div>
+        <div class="row nowrap start gap-2"><i data-i="check" class="c-accent"></i><p><b>Opaque where you read.</b> Tables, editors, transcripts and forms sit on Shore or Foam. Glass is for things that float and leave.</p></div>
+        <div class="row nowrap start gap-2"><i data-i="check" class="c-accent"></i><p><b>Idle means zero frames.</b> No ambient shimmer, no drifting caustics. The water on this page's hero is a picture, not a component.</p></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ ACTIONS ═════════════ -->
+<section class="sec" id="actions">
+  <header>
+    <h2><small>03 · Actions</small>Buttons that<br>answer a press</h2>
+    <p>Controls grow from 28 to 32 px so a 10 px corner reads as round without turning into a pill. Primary is the only filled variant on a page. Every pressable control here ripples from where you press it.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w8">
+      <header><h3>Button</h3><code>button() · ButtonVariant · ControlSize</code></header>
+      <div class="stage">
+        <h4>Variants</h4>
+        <div class="row">
+          <button class="btn btn--primary" data-ripple><i data-i="check"></i><span>Save survey</span></button>
+          <button class="btn btn--secondary" data-ripple><i data-i="download"></i><span>Export</span></button>
+          <button class="btn btn--ghost" data-ripple><span>Cancel</span></button>
+          <button class="btn btn--destructive" data-ripple><i data-i="trash"></i><span>Delete site</span></button>
+        </div>
+        <h4>Sizes · 24, 32, 44</h4>
+        <div class="row">
+          <button class="btn btn--primary btn--s" data-ripple>Small</button>
+          <button class="btn btn--primary" data-ripple>Medium</button>
+          <button class="btn btn--primary btn--l" data-ripple>Large, for touch</button>
+          <button class="btn btn--secondary btn--s" data-ripple>Small</button>
+          <button class="btn btn--secondary" data-ripple>Medium</button>
+          <button class="btn btn--secondary btn--l" data-ripple>Large, for touch</button>
+        </div>
+        <h4>States</h4>
+        <div class="row">
+          <button class="btn btn--primary">Rest</button>
+          <button class="btn btn--primary is-hover">Hover</button>
+          <button class="btn btn--primary is-active">Pressed</button>
+          <button class="btn btn--primary is-focus">Focus</button>
+          <button class="btn btn--primary" disabled>Disabled</button>
+          <button class="btn btn--primary is-loading" aria-busy="true"><span>Saving</span><i class="drop"></i></button>
+          <button class="btn btn--secondary is-loading" aria-busy="true"><span>Saving</span><i class="drop"></i></button>
+        </div>
+        <h4>Hold to confirm</h4>
+        <div class="row">
+          <button class="btn btn--destructive btn--hold" id="hold"><i data-i="trash"></i><span>Hold to delete 12 readings</span></button>
+          <span class="note">Water rises while you hold and drains if you let go early. <code>.confirm(Hold::seconds(1.1))</code></span>
+        </div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Icon button</h3><code>icon_button()</code></header>
+      <div class="stage">
+        <div class="row gap-2">
+          <button class="ib ib--s" data-ripple data-tip="Filter"><i data-i="filter"></i></button>
+          <button class="ib" data-ripple data-tip="Search  ⌘K"><i data-i="search"></i></button>
+          <button class="ib is-on" data-ripple data-tip="Sidebar  ⌘\"><i data-i="sidebar"></i></button>
+          <button class="ib ib--l" data-ripple data-tip="More"><i data-i="more" class="i-l"></i></button>
+          <button class="ib ib--fill" data-ripple data-tip="Send  ↵"><i data-i="arrow-up"></i></button>
+        </div>
+        <p class="note">Selected is a tint, not a fill, so a toolbar of toggles stays quiet. Hover a button to see its tooltip and shortcut.</p>
+      </div>
+      <header style="margin-top:8px"><h3>Floating action</h3><code>fab()</code></header>
+      <div class="stage scene" style="flex-direction:row;align-items:flex-end;justify-content:flex-end;gap:12px;min-height:112px">
+        <button class="fab" data-ripple aria-label="New"><i data-i="plus" class="i-l"></i></button>
+        <button class="fab" data-ripple><i data-i="plus" class="i-l"></i>New reading</button>
+      </div>
+    </article>
+
+    <article class="spec w4">
+      <header><h3>Chip</h3><code>chip() · chip_row()</code></header>
+      <div class="stage">
+        <div class="row gap-2" data-chips>
+          <button class="chip is-on" data-ripple><i data-i="check" class="i-s"></i>Open <span class="n">18</span></button>
+          <button class="chip" data-ripple>Mine <span class="n">6</span></button>
+          <button class="chip" data-ripple>Overdue <span class="n">2</span></button>
+          <button class="chip" data-ripple><i data-i="droplet" class="i-s"></i>Flow &gt; 5 cfs</button>
+          <button class="chip is-disabled">Archived</button>
+        </div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Action bar</h3><code>action_bar()</code></header>
+      <div class="stage scene center" style="align-items:center">
+        <div class="abar m-seaglass">
+          <span class="t-label" style="padding:0 8px 0 10px">3 selected</span><span class="sep"></span>
+          <button class="btn btn--ghost btn--s" data-ripple><i data-i="user"></i>Assign</button>
+          <button class="btn btn--ghost btn--s" data-ripple><i data-i="hash"></i>Tag</button>
+          <button class="ib ib--s" data-tip="Delete" style="color:var(--destructive)"><i data-i="trash"></i></button>
+          <span class="sep"></span>
+          <button class="ib ib--s" data-tip="Clear"><i data-i="x"></i></button>
+        </div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Keys</h3><code>kbd() · key_hints()</code></header>
+      <div class="stage">
+        <div class="row gap-4">
+          <span class="keys"><span class="kbd">⌘</span><span class="kbd">K</span></span>
+          <span class="keys"><span class="kbd">⇧</span><span class="kbd">⌘</span><span class="kbd">P</span></span>
+          <span class="keys"><span class="kbd">Esc</span></span>
+        </div>
+        <div class="row gap-4 c-3 t-small">
+          <span class="row gap-1"><span class="keys"><span class="kbd">↑</span><span class="kbd">↓</span></span> move</span>
+          <span class="row gap-1"><span class="kbd">↵</span> open</span>
+          <span class="row gap-1"><span class="kbd">Tab</span> preview</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="spec w6">
+      <header><h3>Disclosure and section header</h3><code>disclosure() · section_header()</code></header>
+      <div class="stage" style="gap:4px">
+        <button class="lr" data-disc aria-expanded="true"><i data-i="chev-right" class="chev"></i><b class="grow" style="text-align:left;font-weight:500">Gauges</b><span class="count count--quiet">4</span></button>
+        <div class="col" style="gap:0">
+          <div class="lr" style="--d:1"><i data-i="droplet"></i><span class="grow">Trout Gulch</span><small class="num">4.2 cfs</small></div>
+          <div class="lr" style="--d:1"><i data-i="droplet"></i><span class="grow">Valencia Creek at the culvert</span><small class="num">2.8 cfs</small></div>
+        </div>
+        <button class="lr" data-disc aria-expanded="false"><i data-i="chev-right" class="chev"></i><b class="grow" style="text-align:left;font-weight:500">Tide stations</b><span class="count count--quiet">2</span></button>
+        <div class="col" style="gap:0" hidden>
+          <div class="lr" style="--d:1"><i data-i="waves"></i><span class="grow">Seacliff pier</span><small class="num">+3.1 ft</small></div>
+          <div class="lr" style="--d:1"><i data-i="waves"></i><span class="grow">Rio Del Mar</span><small class="num">+2.9 ft</small></div>
+        </div>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Row action</h3><code>row_action() · list_row().action()</code></header>
+      <div class="stage" style="gap:4px">
+        <div class="lr lr--tall is-sel"><span class="av" style="--hue:155">MV</span><span class="grow"><b style="font-weight:500">Marisol Vega</b><span>Trestle footing looks sound after the storm</span></span>
+          <span class="row gap-1 nowrap"><button class="ib ib--s" data-tip="Reply" data-ripple><i data-i="reply"></i></button><button class="ib ib--s" data-tip="Star" data-ripple><i data-i="star"></i></button><button class="ib ib--s" data-tip="Archive" data-ripple><i data-i="inbox"></i></button></span></div>
+        <div class="lr lr--tall"><span class="av" style="--hue:255">DP</span><span class="grow"><b style="font-weight:500">Dev Patel</b><span>Uploaded 14 photos from Maple Falls</span></span><small>2 h</small></div>
+        <p class="note" style="padding:8px 8px 0">Actions appear on hover and focus. On touch the same actions are revealed by swiping the row.</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ INPUTS ═════════════ -->
+<section class="sec" id="inputs">
+  <header>
+    <h2><small>04 · Inputs</small>Clear wells,<br>one focus ring</h2>
+    <p>Inputs are the brightest thing on the page: white wells on Shore with a hairline edge. Focus draws the accent line and a soft ring that spreads once, the same on every field, picker and composer.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w6">
+      <header><h3>Text input and field</h3><code>text_input() · field()</code></header>
+      <div class="stage" style="display:grid;grid-template-columns:1fr 1fr;gap:16px 20px">
+        <div class="field"><label>Site name</label><div class="in"><input value="Five Finger Falls"></div><small>Shown on maps and reports.</small></div>
+        <div class="field"><label>Lead</label><div class="in is-focus"><i data-i="user"></i><input value="Marisol V"></div><small>Focused</small></div>
+        <div class="field is-error"><label>Gauge ID</label><div class="in is-error"><input value="TG-00"></div><small>Gauge IDs have four digits, like TG-0042.</small></div>
+        <div class="field is-disabled"><label>Watershed</label><div class="in"><input value="Aptos Creek" disabled><i data-i="lock"></i></div><small>Set by the project.</small></div>
+        <div class="field" style="grid-column:span 2"><label>Field notes</label><div class="in" style="padding:8px 10px;align-items:flex-start"><textarea rows="3" placeholder="What did you see at the site?"></textarea></div></div>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Search field</h3><code>search_field().scopes()</code></header>
+      <div class="stage">
+        <div class="in"><i data-i="search"></i><input placeholder="Search sites, readings and people"><span class="keys"><span class="kbd">⌘</span><span class="kbd">K</span></span></div>
+        <div class="in in--l is-focus"><i data-i="search" class="i-l"></i><span class="tag">in: Readings<button aria-label="Remove"><i data-i="x" class="i-s"></i></button></span><input value="turbidity above 40"><button class="ib ib--s" aria-label="Clear"><i data-i="x"></i></button></div>
+        <div class="row gap-2"><span class="t-small c-3">Scopes</span><button class="chip is-on">Readings</button><button class="chip">Sites</button><button class="chip">People</button><button class="chip">Files</button></div>
+      </div>
+      <header style="margin-top:8px"><h3>Inline edit</h3><code>inline_edit()</code></header>
+      <div class="stage" style="flex-direction:row;align-items:center;gap:28px">
+        <span class="t-heading" style="padding:4px 8px;margin:-4px -8px;border-radius:8px;box-shadow:inset 0 0 0 1px transparent" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background=''">Loma Prieta Grade</span>
+        <div class="in is-focus" style="min-height:32px;width:220px"><input class="t-heading" value="Loma Prieta Grade"><span class="kbd">↵</span></div>
+      </div>
+    </article>
+
+    <article class="spec w4">
+      <header><h3>Number field</h3><code>number_field()</code></header>
+      <div class="stage">
+        <div class="field"><label>Sample interval</label><div class="in" data-num data-step="5" data-min="5" data-max="120"><input class="num" value="15" inputmode="numeric"><span class="c-3">min</span><span class="step"><button aria-label="Decrease" data-ripple><i data-i="minus"></i></button><button aria-label="Increase" data-ripple><i data-i="plus"></i></button></span></div></div>
+        <div class="field"><label>Alert above</label><div class="in" data-num data-step="0.5" data-min="0" data-max="40"><input class="num" value="5.0" inputmode="decimal"><span class="c-3">cfs</span><span class="step"><button aria-label="Decrease" data-ripple><i data-i="minus"></i></button><button aria-label="Increase" data-ripple><i data-i="plus"></i></button></span></div></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Code input</h3><code>code_input()</code></header>
+      <div class="stage center" style="align-items:center">
+        <div class="otp" data-otp><input maxlength="1" value="4" inputmode="numeric"><input maxlength="1" value="0" inputmode="numeric"><input maxlength="1" value="9" inputmode="numeric"><i></i><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"></div>
+        <p class="note">Sent to the phone ending 31. Paste fills every cell.</p>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Tag input</h3><code>tag_input()</code></header>
+      <div class="stage">
+        <div class="field"><label>Labels</label><div class="in is-focus" style="flex-wrap:wrap;padding:5px 6px;gap:4px"><span class="tag">erosion<button aria-label="Remove"><i data-i="x" class="i-s"></i></button></span><span class="tag">post-storm<button aria-label="Remove"><i data-i="x" class="i-s"></i></button></span><span class="tag">needs photos<button aria-label="Remove"><i data-i="x" class="i-s"></i></button></span><input placeholder="Add a label" style="min-width:80px;height:22px;padding-left:4px"></div><small>Enter or comma adds. Backspace removes the last one.</small></div>
+      </div>
+    </article>
+
+    <article class="spec w6">
+      <header><h3>Checkbox, radio and toggle</h3><code>checkbox() · radio() · toggle()</code></header>
+      <div class="stage" style="display:grid;grid-template-columns:repeat(3,1fr);gap:20px">
+        <div class="col gap-2">
+          <label class="choice"><button class="chk" role="checkbox" aria-checked="mixed"></button><b style="font-weight:500">All gauges</b></label>
+          <label class="choice" style="padding-left:24px"><button class="chk" role="checkbox" aria-checked="true"></button>Trout Gulch</label>
+          <label class="choice" style="padding-left:24px"><button class="chk" role="checkbox" aria-checked="true"></button>Valencia Creek</label>
+          <label class="choice" style="padding-left:24px"><button class="chk" role="checkbox" aria-checked="false"></button>Bridge Creek</label>
+          <label class="choice is-disabled" style="padding-left:24px"><button class="chk" role="checkbox" aria-checked="false"></button>Offline gauge</label>
+        </div>
+        <div class="col gap-2" role="radiogroup" data-radios>
+          <label class="choice"><button class="rad" role="radio" aria-checked="true"></button>Every reading</label>
+          <label class="choice"><button class="rad" role="radio" aria-checked="false"></button>Hourly summary</label>
+          <label class="choice"><button class="rad" role="radio" aria-checked="false"></button>Only alerts</label>
+          <label class="choice is-disabled"><button class="rad" role="radio" aria-checked="false"></button>Never</label>
+        </div>
+        <div class="col gap-2">
+          <label class="choice between">Auto-sync<button class="tog" role="switch" aria-checked="true"><i></i></button></label>
+          <label class="choice between">Offline maps<button class="tog" role="switch" aria-checked="false"><i></i></button></label>
+          <label class="choice between is-disabled">Share location<button class="tog" role="switch" aria-checked="true"><i></i></button></label>
+        </div>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Segmented control</h3><code>segmented_control() · segment()</code></header>
+      <div class="stage">
+        <div class="row gap-4">
+          <div class="seg" data-ind><i class="ind"></i><button class="is-on"><i data-i="list"></i>List</button><button><i data-i="grid"></i>Board</button><button><i data-i="map"></i>Map</button></div>
+          <div class="seg" data-ind><i class="ind"></i><button>1 h</button><button class="is-on">24 h</button><button>7 d</button><button>30 d</button><button>All</button></div>
+        </div>
+        <div class="seg seg--l" data-ind style="align-self:flex-start"><i class="ind"></i><button class="is-on">Readings <span class="count count--quiet">42</span></button><button>Photos</button><button>Notes</button></div>
+        <p class="note">The track is a sunken well and the selection is a piece of Foam resting in it. Click across several segments to watch it stretch.</p>
+      </div>
+    </article>
+
+    <article class="spec w4">
+      <header><h3>Slider</h3><code>slider().range().format()</code></header>
+      <div class="stage">
+        <div class="field"><label class="row between">Map opacity<span class="c-3 num" data-out="s1">70%</span></label><div class="sld" data-sld data-min="0" data-max="100" data-val="70" data-suffix="%" data-bind="s1" tabindex="0" role="slider"></div></div>
+        <div class="field"><label class="row between">Alert threshold<span class="c-3 num" data-out="s2">5.0 cfs</span></label><div class="sld" data-sld data-min="0" data-max="20" data-step="0.5" data-val="5" data-suffix=" cfs" data-fixed="1" data-bind="s2" tabindex="0" role="slider"></div></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Select</h3><code>select() · MenuItem</code></header>
+      <div class="stage">
+        <div class="field"><label>Watershed</label><button class="select" data-pop="pop-select" aria-haspopup="listbox" aria-expanded="false" style="width:100%"><span data-select-label>Aptos Creek</span><i data-i="chev-down"></i></button><small>Falls from its trigger, at the same width.</small></div>
+        <div class="field"><label>Units</label><button class="select" disabled style="width:100%;opacity:.42"><span>Imperial</span><i data-i="chev-down"></i></button></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Date picker and wheel</h3><code>date_picker() · wheel()</code></header>
+      <div class="stage">
+        <div class="field"><label>Survey date</label><button class="select" data-pop="pop-cal" aria-expanded="false" style="width:100%"><span class="row gap-2 nowrap"><i data-i="calendar" class="c-3"></i><span data-cal-label>Mon, 7 Dec 2026</span></span><i data-i="chev-down"></i></button></div>
+        <div class="row nowrap gap-4"><div class="wheels"><div class="wheel"><div>07</div><div>08</div><div>09</div><div>10</div><div>11</div><div>12</div></div><div class="wheel"><div>00</div><div>15</div><div>30</div><div>45</div></div><div class="wheel"><div>am</div><div>pm</div></div></div>
+        <p class="note">On touch, time is a wheel. The band is a still pool the values pass through.</p></div>
+      </div>
+    </article>
+
+    <article class="spec w8">
+      <header><h3>Composer</h3><code>composer().chips().toolbar()</code></header>
+      <div class="stage scene" style="justify-content:flex-end;min-height:230px">
+        <div class="composer m-seaglass">
+          <div class="row gap-2"><span class="fcard" style="padding:4px 10px 4px 4px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--border-2)"><span class="tile" style="width:26px;height:26px;border-radius:7px;background:var(--accent-tint);color:var(--accent)"><i data-i="image"></i></span><span class="t-label">trestle-north.jpg</span><button class="ib ib--s" style="width:18px;height:18px" aria-label="Remove"><i data-i="x" class="i-s"></i></button></span></div>
+          <textarea rows="2" placeholder="Write to the survey team">Footing at the north trestle looks sound. @Dev can you confirm the flow reading before we close this out?</textarea>
+          <div class="row gap-1 nowrap">
+            <button class="ib ib--s" data-tip="Attach" data-ripple><i data-i="paperclip"></i></button>
+            <button class="ib ib--s" data-tip="Mention" data-ripple><i data-i="at"></i></button>
+            <button class="ib ib--s" data-tip="Emoji" data-ripple><i data-i="smile"></i></button>
+            <button class="ib ib--s" data-tip="Code" data-ripple><i data-i="code"></i></button>
+            <span class="grow"></span>
+            <span class="t-small c-3" style="margin-right:8px"><span class="kbd">↵</span> send</span>
+            <button class="ib ib--fill" data-ripple aria-label="Send"><i data-i="arrow-up"></i></button>
+          </div>
+        </div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Emoji picker</h3><code>emoji_picker()</code></header>
+      <div class="stage scene center" style="align-items:center;min-height:230px">
+        <div class="panel m-seaglass">
+          <div style="padding:8px 8px 0"><div class="in" style="min-height:28px;background:rgb(var(--glass)/.5)"><i data-i="search"></i><input placeholder="Search emoji"></div></div>
+          <div class="mlabel" style="padding-left:14px">Recent</div>
+          <div class="emoji" style="padding-top:2px"><button>🌊</button><button>🌲</button><button>👍</button><button>✅</button><button>🙏</button><button>📍</button><button>💧</button><button>🎉</button><button>👀</button><button>🔥</button><button>🌧️</button><button>☀️</button><button>🐟</button><button>🥾</button><button>📷</button><button>🗺️</button></div>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ FEEDBACK ═════════════ -->
+<section class="sec" id="feedback">
+  <header>
+    <h2><small>05 · Feedback</small>Quiet until<br>it matters</h2>
+    <p>Waiting is shown as rings spreading on still water instead of a spinning arc. Tones tint, they do not flood: a warning is an amber edge and icon on the same calm surface as everything else.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w6">
+      <header><h3>Progress</h3><code>progress() · progress_ring() · spinner()</code></header>
+      <div class="stage">
+        <div class="row gap-6 nowrap">
+          <div class="col grow gap-2"><div class="row between t-small"><span>Uploading 14 photos</span><span class="c-3 num" id="prog-out">64%</span></div><div class="prog" id="prog" style="--p:64%"><i></i></div></div>
+          <button class="btn btn--secondary btn--s" id="prog-btn" data-ripple>Advance</button>
+        </div>
+        <div class="col gap-2"><span class="t-small">Syncing gauges</span><div class="prog prog--ind"><i></i></div></div>
+        <div class="row gap-8">
+          <div class="row gap-2"><svg class="ring" viewBox="0 0 36 36" style="--v:.72"><circle class="tr" cx="18" cy="18" r="14"/><circle class="ar" cx="18" cy="18" r="14"/></svg><span class="t-small"><b class="num">72%</b><br><span class="c-3">of sites surveyed</span></span></div>
+          <div class="row gap-2"><i class="drop"></i><span class="t-small c-2">Reading gauge</span></div>
+          <div class="row gap-2"><i class="drop drop--l"></i><span class="t-small c-2">Large</span></div>
+        </div>
+      </div>
+    </article>
+    <article class="spec w3">
+      <header><h3>Skeleton</h3><code>skeleton()</code></header>
+      <div class="stage" style="gap:14px">
+        <div class="row nowrap gap-2"><div class="skel" style="width:28px;height:28px;border-radius:50%;flex:none"></div><div class="col grow gap-2"><div class="skel" style="width:60%"></div><div class="skel" style="width:90%"></div></div></div>
+        <div class="row nowrap gap-2"><div class="skel" style="width:28px;height:28px;border-radius:50%;flex:none"></div><div class="col grow gap-2"><div class="skel" style="width:45%"></div><div class="skel" style="width:80%"></div></div></div>
+        <div class="skel" style="height:56px;border-radius:10px"></div>
+      </div>
+    </article>
+    <article class="spec w3">
+      <header><h3>Badge</h3><code>badge() · count_badge() · unread_dot()</code></header>
+      <div class="stage" style="gap:14px">
+        <div class="row gap-2"><span class="badge">Draft</span><span class="badge tone-accent">Active</span><span class="badge tone-pos">Passed</span></div>
+        <div class="row gap-2"><span class="badge tone-warn">Review</span><span class="badge tone-err">Failed</span><span class="badge tone-info"><i data-i="info" class="i-s"></i>Info</span></div>
+        <div class="row gap-4"><span class="count">3</span><span class="count">28</span><span class="count">99+</span><span class="count count--quiet">12</span><span class="dot"></span></div>
+      </div>
+    </article>
+
+    <article class="spec w4">
+      <header><h3>Notice</h3><code>notification() · NoticeTone</code></header>
+      <div class="stage" style="gap:8px">
+        <div class="notice tone-info"><i data-i="info"></i><div><b>New tide tables</b>2027 predictions are ready to import.</div></div>
+        <div class="notice tone-pos"><i data-i="check-circle"></i><div><b>Survey submitted</b>Sent to the county on 7 Dec.</div></div>
+        <div class="notice tone-warn"><i data-i="alert"></i><div><b>Gauge offline</b>Bridge Creek has not reported for 6 hours.</div></div>
+        <div class="notice tone-err"><i data-i="x-circle"></i><div><b>Upload failed</b>3 photos were too large. Retry at lower quality.</div></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Toast and banner</h3><code>toast() · Toasts · banner()</code></header>
+      <div class="stage flush scene" style="min-height:260px">
+        <div class="banner"><i data-i="alert"></i><span class="grow">Offline. Changes sync when you reconnect.</span><button class="btn btn--ghost btn--s">Retry</button></div>
+        <div class="col" style="padding:20px;gap:14px;flex:1;justify-content:flex-end">
+          <div class="toast m-seaglass tone-pos"><i data-i="check-circle"></i><div class="grow"><b>Reading saved</b><p>Trout Gulch, 4.2 cfs at 09:40</p></div><button class="btn btn--ghost btn--s">Undo</button></div>
+          <div class="row gap-2"><button class="btn btn--secondary btn--s" data-toast="pos" data-ripple>Saved</button><button class="btn btn--secondary btn--s" data-toast="warn" data-ripple>Warning</button><button class="btn btn--secondary btn--s" data-toast="err" data-ripple>Error</button></div>
+        </div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Alert</h3><code>alert().action().cancel()</code></header>
+      <div class="stage flush scene" style="min-height:260px">
+        <div class="m-deep" style="position:absolute;inset:0;border-radius:inherit"></div>
+        <div style="position:relative;display:grid;place-items:center;flex:1;padding:20px">
+          <div class="dlg dlg--alert" style="width:270px;gap:8px">
+            <h4>Delete 12 readings?</h4><p class="t-small">They will be removed from every report. This cannot be undone.</p>
+            <footer style="margin-top:10px"><button class="btn btn--secondary">Cancel</button><button class="btn btn--danger">Delete</button></footer>
+          </div>
+        </div>
+        <button class="btn btn--secondary btn--s" data-open="alert-live"style="position:absolute;left:12px;bottom:12px">Show live</button>
+      </div>
+    </article>
+
+    <article class="spec w4">
+      <header><h3>Empty state</h3><code>empty_state()</code></header>
+      <div class="stage center" style="align-items:center">
+        <div class="empty"><div class="empty__tile"><i data-i="droplet" class="i-l"></i></div><h5>No readings yet</h5><p>Readings from this gauge will appear here as they arrive.</p><button class="btn btn--secondary" style="margin-top:10px" data-ripple><i data-i="plus"></i>Add a reading</button></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Tooltip</h3><code>tooltip().shortcut()</code></header>
+      <div class="stage" style="align-items:flex-start;gap:14px">
+        <span class="tip">Toggle sidebar <span class="keys"><span class="kbd">⌘</span><span class="kbd">\</span></span></span>
+        <span class="tip">Last synced 4 minutes ago</span>
+        <p class="note">Tooltips are the one inverted surface: deep water in light mode, pale in dark. They fade in after 400 ms and never pour, so sweeping a toolbar stays still.</p>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Separator, rail and transient</h3><code>separator() · rail() · transient()</code></header>
+      <div class="stage">
+        <div class="row nowrap gap-2" style="height:44px"><span class="rail"></span><div class="col" style="gap:0"><b style="font-weight:500">Replying to Dev Patel</b><span class="c-3 t-small">Uploaded 14 photos from Maple Falls</span></div></div>
+        <hr class="sep">
+        <div class="row gap-2"><button class="btn btn--secondary btn--s" id="copy-btn" data-ripple><i data-i="copy"></i><span>Copy gauge ID</span></button><span class="note">Flashes "Copied" for 1.4 s, then settles back.</span></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ OVERLAYS ═════════════ -->
+<section class="sec" id="overlays">
+  <header>
+    <h2><small>06 · Overlays</small>Poured,<br>then still</h2>
+    <p>Everything that floats is Sea glass with a Floating shadow, and everything that floats arrives the same way: out of the thing you touched. Dialogs fall the same way but cloud into Foam, opaque, because you read and decide in them, and the page behind sinks into Deep.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w6">
+      <header><h3>Menu and context menu</h3><code>MenuItem · dropdown() · context_menu()</code></header>
+      <div class="stage scene" style="flex-direction:row;gap:20px;align-items:flex-start">
+        <div class="panel m-seaglass menu">
+          <div class="mlabel">Trout Gulch</div>
+          <button class="mi is-hi"><i data-i="edit"></i>Rename<span class="hint">F2</span></button>
+          <button class="mi"><i data-i="copy"></i>Duplicate<span class="hint">⌘D</span></button>
+          <button class="mi"><i data-i="star"></i>Add to favourites</button>
+          <div class="msep"></div>
+          <button class="mi"><i data-i="eye"></i>Show on map<i data-i="check" class="tick"></i></button>
+          <button class="mi" aria-disabled="true"><i data-i="download"></i>Export readings</button>
+          <button class="mi"><i data-i="folder"></i>Move to<i data-i="chev-right" class="tick" style="color:var(--text-3)"></i></button>
+          <div class="msep"></div>
+          <button class="mi is-danger"><i data-i="trash"></i>Delete site<span class="hint">⌘⌫</span></button>
+        </div>
+        <div class="col grow" style="align-self:stretch;gap:12px">
+          <button class="btn btn--secondary" data-ripple data-pop="pop-demo" style="align-self:flex-start">Actions<i data-i="chev-down"></i></button>
+          <div class="m-mist grow" data-context="pop-demo" style="border-radius:var(--r-panel);display:grid;place-items:center;min-height:120px;font-size:12px;color:var(--text-2);text-align:center;padding:12px">Right-click here.<br>The menu wells up under the pointer.</div>
+        </div>
+      </div>
+      <p>Rows are 30 px with a Control corner, 6 px in from a Panel corner, so they nest exactly. The highlighted row is an accent tint. A solid accent row is kept for keyboard focus in long lists.</p>
+    </article>
+    <article class="spec w6">
+      <header><h3>Popover and hover card</h3><code>popover() · hover_card() · Placement</code></header>
+      <div class="stage scene" style="flex-direction:row;gap:20px;align-items:flex-start;flex-wrap:wrap">
+        <div class="panel m-seaglass col" style="width:250px;padding:14px;gap:12px">
+          <b class="t-title">Filter readings</b>
+          <div class="field"><label>Flow at least</label><div class="in" style="background:rgb(var(--glass)/.55)"><input class="num" value="2.0"><span class="c-3">cfs</span></div></div>
+          <label class="choice between">Only flagged<button class="tog" role="switch" aria-checked="true"><i></i></button></label>
+          <div class="row gap-2" style="justify-content:flex-end"><button class="btn btn--ghost btn--s">Reset</button><button class="btn btn--primary btn--s" data-ripple>Apply</button></div>
+        </div>
+        <div class="hcard m-seaglass col gap-2">
+          <div class="row nowrap gap-2"><span class="av" style="--s:40px;--hue:155">MV<i class="pr"></i></span><div class="col grow" style="gap:0"><b class="t-title">Marisol Vega</b><span class="c-3 t-small">Field lead · Nisene crew</span></div></div>
+          <p class="t-small c-2">At Five Finger Falls until 3 pm. Back in signal range around 4.</p>
+          <div class="row gap-2"><button class="btn btn--secondary btn--s grow" data-ripple><i data-i="message"></i>Message</button><button class="btn btn--secondary btn--s grow" data-ripple><i data-i="user"></i>Profile</button></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="spec w6">
+      <header><h3>Modal</h3><code>modal() · ModalSize · backdrop()</code></header>
+      <div class="stage flush scene" style="min-height:340px">
+        <div class="m-deep" style="position:absolute;inset:0;border-radius:inherit"></div>
+        <div style="position:relative;display:grid;place-items:center;flex:1;padding:24px">
+          <div class="dlg" style="width:380px">
+            <div class="row between nowrap"><h4>New survey site</h4><button class="ib ib--s" aria-label="Close"><i data-i="x"></i></button></div>
+            <div class="field"><label>Name</label><div class="in is-focus"><input value="Maple Falls"></div></div>
+            <div class="field"><label>Watershed</label><div class="select" style="width:100%"><span>Aptos Creek</span><i data-i="chev-down"></i></div></div>
+            <footer><button class="btn btn--ghost">Cancel</button><button class="btn btn--primary">Create site</button></footer>
+          </div>
+        </div>
+        <button class="btn btn--secondary btn--s" data-open="modal-live"style="position:absolute;left:12px;bottom:12px">Open live</button>
+      </div>
+      <p>Compact 440, medium 560, wide 680, as today. The scrim blurs 8 px and drains saturation to 70% so the dialog is the only thing in full colour. The dialog arrives the way a menu does: clear water falls from the edge nearest the control that opened it, then clouds into Foam. Closing turns it back to water, which falls away.</p>
+    </article>
+    <article class="spec w6">
+      <header><h3>Search picker</h3><code>search_picker() · PickerItem · Preview</code></header>
+      <div class="stage flush scene" style="min-height:340px;display:grid;place-items:center;padding:24px">
+        <div class="picker m-seaglass" style="width:100%">
+          <div class="picker__q"><i data-i="search" class="c-3"></i><input value="trou" aria-label="Search"><span class="kbd">Esc</span></div>
+          <div class="menu" style="min-width:0">
+            <div class="mlabel">Sites</div>
+            <div class="lr is-focus"><i data-i="droplet"></i><span class="grow"><b>Trou</b>t Gulch</span><small>Aptos Creek</small></div>
+            <div class="lr"><i data-i="droplet"></i><span class="grow"><b>Trou</b>t Gulch, upper fork</span><small>Aptos Creek</small></div>
+            <div class="mlabel">Actions</div>
+            <div class="lr"><i data-i="plus"></i><span class="grow">New reading at <b>Trou</b>t Gulch</span><small><span class="keys"><span class="kbd">⌘</span><span class="kbd">N</span></span></small></div>
+            <div class="lr"><i data-i="download"></i><span class="grow">Export <b>Trou</b>t Gulch as CSV</span></div>
+          </div>
+          <div class="picker__foot"><span class="row gap-1"><span class="keys"><span class="kbd">↑</span><span class="kbd">↓</span></span> move</span><span class="row gap-1"><span class="kbd">↵</span> open</span><span class="grow"></span><span>4 results</span></div>
+        </div>
+        <button class="btn btn--secondary btn--s" data-open="picker-live"style="position:absolute;left:12px;bottom:12px">Open live <span class="keys"><span class="kbd">⌘</span><span class="kbd">K</span></span></button>
+      </div>
+      <p>In a long keyboard-driven list the focused row takes the solid accent, the one place a row is filled. The picker wears a Window corner because it behaves like a dialog.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ NAVIGATION ═════════════ -->
+<section class="sec" id="navigation">
+  <header>
+    <h2><small>07 · Navigation</small>One lit place<br>per region</h2>
+    <p>Each bar, rail and tab strip has exactly one selection, and it is the same drop of water everywhere: a Foam pill in a well, an accent line under tabs, a tint in the dock. Moving it is always Tension.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w6">
+      <header><h3>Tabs</h3><code>tabs() · tab() · icon_tab()</code></header>
+      <div class="stage">
+        <div class="tabs" data-ind data-inset="10"><i class="ind"></i><button class="is-on">Overview</button><button>Readings <span class="count count--quiet">42</span></button><button>Photos</button><button>Notes <span class="dot"></span></button><span class="grow"></span><button class="ib ib--s" style="align-self:center" aria-label="Add tab"><i data-i="plus"></i></button></div>
+        <div class="tabs" data-ind data-inset="10"><i class="ind"></i><button><i data-i="list"></i>List</button><button class="is-on"><i data-i="grid"></i>Board</button><button><i data-i="map"></i>Map</button><button><i data-i="calendar"></i>Calendar</button></div>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Breadcrumb, menu bar and window chrome</h3><code>breadcrumb() · menu_bar() · window_chrome()</code></header>
+      <div class="stage flush" style="gap:0">
+        <div class="wc"><button class="ib ib--s"><i data-i="sidebar"></i></button><span class="wc__title">Aptos Creek survey</span><span class="wc__btns"><button class="ib ib--s"><i data-i="minus"></i></button><button class="ib ib--s"><i data-i="square"></i></button><button class="ib ib--s"><i data-i="x"></i></button></span></div>
+        <div class="mbar" style="box-shadow:inset 0 -1px 0 var(--border-2)"><button data-pop="pop-demo">File</button><button data-pop="pop-demo">Edit</button><button data-pop="pop-demo">View</button><button data-pop="pop-demo">Site</button><button data-pop="pop-demo">Help</button></div>
+        <div style="padding:16px 20px 20px"><nav class="crumbs"><a href="#navigation">Watersheds</a><i data-i="chev-right" class="i-s"></i><a href="#navigation">Aptos Creek</a><i data-i="chev-right" class="i-s"></i><a href="#navigation">Gauges</a><i data-i="chev-right" class="i-s"></i><b>Trout Gulch</b></nav></div>
+      </div>
+    </article>
+    <article class="spec w8">
+      <header><h3>Nav bar, nav stack, dock, pager, sheet and keyboard bar</h3><code>nav_bar() · nav_stack() · pager() · sheet() · keyboard_bar()</code></header>
+      <div class="stage scene" style="flex-direction:row;justify-content:center;gap:36px;padding:32px 24px">
+        <div class="phone">
+          <div class="phone__status"><span>9:41</span><span class="row gap-1"><i data-i="signal" class="i-s"></i><i data-i="battery"></i></span></div>
+          <div class="navb"><button class="ib"><i data-i="chev-left" class="i-l"></i></button><b>Aptos Creek</b><button class="ib"><i data-i="more" class="i-l"></i></button></div>
+          <div style="padding:4px 16px 0"><div class="t-display" style="font-size:30px">Gauges</div><div class="c-3 t-small" style="margin-top:2px">4 reporting · updated 09:40</div></div>
+          <div style="padding:14px 12px;display:flex;flex-direction:column;gap:12px;flex:1;overflow:hidden">
+            <div class="lg">
+              <div class="lr"><span class="tile" style="--hue:160"><i data-i="droplet"></i></span><span class="grow">Trout Gulch</span><small class="num">4.2 cfs</small><i data-i="chev-right" class="c-3"></i></div>
+              <div class="lr"><span class="tile" style="--hue:200"><i data-i="droplet"></i></span><span class="grow">Valencia Creek</span><small class="num">2.8 cfs</small><i data-i="chev-right" class="c-3"></i></div>
+              <div class="lr"><span class="tile" style="--hue:75"><i data-i="alert"></i></span><span class="grow">Bridge Creek</span><span class="badge tone-warn">Offline</span><i data-i="chev-right" class="c-3"></i></div>
+            </div>
+            <div class="card" style="padding:12px 14px"><div class="row between"><b style="font-weight:500">Flow, last 24 h</b><span class="pdots"><i class="is-on"></i><i></i><i></i></span></div>
+              <svg viewBox="0 0 240 56" style="width:100%;height:56px;margin-top:8px;display:block"><path d="M0 40 C30 38 40 20 70 22 S110 44 140 34 180 10 210 16 240 22 240 22" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/><path d="M0 40 C30 38 40 20 70 22 S110 44 140 34 180 10 210 16 240 22 240 22 V56 H0Z" fill="var(--accent-tint)"/></svg></div>
+          </div>
+          <button class="fab" data-ripple style="position:absolute;right:16px;bottom:88px" aria-label="New reading"><i data-i="plus" class="i-l"></i></button>
+          <div class="dock m-seaglass" data-ind><i class="ind"></i><button class="is-on"><i data-i="droplet" class="i-l"></i>Gauges</button><button><i data-i="map" class="i-l"></i>Map</button><button><i data-i="inbox" class="i-l"></i>Inbox</button><button><i data-i="user" class="i-l"></i>You</button></div>
+        </div>
+        <div class="phone">
+          <div class="phone__status"><span>9:41</span><span class="row gap-1"><i data-i="signal" class="i-s"></i><i data-i="battery"></i></span></div>
+          <div class="navb"><button class="ib"><i data-i="chev-left" class="i-l"></i></button><b>Trout Gulch</b><button class="ib"><i data-i="more" class="i-l"></i></button></div>
+          <div style="flex:1;position:relative;background:var(--scene)">
+            <div class="m-deep" style="position:absolute;inset:0"></div>
+            <div class="sheet" style="background:var(--surface);box-shadow:var(--sh4);bottom:0;padding-bottom:0">
+              <div class="grab"></div>
+              <div class="row between" style="margin-bottom:12px"><b class="t-heading">New reading</b><button class="ib ib--s" aria-label="Close"><i data-i="x"></i></button></div>
+              <div class="col gap-2">
+                <div class="field"><label>Flow</label><div class="in in--l is-focus"><input class="num" value="4.2" inputmode="decimal"><span class="c-3">cfs</span></div></div>
+                <div class="field"><label>Turbidity</label><div class="in in--l"><input class="num" placeholder="NTU" inputmode="decimal"></div></div>
+              </div>
+              <div class="kbar m-mist" style="margin:14px -14px 0;border-radius:0"><button class="ib"><i data-i="chev-up" class="i-l"></i></button><button class="ib"><i data-i="chev-down" class="i-l"></i></button><span class="grow"></span><button class="btn btn--ghost c-accent" style="color:var(--accent);font-weight:600">Done</button></div>
+              <div style="margin:0 -14px;height:150px;background:var(--chrome);display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px">
+                <span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">1</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">2</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">3</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">4</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">5</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">6</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">7</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">8</span><span class="card" style="display:grid;place-items:center;padding:0;font-size:18px;border-radius:10px">9</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>On a phone</h3></header>
+      <div class="stage" style="gap:14px">
+        <p><b>Dock.</b> A floating Sea glass bar with a Window corner. The selected tab is an accent tint that moves with Tension. Tap across it.</p>
+        <p><b>Nav bar.</b> Shore, not glass, until content scrolls under it. Then it becomes Mist and the large Display title collapses into the bar.</p>
+        <p><b>Sheet.</b> Foam with a Window corner on top, resting at its detents. The page behind sinks into Deep in step with the drag.</p>
+        <p><b>Keyboard bar.</b> Mist, sitting on the keyboard, with previous, next and Done.</p>
+        <p><b>Pager.</b> The current dot is a short accent bar. Dots stretch and shrink into each other as pages change.</p>
+        <p class="note">Touch controls use Large: 44 px tall, 14 px corners.</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ LAYOUT ═════════════ -->
+<section class="sec" id="layout">
+  <header>
+    <h2><small>08 · Layout</small>Shore first</h2>
+    <p>Layout is opaque and still. Panes are Shore, side rails are a shade darker, and the only line between them is a hairline that wakes to the accent when you reach for it.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w8">
+      <header><h3>Split view and resizable panel</h3><code>split_view() · pane() · resizable_panel() · panel_toggle()</code></header>
+      <div class="stage flush split-demo" style="height:230px">
+        <aside class="pane" id="pane-lead" data-side="left" style="width:170px">
+          <div class="pane__shape"><div class="pane__surface" style="box-shadow:inset -1px 0 0 var(--border-2)"></div></div>
+          <div class="pane__body" style="padding:8px;gap:2px">
+            <div class="shead">Panes</div>
+            <div class="lr is-sel"><i data-i="sidebar"></i>Leading</div><div class="lr"><i data-i="file"></i>Primary</div><div class="lr"><i data-i="info"></i>Trailing</div>
+          </div>
+        </aside>
+        <div class="split-demo__main col">
+          <div class="row between nowrap"><b class="t-title">Primary</b><span class="row gap-1 nowrap"><button class="ib ib--s is-on" data-pane="pane-lead" aria-pressed="true" data-tip="Leading panel"><i data-i="sidebar"></i></button><button class="ib ib--s is-on" data-pane="pane-trail" aria-pressed="true" data-tip="Trailing panel"><i data-i="sidebar-right"></i></button></span></div>
+          <div class="skel" style="width:70%;animation:none"></div><div class="skel" style="width:92%"></div><div class="skel" style="width:54%"></div>
+          <p class="note" style="margin-top:auto">Toggle a panel. It runs in from its edge as the same clear water a menu falls as, and draws back to that edge to close. Below <code>min_primary</code> the trailing pane stacks under or becomes a sheet.</p>
+        </div>
+        <aside class="pane" id="pane-trail" data-side="right" style="width:150px">
+          <div class="pane__shape"><div class="pane__surface" style="background:var(--canvas);box-shadow:inset 1px 0 0 var(--border-2)"></div></div>
+          <div class="pane__body" style="padding:14px;gap:10px"><b class="t-title">Trailing</b><div class="skel" style="width:80%"></div><div class="skel" style="width:60%"></div></div>
+        </aside>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Scroll view and edge fade</h3><code>scroll_view() · edge_fade()</code></header>
+      <div class="stage flush" style="height:230px">
+        <div class="fade-y" style="overflow:auto;padding:24px 10px;height:100%;scrollbar-width:thin;scrollbar-color:var(--border) transparent">
+          <div class="lr"><i data-i="droplet"></i>Trout Gulch</div><div class="lr"><i data-i="droplet"></i>Valencia Creek</div><div class="lr"><i data-i="droplet"></i>Bridge Creek</div><div class="lr"><i data-i="droplet"></i>Mangels Gulch</div><div class="lr"><i data-i="droplet"></i>Aptos Creek at the trestle</div><div class="lr"><i data-i="droplet"></i>Five Finger Falls</div><div class="lr"><i data-i="droplet"></i>Maple Falls</div><div class="lr"><i data-i="droplet"></i>Buzzard Lagoon</div><div class="lr"><i data-i="droplet"></i>Sand Point</div><div class="lr"><i data-i="droplet"></i>Hinckley Basin</div>
+        </div>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>Grid</h3><code>column_grid() · grid_cell() · reading_span()</code></header>
+      <div class="stage" style="gap:8px">
+        <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px;height:36px"><i style="background:var(--accent-tint);border-radius:4px;grid-column:span 1"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i><i style="background:var(--accent-tint);border-radius:4px"></i></div>
+        <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:12px"><div class="card t-small" style="grid-column:span 3;padding:10px">3 · rail</div><div class="card t-small" style="grid-column:span 6;padding:10px">6 · reading span</div><div class="card t-small" style="grid-column:span 3;padding:10px">3 · inspector</div></div>
+        <p class="note">Twelve columns, 48 px gutters and 24 px margins at full size, on the 4 px unit. Spacing keeps today's steps: 4, 8, 12, 16, 24, 32, 48, 64, 96.</p>
+      </div>
+    </article>
+    <article class="spec w6">
+      <header><h3>List group</h3><code>list_group() · icon_tile()</code></header>
+      <div class="stage" style="background:var(--chrome)">
+        <div class="shead" style="margin-bottom:-14px">Sync</div>
+        <div class="lg">
+          <div class="lr"><span class="tile" style="--hue:160"><i data-i="refresh"></i></span><span class="grow">Sync on cellular</span><button class="tog" role="switch" aria-checked="true"><i></i></button></div>
+          <div class="lr"><span class="tile" style="--hue:255"><i data-i="map"></i></span><span class="grow">Offline maps</span><small>Aptos Creek, 84 MB</small><i data-i="chev-right" class="c-3"></i></div>
+          <div class="lr"><span class="tile" style="--hue:30"><i data-i="bell"></i></span><span class="grow">Alerts</span><small>Only above 5 cfs</small><i data-i="chev-right" class="c-3"></i></div>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ COLLECTIONS ═════════════ -->
+<section class="sec" id="collections">
+  <header>
+    <h2><small>09 · Collections</small>Dense, legible,<br>dry</h2>
+    <p>Lists and tables are where the work is, so they stay on Shore with no glass and no motion beyond hover. Rows are 30 px on a pointer and 44 on touch, with a Control corner so a selection reads as an object you could pick up.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w4">
+      <header><h3>List row</h3><code>list_row() · SelectionState</code></header>
+      <div class="stage" style="gap:2px">
+        <div class="lr"><i data-i="file"></i><span class="grow">Rest</span><small>12 kB</small></div>
+        <div class="lr" style="background:var(--hover)"><i data-i="file"></i><span class="grow">Hover</span><small>12 kB</small></div>
+        <div class="lr is-sel"><i data-i="file"></i><span class="grow">Selected</span><small>12 kB</small></div>
+        <div class="lr is-focus"><i data-i="file"></i><span class="grow">Selected, list has focus</span><small>12 kB</small></div>
+        <div class="lr is-disabled"><i data-i="file"></i><span class="grow">Disabled</span><small>12 kB</small></div>
+        <div class="lr lr--tall"><span class="av" style="--hue:290">AO</span><span class="grow"><b style="font-weight:500">With detail</b><span>A second line in the muted colour</span></span><i data-i="chev-right" class="c-3"></i></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Tree</h3><code>tree_row() · indent()</code></header>
+      <div class="stage" style="gap:2px">
+        <div class="lr" aria-expanded="true"><i data-i="chev-right" class="chev"></i><i data-i="folder"></i>Aptos Creek</div>
+        <div class="lr" style="--d:1" aria-expanded="true"><i data-i="chev-right" class="chev"></i><i data-i="folder"></i>Gauges</div>
+        <div class="lr is-sel" style="--d:2"><i style="width:16px"></i><i data-i="droplet" class="c-accent"></i><span class="grow">Trout Gulch</span><span class="dot"></span></div>
+        <div class="lr" style="--d:2"><i style="width:16px"></i><i data-i="droplet"></i>Bridge Creek</div>
+        <div class="lr" style="--d:1" aria-expanded="false"><i data-i="chev-right" class="chev"></i><i data-i="folder"></i>Photos<small>214</small></div>
+        <div class="lr" aria-expanded="false"><i data-i="chev-right" class="chev"></i><i data-i="folder"></i>Soquel Creek</div>
+        <div class="lr" aria-expanded="false"><i data-i="chev-right" class="chev"></i><i data-i="folder"></i>Valencia Creek</div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Sortable</h3><code>sortable() · SortHandle</code></header>
+      <div class="stage" style="gap:2px">
+        <div class="lr"><i data-i="grip"></i><span class="grow">Flow</span><small>cfs</small></div>
+        <div class="lr" style="background:var(--surface);box-shadow:var(--sh3),inset 0 0 0 1px var(--border-2);transform:translate(10px,6px) scale(1.02);z-index:2"><i data-i="grip" class="c-accent"></i><span class="grow">Turbidity</span><small>NTU</small></div>
+        <div style="height:30px;border-radius:var(--r-control);box-shadow:inset 0 0 0 1.5px rgb(var(--accent-rgb)/.4);background:var(--accent-tint)"></div>
+        <div class="lr"><i data-i="grip"></i><span class="grow">Temperature</span><small>°F</small></div>
+        <div class="lr"><i data-i="grip"></i><span class="grow">Dissolved oxygen</span><small>mg/L</small></div>
+        <p class="note" style="padding:8px 8px 0">A lifted row turns to Foam with a Floating shadow. Its slot stays as a tinted gap and the others close around it with Layout pace.</p>
+      </div>
+    </article>
+    <article class="spec w8">
+      <header><h3>Data table</h3><code>data_table() · column() · Sort</code></header>
+      <div class="stage" style="padding:8px 14px 14px">
+        <table class="tbl">
+          <thead><tr><th style="width:32px"><button class="chk" role="checkbox" aria-checked="mixed"></button></th><th>Site</th><th>Status</th><th class="r" style="color:var(--text)">Flow <i data-i="arrow-down" class="i-s"></i></th><th class="r">Turbidity</th><th>Taken by</th><th class="r">When</th></tr></thead>
+          <tbody>
+            <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Aptos Creek at the trestle</b></td><td><span class="badge tone-warn">Review</span></td><td class="r">8.6 cfs</td><td class="r">44 NTU</td><td><span class="row gap-2 nowrap"><span class="av" style="--s:20px;--hue:155">M</span>Marisol Vega</span></td><td class="r c-3">09:52</td></tr>
+            <tr class="is-sel"><td><button class="chk" role="checkbox" aria-checked="true"></button></td><td><b style="font-weight:500">Trout Gulch</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">4.2 cfs</td><td class="r">12 NTU</td><td><span class="row gap-2 nowrap"><span class="av" style="--s:20px;--hue:255">D</span>Dev Patel</span></td><td class="r c-3">09:40</td></tr>
+            <tr class="is-sel"><td><button class="chk" role="checkbox" aria-checked="true"></button></td><td><b style="font-weight:500">Valencia Creek</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">2.8 cfs</td><td class="r">9 NTU</td><td><span class="row gap-2 nowrap"><span class="av" style="--s:20px;--hue:290">A</span>Ana Okafor</span></td><td class="r c-3">09:15</td></tr>
+            <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Mangels Gulch</b></td><td><span class="badge">Draft</span></td><td class="r">1.1 cfs</td><td class="r c-3">not taken</td><td><span class="row gap-2 nowrap"><span class="av" style="--s:20px;--hue:30">T</span>Tomás Lindqvist</span></td><td class="r c-3">08:58</td></tr>
+            <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Bridge Creek</b></td><td><span class="badge tone-err">Offline</span></td><td class="r c-3">no data</td><td class="r c-3">no data</td><td class="c-3">Gauge</td><td class="r c-3">03:20</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Avatar</h3><code>avatar() · avatar_group() · Presence</code></header>
+      <div class="stage">
+        <div class="row gap-4"><span class="av" style="--s:20px;--hue:155">M</span><span class="av" style="--hue:255">DP<i class="pr"></i></span><span class="av" style="--s:36px;--hue:290">AO<i class="pr away"></i></span><span class="av" style="--s:48px;--hue:30">TL<i class="pr off"></i></span><span class="av av--sq" style="--s:36px;--hue:210"><i data-i="trees"></i></span></div>
+        <div class="row gap-4"><span class="avs"><span class="av" style="--hue:155">MV</span><span class="av" style="--hue:255">DP</span><span class="av" style="--hue:290">AO</span><span class="av more">+5</span></span>
+          <span class="row gap-1"><i class="av" style="--s:16px;--hue:10"></i><i class="av" style="--s:16px;--hue:85"></i><i class="av" style="--s:16px;--hue:125"></i><i class="av" style="--s:16px;--hue:155"></i><i class="av" style="--s:16px;--hue:210"></i><i class="av" style="--s:16px;--hue:255"></i><i class="av" style="--s:16px;--hue:290"></i><i class="av" style="--s:16px;--hue:330"></i></span></div>
+        <p class="note">People are circles. Teams, agents and workspaces are rounded squares. The eight identity hues and their OKLCH lightness are unchanged from <code>identity()</code>.</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ CONTENT ═════════════ -->
+<section class="sec" id="content">
+  <header>
+    <h2><small>10 · Content</small>Room to read</h2>
+    <p>Long text gets the Reading size, a measured line length and nothing else. Messages you sent sit in an accent tint. Everything from other people and agents is plain text on Shore.</p>
+  </header>
+  <div class="specs">
+    <article class="spec w7">
+      <header><h3>Transcript and markdown</h3><code>transcript() · markdown() · Message</code></header>
+      <div class="stage" style="gap:18px">
+        <div class="msg__me">Can you summarise yesterday's readings on <span class="mention">@Aptos Creek</span> and flag anything odd?</div>
+        <div class="msg"><span class="av av--sq" style="--hue:155"><i data-i="droplet"></i></span>
+          <div class="md grow">
+            <h5>Aptos Creek, 6 December</h5>
+            <p>Four of five gauges reported. Flow rose through the afternoon after 0.8 in of rain and peaked at the trestle at <code>8.6 cfs</code>.</p>
+            <ul><li><b>Trestle:</b> turbidity reached 44 NTU, above the 40 NTU review line.</li><li><b>Bridge Creek:</b> offline since 03:20. Last battery reading was 11%.</li></ul>
+            <blockquote>Storm flows above 8 cfs at the trestle should be re-sampled within 24 hours.</blockquote>
+            <p style="margin:0">I can <a href="#content">draft the re-sample task</a> for Marisol if you want.</p>
+          </div></div>
+        <div class="msg"><span class="av av--sq" style="--hue:155"><i data-i="droplet"></i></span><div class="row gap-2" style="height:28px"><i class="drop"></i><span class="c-3">Reading 3 gauges</span></div></div>
+      </div>
+    </article>
+    <article class="spec w5">
+      <header><h3>Code</h3><code>code_editor() · syntax_spans()</code></header>
+      <div class="stage"><div class="codeblk"><span class="ln">1</span><span class="k">use</span> rouge_widgets::{<span class="t">Material</span>, <span class="t">MaterialExt</span>, button};
+<span class="ln">2</span>
+<span class="ln">3</span>#[<span class="m">component</span>]
+<span class="ln">4</span><span class="k">fn</span> save_bar(dirty: <span class="t">Signal</span>&lt;<span class="t">bool</span>&gt;) -&gt; <span class="k">impl</span> <span class="t">View</span> {
+<span class="ln">5</span>    <span class="m">view!</span> {
+<span class="ln">6</span>        &lt;div flex items_center gap=<span class="t">Space</span>::X2
+<span class="ln">7</span>             material=<span class="t">Material</span>::SeaGlass&gt;
+<span class="ln">8</span>            &lt;text label muted&gt;{<span class="k">move</span> || status(dirty)}&lt;/text&gt;
+<span class="ln">9</span>            {button(<span class="s">"Save"</span>)
+<span class="ln">10</span>                .variant(<span class="t">ButtonVariant</span>::Primary)
+<span class="ln">11</span>                .ripple()}
+<span class="ln">12</span>        &lt;/div&gt;
+<span class="ln">13</span>    }
+<span class="ln">14</span>}</div>
+        <p class="note">Syntax colours are roles, not a separate palette: keywords take the accent, types info, strings warning.</p></div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Attachment</h3><code>file_card() · file_chip() · thumbnail()</code></header>
+      <div class="stage">
+        <div class="fcard"><span class="tile"><i data-i="file" class="i-l"></i></span><div class="col grow" style="gap:0"><b class="trunc" style="font-weight:500">trestle-survey-dec.pdf</b><span class="c-3 t-small">PDF · 2.4 MB</span></div><button class="ib ib--s" data-tip="Download"><i data-i="download"></i></button></div>
+        <div class="row gap-2"><span class="chip"><i data-i="file" class="i-s"></i>readings.csv</span><span class="chip"><i data-i="image" class="i-s"></i>north-footing.jpg</span></div>
+        <div class="row gap-2"><div class="thumb"></div><div class="thumb b"></div><div class="thumb thumb--s c"></div></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Link preview and web card</h3><code>link_preview() · web_card()</code></header>
+      <div class="stage">
+        <div class="card" style="padding:0;overflow:hidden"><div class="thumb b" style="width:100%;height:84px;border-radius:0;box-shadow:none"></div><div style="padding:10px 12px"><b style="font-weight:500">Seacliff State Beach tide predictions</b><p class="c-3 t-small">tidesandcurrents.example · Station 9413745</p></div></div>
+        <div class="card" style="padding:0;overflow:hidden"><div class="row nowrap gap-2" style="height:32px;padding:0 6px 0 10px;box-shadow:inset 0 -1px 0 var(--border-2)"><i data-i="globe" class="c-3"></i><span class="t-small c-2 grow trunc">county.example/permits/seacliff-bluff</span><button class="ib ib--s" data-tip="Open"><i data-i="expand"></i></button></div><div style="padding:12px;display:flex;flex-direction:column;gap:8px"><div class="skel" style="width:50%;animation:none"></div><div class="skel" style="width:86%"></div><div class="skel" style="width:72%"></div></div></div>
+      </div>
+    </article>
+    <article class="spec w4">
+      <header><h3>Profile card</h3><code>profile_card()</code></header>
+      <div class="stage center" style="align-items:center">
+        <div class="card col gap-2" style="width:100%;padding:18px;align-items:center;text-align:center">
+          <span class="av" style="--s:56px;--hue:255">DP<i class="pr"></i></span>
+          <div><div class="t-display" style="font-size:22px;line-height:28px">Dev Patel</div><div class="c-3 t-small">Hydrologist · Rio crew</div></div>
+          <div class="row gap-2 center"><span class="badge tone-accent">On site</span><span class="badge">PST</span></div>
+          <div class="row gap-2" style="align-self:stretch;margin-top:6px"><button class="btn btn--primary grow" data-ripple><i data-i="message"></i>Message</button><button class="ib" style="box-shadow:inset 0 0 0 1px var(--border-2)" data-tip="More"><i data-i="more"></i></button></div>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════ IN CONTEXT ═════════════ -->
+<section class="sec" id="context">
+  <header>
+    <h2><small>11 · In context</small>A morning on<br>Aptos Creek</h2>
+    <p>The same parts, assembled. Most of this window is Shore and Foam: flat, opaque, dry. Water shows up in exactly three places, the action bar floating over the table, the menu you open, and the button you press.</p>
+  </header>
+  <div class="win" style="height:620px">
+    <div class="wc"><button class="ib ib--s is-on" data-tip="Sidebar"><i data-i="sidebar"></i></button><div class="mbar" style="padding:0"><button data-pop="pop-demo">File</button><button data-pop="pop-demo">Edit</button><button data-pop="pop-demo">View</button></div><span class="wc__title">Aptos Creek survey</span><button class="ib ib--s" data-open="picker-live" data-tip="Search  ⌘K"><i data-i="search"></i></button><span class="wc__btns"><button class="ib ib--s"><i data-i="minus"></i></button><button class="ib ib--s"><i data-i="square"></i></button><button class="ib ib--s"><i data-i="x"></i></button></span></div>
+    <div style="display:grid;grid-template-columns:216px 1px minmax(0,1fr) 1px 288px;flex:1;min-height:0">
+      <aside style="background:var(--chrome);padding:8px;display:flex;flex-direction:column;gap:2px;min-height:0">
+        <div class="lr" style="margin-bottom:6px"><span class="av av--sq" style="--s:22px;--hue:155"><i data-i="trees" class="i-s"></i></span><b class="grow" style="font-weight:600">Nisene crew</b><i data-i="chev-down" class="c-3"></i></div>
+        <div class="lr"><i data-i="inbox"></i><span class="grow">Inbox</span><span class="count">3</span></div>
+        <div class="lr"><i data-i="star"></i><span class="grow">My sites</span></div>
+        <div class="lr is-sel"><i data-i="droplet" class="c-accent"></i><span class="grow" style="font-weight:500">Readings</span><span class="count count--quiet">42</span></div>
+        <div class="lr"><i data-i="file"></i><span class="grow">Reports</span></div>
+        <div class="shead" style="margin-top:10px">Watersheds<span class="grow"></span><button class="ib ib--s" style="width:20px;height:20px" aria-label="Add"><i data-i="plus" class="i-s"></i></button></div>
+        <div class="lr" aria-expanded="true"><i data-i="chev-right" class="chev"></i><span class="grow">Aptos Creek</span></div>
+        <div class="lr" style="--d:1"><i style="width:16px"></i><span class="grow">Trout Gulch</span><span class="dot"></span></div>
+        <div class="lr" style="--d:1"><i style="width:16px"></i><span class="grow">Bridge Creek</span><i data-i="alert" style="color:var(--warning)"></i></div>
+        <div class="lr" style="--d:1"><i style="width:16px"></i><span class="grow">Trestle</span></div>
+        <div class="lr" aria-expanded="false"><i data-i="chev-right" class="chev"></i><span class="grow">Valencia Creek</span></div>
+        <div class="lr" aria-expanded="false"><i data-i="chev-right" class="chev"></i><span class="grow">Soquel Creek</span></div>
+        <span class="grow"></span>
+        <div class="lr lr--tall" style="min-height:44px"><span class="av" style="--hue:290">AO<i class="pr" style="box-shadow:0 0 0 2px var(--chrome)"></i></span><span class="grow"><b style="font-weight:500">Ana Okafor</b><span>Syncing 2 readings</span></span><i class="drop"></i></div>
+      </aside>
+      <div class="handle"></div>
+      <section style="display:flex;flex-direction:column;min-width:0;min-height:0;position:relative">
+        <div class="row nowrap between" style="padding:12px 16px 0"><nav class="crumbs"><a href="#context">Aptos Creek</a><i data-i="chev-right" class="i-s"></i><b>Readings</b></nav>
+          <span class="row gap-2 nowrap"><div class="seg" data-ind><i class="ind"></i><button class="is-on"><i data-i="list"></i>List</button><button><i data-i="map"></i>Map</button></div><button class="btn btn--primary" data-ripple><i data-i="plus"></i>New reading</button></span></div>
+        <div class="row gap-2" style="padding:12px 16px 4px"><div class="in grow" style="min-width:160px"><i data-i="search"></i><input placeholder="Filter readings"></div><button class="chip is-on">Today <span class="n">5</span></button><button class="chip">Flagged <span class="n">1</span></button><button class="ib" data-pop="pop-demo" data-tip="More filters"><i data-i="filter"></i></button></div>
+        <div style="padding:0 6px;overflow:auto;flex:1">
+          <table class="tbl">
+            <thead><tr><th style="width:32px"><button class="chk" role="checkbox" aria-checked="mixed"></button></th><th>Site</th><th>Status</th><th class="r" style="color:var(--text)">Flow <i data-i="arrow-down" class="i-s"></i></th><th class="r">When</th></tr></thead>
+            <tbody>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Aptos Creek at the trestle</b></td><td><span class="badge tone-warn">Review</span></td><td class="r">8.6 cfs</td><td class="r c-3">09:52</td></tr>
+              <tr class="is-sel"><td><button class="chk" role="checkbox" aria-checked="true"></button></td><td><b style="font-weight:500">Trout Gulch</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">4.2 cfs</td><td class="r c-3">09:40</td></tr>
+              <tr class="is-sel"><td><button class="chk" role="checkbox" aria-checked="true"></button></td><td><b style="font-weight:500">Valencia Creek</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">2.8 cfs</td><td class="r c-3">09:15</td></tr>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Mangels Gulch</b></td><td><span class="badge">Draft</span></td><td class="r">1.1 cfs</td><td class="r c-3">08:58</td></tr>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Five Finger Falls</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">0.9 cfs</td><td class="r c-3">08:31</td></tr>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Maple Falls</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">0.7 cfs</td><td class="r c-3">08:02</td></tr>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Bridge Creek</b></td><td><span class="badge tone-err">Offline</span></td><td class="r c-3">no data</td><td class="r c-3">03:20</td></tr>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Hinckley Basin</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">0.4 cfs</td><td class="r c-3">Yesterday</td></tr>
+              <tr><td><button class="chk" role="checkbox" aria-checked="false"></button></td><td><b style="font-weight:500">Buzzard Lagoon</b></td><td><span class="badge tone-pos">Passed</span></td><td class="r">0.2 cfs</td><td class="r c-3">Yesterday</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div style="position:absolute;left:0;right:0;bottom:16px;display:flex;justify-content:center;pointer-events:none"><div class="abar m-seaglass" style="pointer-events:auto"><span class="t-label" style="padding:0 8px 0 10px">2 selected</span><span class="sep"></span><button class="btn btn--ghost btn--s" data-ripple><i data-i="check"></i>Approve</button><button class="btn btn--ghost btn--s" data-ripple><i data-i="user"></i>Assign</button><button class="btn btn--ghost btn--s" data-ripple><i data-i="download"></i>Export</button><span class="sep"></span><button class="ib ib--s" data-tip="Clear"><i data-i="x"></i></button></div></div>
+      </section>
+      <div class="handle"></div>
+      <aside style="padding:14px 16px;display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden">
+        <div class="row between nowrap"><div><div class="t-display" style="font-size:24px;line-height:28px">Trout Gulch</div><div class="c-3 t-small">Gauge TG-0042 · Aptos Creek</div></div><button class="ib ib--s" data-pop="pop-demo" aria-label="More"><i data-i="more"></i></button></div>
+        <div class="card row nowrap gap-4" style="padding:12px 14px"><svg class="ring" viewBox="0 0 36 36" style="--v:.42;width:44px;height:44px"><circle class="tr" cx="18" cy="18" r="14"/><circle class="ar" cx="18" cy="18" r="14"/></svg><div><div class="t-heading num">4.2 cfs</div><div class="c-3 t-small">42% of the 10 cfs alert line</div></div></div>
+        <div class="tabs" data-ind data-inset="10"><i class="ind"></i><button class="is-on">Activity</button><button>Details</button><button>Photos</button></div>
+        <div class="col gap-4 grow" style="min-height:0;overflow:hidden">
+          <div class="msg"><span class="av" style="--s:24px;--hue:255">D</span><div class="grow"><div class="row gap-2"><b style="font-weight:500">Dev Patel</b><span class="c-3 t-small">09:40</span></div><p class="c-2">Logged 4.2 cfs. Water is clear again after Sunday.</p></div></div>
+          <div class="msg"><span class="av" style="--s:24px;--hue:155">M</span><div class="grow"><div class="row gap-2"><b style="font-weight:500">Marisol Vega</b><span class="c-3 t-small">09:44</span></div><p class="c-2">Thanks. Approving this one and Valencia.</p></div></div>
+        </div>
+        <div class="composer composer--foam"><textarea rows="1" placeholder="Reply"></textarea><div class="row gap-1 nowrap"><button class="ib ib--s" aria-label="Attach"><i data-i="paperclip"></i></button><button class="ib ib--s" aria-label="Mention"><i data-i="at"></i></button><span class="grow"></span><button class="ib ib--s ib--fill" data-ripple aria-label="Send"><i data-i="arrow-up"></i></button></div></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════ MIGRATION ═════════════ -->
+<section class="sec" id="migration">
+  <header>
+    <h2><small>12 · From Rouge today</small>What changes,<br>what stays</h2>
+    <p>Aptos is a re-skin and four new effects, not a new widget set. Every builder in <code>rouge-widgets</code> keeps its name and props. The changes land in <code>UiPalette</code>, <code>Radii</code>, <code>Material</code>, <code>Pace</code> and three shaders.</p>
+  </header>
+  <div class="specs"><article class="spec"><div class="stage">
+    <table class="maptbl">
+      <thead><tr><th>Area</th><th>Rouge today</th><th>Aptos</th></tr></thead>
+      <tbody>
+        <tr><td>Themes</td><td class="c-2">One grey palette, accent swapped for Green, Blue, Rose</td><td>Nisene and Rio, each a full <code>UiPalette</code> for light and dark, with tinted neutrals</td></tr>
+        <tr><td>Roles</td><td class="c-2">20 roles</td><td>The same 20, plus <code>sunken</code>, <code>accent_hover</code>, <code>accent_tint</code>, <code>glass</code>, <code>deep</code></td></tr>
+        <tr><td>Radii</td><td class="c-2"><code>inner 4 · control 8 · floating 12</code></td><td><code>inner 6 · control 10 · panel 16 · window 22</code>, <code>floating_inset</code> 6</td></tr>
+        <tr><td>Control height</td><td class="c-2">24 · 28 · 44</td><td>24 · 32 · 44, rows 30</td></tr>
+        <tr><td>Material</td><td class="c-2"><code>Glass · GlassControl · Lens · Clear · Surface · Pigment · Bare</code></td><td><code>Shore · Foam · SeaGlass · Mist · Dew · Deep · Pigment · Bare</code>. Glass becomes SeaGlass, GlassControl becomes Mist, Lens and Clear merge into Dew, Surface splits into Shore and Foam, the scrim becomes a material</td></tr>
+        <tr><td>Shadows</td><td class="c-2"><code>BoxShadow::md()</code>, black</td><td>Four named steps mixed from <code>deep</code>: Rest, Raised, Floating, Overlay</td></tr>
+        <tr><td>Type</td><td class="c-2">Inter and Lilex, Display 20/28 semibold</td><td>Inter and Lilex, Heading 17/24, Display 28/34 in Newsreader</td></tr>
+        <tr><td>Pace</td><td class="c-2"><code>Press · Move · Enter · Exit · Layout · Gesture · Slide · Pop</code></td><td>The same eight, plus <code>Pour</code> (150 ms, 240 for dialogs and panels) with <code>Drain</code> (120 and 180) and a per-edge spring pair for Tension</td></tr>
+        <tr><td>Shaders</td><td class="c-2"><code>ripple.wgsl</code> floods ink, <code>shimmer.wgsl</code>, <code>sheen.wgsl</code></td><td><code>ripple.wgsl</code> becomes one refracting ring, shallow on controls and deeper on large surfaces. New <code>pour.wgsl</code> on <code>Inputs::BACKDROP</code>, one falling sheet shared by menus, dialogs and side panels. <code>shimmer</code> slows to a swell. <code>sheen</code> is retired</td></tr>
+        <tr><td>Spinner</td><td class="c-2">Rotating arc</td><td>Two rings spreading from a point</td></tr>
+        <tr><td>Selection</td><td class="c-2">Indicator slides with <code>Pace::Move</code></td><td>Indicator stretches: leading edge 180 ms, trailing edge 340 ms</td></tr>
+      </tbody>
+    </table>
+  </div></article></div>
+</section>
+</main>
+</div>
+
+<!-- ═════════════ Live overlays ═════════════ -->
+<div class="pop" id="pop-demo" hidden tabindex="-1" role="menu">
+  <div class="pop__water m-seaglass"></div>
+  <div class="pop__body menu">
+    <button class="mi" role="menuitem"><i data-i="plus"></i>New reading<span class="hint">⌘N</span></button>
+    <button class="mi" role="menuitem"><i data-i="edit"></i>Rename<span class="hint">F2</span></button>
+    <button class="mi" role="menuitem"><i data-i="copy"></i>Duplicate<span class="hint">⌘D</span></button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><i data-i="eye"></i>Show on map<i data-i="check" class="tick"></i></button>
+    <button class="mi" role="menuitem"><i data-i="download"></i>Export readings</button>
+    <button class="mi" role="menuitem" aria-disabled="true"><i data-i="folder"></i>Move to</button>
+    <div class="msep"></div>
+    <button class="mi is-danger" role="menuitem"><i data-i="trash"></i>Delete site<span class="hint">⌘⌫</span></button>
+  </div>
+</div>
+<div class="pop" id="pop-select" hidden tabindex="-1" role="listbox" data-match>
+  <div class="pop__water m-seaglass"></div>
+  <div class="pop__body menu" style="min-width:0">
+    <button class="mi" role="option" data-option>Aptos Creek<i data-i="check" class="tick"></i></button>
+    <button class="mi" role="option" data-option>Valencia Creek</button>
+    <button class="mi" role="option" data-option>Soquel Creek</button>
+    <button class="mi" role="option" data-option>Trout Gulch</button>
+    <button class="mi" role="option" data-option>Corralitos Creek</button>
+  </div>
+</div>
+<div class="pop" id="pop-cal" hidden tabindex="-1" role="dialog" aria-label="Choose a date">
+  <div class="pop__water m-seaglass"></div>
+  <div class="pop__body cal">
+    <div class="row between nowrap" style="margin-bottom:8px"><b class="t-title" style="padding-left:6px">December 2026</b><span class="row gap-1 nowrap"><button class="ib ib--s" aria-label="Previous month"><i data-i="chev-left"></i></button><button class="ib ib--s" aria-label="Next month"><i data-i="chev-right"></i></button></span></div>
+    <div class="cal__grid" id="cal-grid"></div>
+  </div>
+</div>
+
+<div class="layer" id="modal-live" hidden>
+  <div class="layer__scrim m-deep" data-close></div>  <div class="dlg" role="dialog" aria-modal="true" aria-label="New survey site">
+    <div class="row between nowrap"><h4>New survey site</h4><button class="ib ib--s" aria-label="Close" data-close><i data-i="x"></i></button></div>
+    <p>Sites group the readings, photos and notes taken at one place on the creek.</p>
+    <div class="field"><label>Name</label><div class="in"><input value="Maple Falls"></div></div>
+    <div class="field"><label>Notes</label><div class="in" style="padding:8px 10px"><textarea rows="2" placeholder="Access, hazards, where to park"></textarea></div></div>
+    <footer><button class="btn btn--ghost" data-close>Cancel</button><button class="btn btn--primary" data-close data-ripple>Create site</button></footer>
+  </div>
+</div>
+<div class="layer" id="alert-live" hidden>
+  <div class="layer__scrim m-deep"></div>  <div class="dlg dlg--alert" role="alertdialog" aria-modal="true" aria-label="Delete 12 readings?">
+    <h4>Delete 12 readings?</h4><p>They will be removed from every report. This cannot be undone.</p>
+    <footer><button class="btn btn--secondary" data-close>Cancel</button><button class="btn btn--danger" data-close data-ripple>Delete</button></footer>
+  </div>
+</div>
+<div class="layer" id="picker-live" hidden style="place-items:start center;padding-top:14vh">
+  <div class="layer__scrim m-deep" data-close></div>  <div class="picker m-seaglass dlg" style="padding:0;gap:0;background:rgb(var(--glass)/.74)" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="picker__q"><i data-i="search" class="c-3"></i><input placeholder="Search sites, readings and actions" id="picker-q" aria-label="Search"><span class="kbd">Esc</span></div>
+    <div class="menu" style="min-width:0" id="picker-list"></div>
+    <div class="picker__foot"><span class="row gap-1"><span class="keys"><span class="kbd">↑</span><span class="kbd">↓</span></span> move</span><span class="row gap-1"><span class="kbd">↵</span> open</span><span class="grow"></span><span id="picker-n"></span></div>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="aptos/aptos.js"></script>
+<script>
+(() => {
+'use strict';
+const { $, $$, root, reduced, chromium, cssv, OUT, I, hydrate, place, placeAll, ripple, Pop, Layer, setting } = Aptos;
+
+/* ── Generated specimens ── */
+const ROLES = [['canvas','Canvas'],['chrome','Chrome'],['surface','Surface · Elevated'],['input','Input'],['sunken','Sunken','new'],['hover','Surface hover'],['selected','Surface selected'],['text','Text'],['text-2','Text secondary'],['text-3','Text muted'],['border','Border'],['border-2','Border subtle'],['accent','Accent'],['accent-hover','Accent hover','new'],['accent-tint','Accent tint','new'],['accent-fg','Accent foreground'],['info','Info'],['positive','Positive'],['warning','Warning'],['destructive','Destructive'],['glass','Glass','new'],['deep','Deep','new']];
+function swatches() {
+  const cs = getComputedStyle(root);
+  $('#swatches').innerHTML = ROLES.map(([v, name, isNew]) => {
+    const raw = cs.getPropertyValue('--' + v).trim();
+    const triple = v === 'glass' || v === 'deep';
+    const val = triple ? raw.split(' ').join(', ') : v === 'accent-tint' ? 'accent at 12%' : raw.replace(/rgb\((\d+) (\d+) (\d+)\s*\/\s*([.\d]+)\)/, (m, r, g, b, a) => `${r}, ${g}, ${b} at ${Math.round(a * 100)}%`);
+    return `<div><i style="background:${triple ? `rgb(var(--${v}))` : `var(--${v})`}"></i><b>${name}${isNew ? ' <span class="badge tone-accent" style="height:16px;padding:0 5px">new</span>' : ''}</b><code>${val}</code></div>`;
+  }).join('');
+}
+function minis() {
+  $('#minis').innerHTML = [['nisene','light','Nisene','Light'],['nisene','dark','Nisene','Dark'],['rio','light','Rio','Light'],['rio','dark','Rio','Dark']].map(([t, m, a, b]) =>
+    `<button class="mini" data-theme="${t}" data-mode="${m}"><span class="row between nowrap"><b style="font:500 18px/22px var(--display)">${a}</b><span class="t-caption c-3">${b}</span></span>
+      <span class="row gap-1 nowrap"><i style="width:18px;height:18px;border-radius:6px;background:var(--chrome);box-shadow:inset 0 0 0 1px var(--border-2)"></i><i style="width:18px;height:18px;border-radius:6px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--border-2)"></i><i style="width:18px;height:18px;border-radius:6px;background:var(--accent)"></i><i style="width:18px;height:18px;border-radius:6px;background:var(--text)"></i></span>
+      <span class="row gap-2 nowrap"><span class="btn btn--primary btn--s">Save</span><span class="badge tone-accent">Active</span></span>
+      <span class="t-small c-2">Flow 4.2 cfs</span></button>`).join('') +
+    `<p class="note" style="grid-column:span 2">Nisene is the redwood creek of Nisene Marks: fern greens on fog. Rio is Rio Del Mar: bay blue on sea mist, with sand in the scenery only. Neutrals are tinted toward each theme's water so greys never look borrowed.</p>`;
+}
+function iconGrid() {
+  $('#icons').innerHTML = Object.keys(I).slice(0, 64).map(n => `<i data-i="${n}" title="${n}"></i>`).join('');
+}
+function calendar() {
+  const first = new Date(2026, 11, 1), lead = (first.getDay() + 6) % 7;
+  let h = ['M','T','W','T','F','S','S'].map(d => `<span>${d}</span>`).join('');
+  for (let i = 0; i < 35; i++) {
+    const d = new Date(2026, 11, 1 - lead + i), out = d.getMonth() !== 11;
+    h += `<button class="${out ? 'out' : ''}${!out && d.getDate() === 7 ? ' today is-on' : ''}" data-day="${d.toDateString()}">${d.getDate()}</button>`;
+  }
+  $('#cal-grid').innerHTML = h;
+}
+
+/* ── Settings ── */
+const params = new URLSearchParams(location.search);
+let waters = [];
+document.addEventListener('aptos:setting', () => {
+  $$('.mini').forEach(m => m.classList.toggle('is-on', m.dataset.theme === root.dataset.theme && m.dataset.mode === root.dataset.mode));
+  $$('[data-themed-text]').forEach(el => el.textContent = el.dataset.themedText.split('|')[root.dataset.theme === 'rio' ? 1 : 0]);
+  swatches();
+  $$('[data-alpha]').forEach(el => el.textContent = Math.round(cssv(root, '--a-' + el.dataset.alpha) * 100));
+  waters.forEach(w => w.retheme());
+});
+
+/* ── Search picker ── */
+const PICKS = [['droplet','Trout Gulch','Aptos Creek'],['droplet','Trout Gulch, upper fork','Aptos Creek'],['droplet','Valencia Creek at the culvert','Valencia Creek'],['droplet','Five Finger Falls','Aptos Creek'],['waves','Seacliff pier','Tide station'],['user','Marisol Vega','Field lead'],['user','Dev Patel','Hydrologist'],['plus','New reading','⌘N'],['download','Export readings as CSV',''],['moon','Switch to dark mode',''],['waves','Switch theme to Rio','']];
+let pickAt = 0;
+function picker(q) {
+  const list = PICKS.filter(p => p[1].toLowerCase().includes(q.toLowerCase())).slice(0, 7);
+  pickAt = Math.min(pickAt, Math.max(0, list.length - 1));
+  $('#picker-list').innerHTML = list.length ? list.map((p, i) => `<div class="lr${i === pickAt ? ' is-focus' : ''}" data-pick="${p[1]}"><i data-i="${p[0]}"></i><span class="grow">${p[1]}</span><small>${p[2]}</small></div>`).join('') : `<div class="empty" style="padding:28px"><p>Nothing matches “${q.replace(/[<&]/g, '')}”.</p></div>`;
+  hydrate($('#picker-list'));
+  $('#picker-n').textContent = list.length + (list.length === 1 ? ' result' : ' results');
+  return list;
+}
+function pick(name) {
+  Layer.close();
+  if (name === 'Switch to dark mode') setting('mode', 'dark');
+  else if (name === 'Switch theme to Rio') setting('theme', 'rio');
+  else toast('pos', 'Opened', name);
+}
+
+/* ── Toasts ── */
+const TOASTS = { pos: ['check-circle', 'Reading saved', 'Trout Gulch, 4.2 cfs at 09:40', 'Undo'], warn: ['alert', 'Gauge offline', 'Bridge Creek has not reported for 6 hours', 'View'], err: ['x-circle', 'Upload failed', '3 photos were too large', 'Retry'] };
+function toast(kind, title, detail) {
+  const d = TOASTS[kind];
+  Aptos.toast({ tone: kind, icon: d[0], title: title || d[1], detail: detail || d[2], action: title ? 'Dismiss' : d[3] });
+}
+
+/* ── Hero water: a fragment shader, the one place water is allowed to be ambient ── */
+const FRAG = `precision highp float;
+uniform vec2 uR;uniform float uS,uT,uK,uD,uCalm;uniform vec3 c0,c1,c2,c3;uniform vec4 uP[6];
+float caus(vec2 p,float t){vec2 i=p;float c=1.;for(int n=0;n<4;n++){float tt=t*(1.-3.5/float(n+1));i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));c+=1./length(vec2(p.x/(sin(i.x+tt)/.005),p.y/(cos(i.y+tt)/.005)));}c=1.17-pow(c/4.,1.4);return pow(abs(c),8.);}
+float drops(vec2 p){float h=0.;for(int i=0;i<6;i++){float age=uT-uP[i].z;if(uP[i].w>0.&&age>0.&&age<9.){float r=length(p-uP[i].xy);float x=r-age*1.05;h+=uP[i].w*exp(-x*x*5.)*exp(-age*.5)*sin(x*13.)/(1.+r*.6);}}return h;}
+float H(vec2 p){float t=uT;
+  float pool=.05*sin(p.x*1.3+t*.25+1.2*sin(p.y*.9-t*.15))+.04*sin(p.y*1.7-t*.2+sin(p.x*1.1+t*.1));
+  float sea=.13*sin(p.y*1.6-t*.5+.9*sin(p.x*.45+t*.07))+.06*sin(p.y*3.1-t*.8+p.x*.6)+.035*sin(p.x*2.2+p.y*1.1+t*.3);
+  return mix(pool,sea,uK)*mix(1.,.6,uCalm)+drops(p)*.05;}
+void main(){
+  vec2 px=vec2(gl_FragCoord.x,uR.y*uS-gl_FragCoord.y)/uS;vec2 p=px/120.;
+  float e=.02;float h=H(p);vec2 g=(vec2(H(p+vec2(e,0.)),H(p+vec2(0.,e)))-h)/e;
+  vec3 n=normalize(vec3(-g,1.));
+  vec2 uv=px/uR;vec2 q=p+n.xy*.45;
+  float k=caus(q*2.3-250.,uT*.3);
+  float v=uv.y*.7+.16*sin(q.x*.35+1.)+.12*sin(q.y*.5+q.x*.2+2.);
+  vec3 a=mix(c1,c0,smoothstep(-.1,1.,v));
+  a=mix(a,c2,.5*smoothstep(1.,0.,length((uv-vec2(.74,.2)+n.xy*.05)*vec2(1.5,1.1))));
+  a=mix(a,c3,k*mix(.3,.14,uD));
+  float d=uv.y+n.y*.1+.035*sin(q.x*.8+uT*.1);
+  vec3 b=mix(c0,c1,smoothstep(0.,.62,d));
+  b=mix(b,c2,smoothstep(.5,1.,d)*.9);
+  b=mix(b,c3,k*mix(.1,.4,smoothstep(.2,.9,d))*mix(1.,.45,uD));
+  float wash=.86+.035*sin(uT*.4)+.03*sin(q.x*.7+uT*.13);
+  float lace=smoothstep(.2,.7,caus(q*3.6-250.,uT*.2+4.))*smoothstep(wash-.14,wash+.04,d)+smoothstep(wash+.02,wash+.12,d);
+  b=mix(b,c3,clamp(lace,0.,1.)*mix(.8,.34,uD));
+  vec3 col=mix(a,b,uK);
+  float sh=dot(n.xy,normalize(vec2(.45,.9)));
+  col=mix(col,c3,clamp(-sh*2.,0.,1.)*mix(.42,.2,uD));
+  col*=1.-clamp(sh*2.,0.,1.)*.2;
+  gl_FragColor=vec4(col,1.);}`;
+function Water(canvas) {
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+  if (!gl) { canvas.style.display = 'none'; return null; }
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(s)); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'a'); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const U = n => gl.getUniformLocation(prog, n);
+  const calm = canvas.hasAttribute('data-calm');
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  let W = 1, Hh = 1, S = 1, T = +(params.get('t') || 20), last = 0, vis = false, raf = 0, curC = null, tgt = null, nextDrop = 1.5;
+  const drops = new Float32Array(24); let di = 0;
+  const api = {
+    drop(x, y, a, age = 0) { drops.set([x / 120, y / 120, T - age, a], di * 4); di = (di + 1) % 6; kick(); },
+    retheme() { tgt = [...['--w-deep', '--w-mid', '--w-lite', '--w-glint'].flatMap(v => hex(cssv(canvas, v))), root.dataset.theme === 'rio' ? 1 : 0, root.dataset.mode === 'dark' ? 1 : 0]; if (!curC) curC = [...tgt]; kick(); },
+    resize() { const r = canvas.getBoundingClientRect(); W = Math.max(1, r.width); Hh = Math.max(1, r.height); S = Math.min(devicePixelRatio || 1, 1.5) * (calm ? .6 : .8); canvas.width = Math.round(W * S); canvas.height = Math.round(Hh * S); gl.viewport(0, 0, canvas.width, canvas.height); kick(); },
+  };
+  function kick() { if (!raf && vis) raf = requestAnimationFrame(frame); }
+  function frame(now) {
+    raf = 0; if (!vis || !curC) return;
+    const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
+    const still = reduced() || params.has('still');
+    if (!still) T += dt * (calm ? .6 : 1);
+    const k = 1 - Math.exp(-dt * 5); let moving = false;
+    for (let i = 0; i < curC.length; i++) { const d = tgt[i] - curC[i]; if (Math.abs(d) > .002) { curC[i] += d * (still ? 1 : k); moving = true; } else curC[i] = tgt[i]; }
+    if (!still && T > nextDrop && (calm || curC[12] < .5)) { api.drop(W * (.15 + Math.random() * .7), Hh * (.12 + Math.random() * .7), .5 + Math.random() * .5); nextDrop = T + (calm ? 3.5 : 2.2) + Math.random() * 2.5; }
+    gl.uniform2f(U('uR'), W, Hh); gl.uniform1f(U('uS'), S); gl.uniform1f(U('uT'), T); gl.uniform1f(U('uK'), curC[12]); gl.uniform1f(U('uD'), curC[13]); gl.uniform1f(U('uCalm'), calm ? 1 : 0);
+    ['c0', 'c1', 'c2', 'c3'].forEach((n, i) => gl.uniform3f(U(n), curC[i * 3], curC[i * 3 + 1], curC[i * 3 + 2]));
+    gl.uniform4fv(U('uP[0]'), drops);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!still || moving) kick();
+  }
+  new IntersectionObserver(es => { vis = es[0].isIntersecting; last = 0; kick(); }).observe(canvas);
+  new ResizeObserver(() => api.resize()).observe(canvas);
+  api.resize(); api.retheme();
+  return api;
+}
+
+/* ── Events ── */
+document.addEventListener('click', e => {
+  const t = e.target;
+  const mini = t.closest('.mini'); if (mini) { setting('theme', mini.dataset.theme); setting('mode', mini.dataset.mode); return; }
+  const tst = t.closest('[data-toast]'); if (tst) return toast(tst.dataset.toast);
+  const pk = t.closest('[data-pick]'); if (pk) return pick(pk.dataset.pick);
+  const day = t.closest('.cal__grid button'); if (day) { $$('.cal__grid button').forEach(b => b.classList.toggle('is-on', b === day)); $('[data-cal-label]').textContent = new Date(day.dataset.day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); return Pop.close(); }
+  const opt = t.closest('[data-option]'); if (opt) { $$('[data-option] .tick').forEach(k => k.remove()); opt.insertAdjacentHTML('beforeend', '<i data-i="check" class="tick"></i>'); hydrate(opt); $('[data-select-label]').textContent = opt.firstChild.textContent; return Pop.close(); }
+  if (t.closest('#prog-btn')) { const p = $('#prog'), v = (parseInt(p.style.getPropertyValue('--p')) + 12) % 112; const n = Math.min(100, v); p.style.setProperty('--p', n + '%'); $('#prog-out').textContent = n + '%'; return; }
+  const cp = t.closest('#copy-btn');
+  if (cp && !cp.dataset.busy) { cp.dataset.busy = 1; const span = $('span', cp), was = span.textContent; span.textContent = 'Copied'; cp.style.color = 'var(--positive)'; setTimeout(() => { span.textContent = was; cp.style.color = ''; delete cp.dataset.busy; }, 1400); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return Layer.cur ? Layer.close() : Layer.open('picker-live'); }
+  if (Layer.cur?.id === 'picker-live' && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
+    e.preventDefault();
+    const list = picker($('#picker-q').value);
+    if (e.key === 'Enter') return list[pickAt] && pick(list[pickAt][1]);
+    pickAt = (pickAt + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % Math.max(1, list.length); picker($('#picker-q').value);
+  }
+});
+$('#picker-q').addEventListener('input', e => { pickAt = 0; picker(e.target.value); });
+$('#picker-live').addEventListener('aptos:open', () => picker(''));
+{
+  const hold = $('#hold'); let timer;
+  hold.addEventListener('pointerdown', () => { timer = setTimeout(() => { const s = $('span', hold), was = s.textContent; s.textContent = '12 readings deleted'; hold.classList.add('is-disabled'); setTimeout(() => { s.textContent = was; hold.classList.remove('is-disabled'); }, 1800); }, 1100); });
+  for (const n of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(n, () => clearTimeout(timer));
+}
+
+/* ── Boot ── */
+minis(); iconGrid(); calendar(); hydrate();
+waters = $$('canvas[data-water]').map(Water).filter(Boolean);
+for (const k of ['theme', 'mode', 'motion']) setting(k, root.dataset[k]);
+$$('.wheel').forEach((w, i) => w.scrollTop = [64, 32, 0][i] || 0);
+{
+  const hero = $('#hero'), cv = $('canvas', hero), w = waters[0]; let lastMove = 0;
+  const at = (e, a) => { if (!w || e.target !== cv) return; const r = cv.getBoundingClientRect(); w.drop(e.clientX - r.left, e.clientY - r.top, a); };
+  hero.addEventListener('pointerdown', e => at(e, 1.2));
+  hero.addEventListener('pointermove', e => { if (e.timeStamp - lastMove > 160) { lastMove = e.timeStamp; at(e, .32); } });
+}
+{
+  const links = $$('.side a'), byId = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
+  const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { links.forEach(a => a.classList.remove('is-on')); byId.get(en.target.id === 'hero' ? 'top' : en.target.id)?.classList.add('is-on'); } }), { rootMargin: '-30% 0px -65% 0px' });
+  $$('.sec, #hero').forEach(s => io.observe(s));
+}
+window.aptos = { ripple, Pop, Layer, toast, setting, waters };
+})();
+</script>
+</body>
+</html>

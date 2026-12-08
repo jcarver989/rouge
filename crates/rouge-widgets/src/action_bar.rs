@@ -115,7 +115,7 @@ impl View for ActionBar {
                             let height = size.size().height;
                             if height > 0.0 { bottom() + height } else { 0.0 }
                         });
-                        view! { <div absolute inset=0.0 material=Material::Glass/> }
+                        view! { <div absolute inset=0.0 material=Material::SeaGlass/> }
                     }
                 </show>
                 {actions}

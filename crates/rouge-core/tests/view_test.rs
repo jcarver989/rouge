@@ -7,9 +7,10 @@ use rouge_core::testing::{
 };
 use rouge_core::view;
 use rouge_core::{
-    BackdropBlur, BackgroundShape, BlendMode, Blur, Color, ColorMatrix, Cursor, Div, FocusPolicy,
-    Keyframes, LayoutTransition, Mask, Point, PointerButton, Pose, Rect, SpanStyle, Spring,
-    StyleDelta, Styled, Timing, Underline, View, div, dynamic, rich_text, show, text,
+    BackdropBlur, BackgroundShape, BlendMode, Blur, Color, ColorMatrix, Cursor, Div, Ease,
+    FocusPolicy, Keyframes, LayoutTransition, Mask, Point, PointerButton, Pose, Rect, SpanStyle,
+    Spring, StyleDelta, Styled, Timing, Tween, Underline, View, div, dynamic, rich_text, show,
+    text,
 };
 use rouge_reactive::{Signal, signal, stored, use_context};
 use rouge_render::headless::Image;
@@ -497,6 +498,46 @@ fn declared_keyframes_play_in_the_compositor_and_stop_after_their_duration() -> 
         positions.len() <= 42 && ui.next_frame() != Wake::Now,
         "and stop after their duration: {}",
         positions.len()
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_trailing_edge_holds_back_so_a_moving_layer_stretches_and_then_lets_go() -> TestResult {
+    let pushed = signal(false);
+    let mut ui = TestUi::canvas(move || {
+        let moved = div()
+            .size(20.0)
+            .bg(Color::RED)
+            .ml(move || if pushed.get() { 100.0 } else { 0.0 })
+            .layout_transition(
+                LayoutTransition::new(LINEAR)
+                    .size()
+                    .trailing(Tween::new(2.0).ease(Ease::Linear)),
+            );
+        div().size_full().child(moved)
+    });
+    let width = |ui: &mut TestUi| -> Result<u32, TestError> {
+        let image = ui.render()?;
+        Ok((0..image.width)
+            .filter(|x| image.pixel(*x, 10) == RED)
+            .count() as u32)
+    };
+    assert_eq!(width(&mut ui)?, 20);
+
+    pushed.set(true);
+    ui.run(1.0);
+    assert_eq!(ui.first_x(RED, 10)?, 50, "the trailing edge is halfway");
+    assert_eq!(width(&mut ui)?, 70, "while the leading edge has arrived");
+    ui.run(1.1);
+    assert_eq!((ui.first_x(RED, 10)?, width(&mut ui)?), (100, 20));
+
+    pushed.set(false);
+    ui.run(1.0);
+    assert_eq!(
+        (ui.first_x(RED, 10)?, width(&mut ui)?),
+        (0, 70),
+        "going back, the other edge leads"
     );
     Ok(())
 }

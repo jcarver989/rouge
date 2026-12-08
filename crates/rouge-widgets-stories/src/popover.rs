@@ -14,7 +14,7 @@ const PLACEMENTS: [Placement; 4] = [
     Placement::Right,
     Placement::Left,
 ];
-const MATERIALS: [Material; 3] = [Material::Glass, Material::Surface, Material::Clear];
+const MATERIALS: [Material; 3] = [Material::SeaGlass, Material::Foam, Material::Dew];
 const PANEL_WIDTH: f32 = 240.0;
 
 pub(crate) fn stories(stories: Stories) -> Stories {
@@ -27,7 +27,7 @@ pub(crate) fn stories(stories: Stories) -> Stories {
 fn popover_playground(controls: Controls) -> impl View {
     let open = controls.bool("open", false);
     let placement = controls.choice("placement", PLACEMENTS, Placement::Below);
-    let material = controls.choice("material", MATERIALS, Material::Glass);
+    let material = controls.choice("material", MATERIALS, Material::SeaGlass);
     dynamic(move || {
         let trigger = button("Details")
             .variant(ButtonVariant::Secondary)
@@ -96,7 +96,7 @@ fn mention(spot: Anchor, hovered: Signal<bool>) -> impl View {
 fn hover_card_playground(controls: Controls) -> impl View {
     let pinned = controls.bool("open", true);
     let placement = controls.choice("placement", PLACEMENTS, Placement::Below);
-    let material = controls.choice("material", MATERIALS, Material::Glass);
+    let material = controls.choice("material", MATERIALS, Material::SeaGlass);
     let (spot, hovered) = (anchor(), signal(false));
     let card = dynamic(move || {
         hover_card(

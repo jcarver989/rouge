@@ -63,7 +63,7 @@ fn context_menu_playground(controls: Controls) -> impl View {
     let menu = dynamic(move || {
         let area = view! {
             <div test_id="area" flex col items_center justify_center gap=Space::X1 w=AREA_WIDTH h=AREA_HEIGHT
-                 rounded=Radius::Floating border=1.0 border_color=Role::Border bg=Role::Elevated>
+                 rounded=Radius::Panel border=1.0 border_color=Role::Border bg=Role::Elevated>
                 <text label primary>"Soft Machinery"</text>
                 <muted_text>"Right-click, or press and hold"</muted_text>
             </div>

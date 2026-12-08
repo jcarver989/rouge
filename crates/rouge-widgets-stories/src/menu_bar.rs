@@ -34,11 +34,11 @@ fn playground(controls: Controls) -> impl View {
 fn window(menus: Vec<Menu>, content: impl View) -> impl View {
     view! {
         <div relative w_full max_w=WIDTH h=HEIGHT>
-            <div flex col size_full rounded=Radius::Floating overflow_hidden mask=Mask::shape() bg=Role::Canvas>
+            <div flex col size_full rounded=Radius::Panel overflow_hidden mask=Mask::shape() bg=Role::Canvas>
                 {menu_bar(menus).border_b(1.0).border_color(Role::BorderSubtle)}
                 {content}
             </div>
-            <div absolute inset=0.0 pass_through rounded=Radius::Floating border=1.0 border_color=Role::Border/>
+            <div absolute inset=0.0 pass_through rounded=Radius::Panel border=1.0 border_color=Role::Border/>
         </div>
     }
 }

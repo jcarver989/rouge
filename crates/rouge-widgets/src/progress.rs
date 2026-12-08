@@ -6,6 +6,7 @@ use rouge_core::{
     Styled, Theme, View, auto, canvas, component, div, pct, view,
 };
 use std::f32::consts::{FRAC_PI_2, TAU};
+use std::rc::Rc;
 
 pub struct Separator {
     vertical: bool,
@@ -116,34 +117,28 @@ fn arc(center: Point, radius: f32, share: f32) -> Path {
 
 const RING_STROKE: f32 = 0.125;
 const ARC_STEPS: f32 = 64.0;
-const ORBIT_STROKE: f32 = 1.5;
-const ORBIT_SHARE: f32 = 0.25;
-const ORBIT_TRACK_ALPHA: f32 = 0.18;
-const ORBIT_SECONDS: f32 = 1.2;
+const RIPPLE_STROKE: f32 = 1.5;
+const RIPPLE_SECONDS: f32 = 1.8;
+const RIPPLE_START: f32 = 0.12;
+const RIPPLE_SHOWN: f32 = 0.18;
+const RIPPLE_HALFWAY: f32 = 0.5;
 
 pub struct Spinner {
-    track: Prop<Fill>,
-    arc: Prop<Fill>,
+    color: Prop<Fill>,
     style: StyleDelta,
 }
 
 #[component]
 pub fn spinner() -> Spinner {
     Spinner {
-        track: Prop::Static(Fill::Role(Role::Text)),
-        arc: Prop::Static(Fill::Role(Role::Accent)),
+        color: Prop::Static(Fill::Role(Role::Accent)),
         style: StyleDelta::default(),
     }
 }
 
 impl Spinner {
-    pub fn track<T>(mut self, track: impl IntoProp<Fill, T>) -> Self {
-        self.track = track.into_prop();
-        self
-    }
-
-    pub fn arc<T>(mut self, arc: impl IntoProp<Fill, T>) -> Self {
-        self.arc = arc.into_prop();
+    pub fn color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
+        self.color = color.into_prop();
         self
     }
 }
@@ -156,35 +151,66 @@ impl DelegateStyle for Spinner {
 
 impl View for Spinner {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (track, arc_color, theme) = (self.track, self.arc, Theme::current());
-        let ring = canvas(move |painter| {
-            let bounds = painter.size();
-            let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-            let radius = (bounds.width.min(bounds.height) - ORBIT_STROKE) / 2.0;
-            let track = theme.resolve(track.get()).with_alpha(ORBIT_TRACK_ALPHA);
-            painter.stroke(&arc(center, radius, 1.0), ORBIT_STROKE, track);
-            painter.stroke_round(
-                &arc(center, radius, ORBIT_SHARE),
-                ORBIT_STROKE,
-                theme.resolve(arc_color.get()),
-            );
-        })
-        .size_full();
-        let spin = Keyframes::new()
-            .at(0.0, |pose| pose.rotate(0.0))
-            .at(1.0, |pose| pose.rotate(360.0))
-            .duration(ORBIT_SECONDS)
-            .ease(Ease::Linear)
-            .repeat();
-        let rotor = view! {
+        let theme = Theme::current();
+        let moving = MotionScale::current() == MotionScale::Full;
+        let color = Rc::new(self.color);
+        let rings = [0.0, RIPPLE_HALFWAY].map(|phase| {
+            let color = Rc::clone(&color);
+            canvas(move |painter| {
+                let bounds = painter.size();
+                let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+                let radius = (bounds.width.min(bounds.height) - RIPPLE_STROKE) / 2.0;
+                painter.stroke(
+                    &arc(center, radius, 1.0),
+                    RIPPLE_STROKE,
+                    theme.resolve(color.get()),
+                );
+            })
+            .element(|ring| {
+                let ring = ring.absolute().inset(0.0);
+                if moving {
+                    ring.animate(spreading(phase))
+                } else {
+                    ring.scale(1.0 - phase)
+                }
+            })
+        });
+        let root = view! {
             <div role=AccessRole::ProgressIndicator access_label="Loading"
-                 flex_none size=ICON_SIZE_LARGE>{ring}</div>
+                 relative flex_none size=ICON_SIZE_LARGE>{..rings}</div>
         };
-        let rotor = self.style.apply(rotor);
-        if MotionScale::current() == MotionScale::Full {
-            rotor.animate(spin).build(cx);
-        } else {
-            rotor.build(cx);
-        }
+        self.style.apply(root).build(cx);
     }
+}
+
+fn spreading(phase: f32) -> Keyframes {
+    let spread = |at: f32| RIPPLE_START + (1.0 - RIPPLE_START) * at;
+    let shown = |at: f32| {
+        if at < RIPPLE_SHOWN {
+            at / RIPPLE_SHOWN
+        } else {
+            (1.0 - at) / (1.0 - RIPPLE_SHOWN)
+        }
+    };
+    let mut stops = vec![0.0, RIPPLE_SHOWN, 1.0];
+    if phase > 0.0 {
+        stops = vec![
+            phase,
+            1.0,
+            1.0 + f32::EPSILON,
+            1.0 + RIPPLE_SHOWN,
+            1.0 + phase,
+        ];
+    }
+    stops
+        .into_iter()
+        .fold(Keyframes::new(), |frames, at| {
+            let within = if at > 1.0 { at - 1.0 } else { at };
+            frames.at(at - phase, move |pose| {
+                pose.scale(spread(within)).opacity(shown(within))
+            })
+        })
+        .duration(RIPPLE_SECONDS)
+        .ease(Ease::Linear)
+        .repeat()
 }

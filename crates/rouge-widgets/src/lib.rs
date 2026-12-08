@@ -18,6 +18,7 @@ mod data_table;
 mod date_picker;
 mod dock;
 mod effects;
+mod elevation;
 mod emoji;
 mod fab;
 mod field;
@@ -92,18 +93,21 @@ pub use components::{
     Backdrop, Button, CheckModel, CheckState, Checkbox, ControlSize, Disclosure, IconButton,
     ListRow, Modal, RowAction, SectionHeader, Segment, SegmentedControl, activate, backdrop,
     button, checkbox, disclosure, empty_state, icon_button, list_row, modal, muted_text,
-    notification, row_action, section_header, segment, segmented_control,
+    notification, rippling, row_action, section_header, segment, segmented_control,
 };
 pub use composer::{Composer, ComposerDraft, ComposerMessage, composer};
 pub use data_table::{Column, DataTable, Sort, column, data_table};
 pub use date_picker::{Date, DatePicker, date_picker};
-pub use effects::bundled_effects;
+pub use effects::{Pour, Stream, bundled_effects, drained, poured};
+pub use elevation::{Elevation, ElevationExt};
 pub use emoji::emoji_picker;
 pub use fab::{Fab, fab};
 pub use field::{Field, field};
 #[cfg(feature = "emoji-font")]
 pub use fonts::emoji_font;
-pub use fonts::{CODE_FONT, FontRole, Fonts, UI_FONT, bundled_fonts, standalone_fonts};
+pub use fonts::{
+    CODE_FONT, DISPLAY_FONT, FontRole, Fonts, UI_FONT, bundled_fonts, standalone_fonts,
+};
 pub use grid::{column_grid, grid_cell, grid_overlay, reading_cell, reading_span};
 pub use icon::{Icon, IconName};
 pub use inline_edit::{InlineEdit, inline_edit};

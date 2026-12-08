@@ -45,6 +45,8 @@ fn the_settings_and_the_control_values_come_from_the_arguments() -> TestResult {
         "--dark",
         "--interface-size",
         "18",
+        "--scale",
+        "2",
         "--set",
         "variant=secondary",
     ];
@@ -63,6 +65,7 @@ fn settings_that_are_not_understood_show_the_usage() {
         vec!["--set", "label"],
         vec!["--list", "--check"],
         vec!["--interface-size", "big"],
+        vec!["--scale", "0"],
     ] {
         let Err(StoriesError::Usage(usage)) = sample().run_with(args.clone()) else {
             panic!("{args:?} was accepted");

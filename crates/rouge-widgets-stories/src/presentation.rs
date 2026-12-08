@@ -55,7 +55,7 @@ fn presentation(_: Controls) -> impl View {
         }
     });
     view! {
-        <div flex col gap=Space::X4 w={MENU_WIDTH + Space::X24.px()} p=Space::X4 rounded=Radius::Floating
+        <div flex col gap=Space::X4 w={MENU_WIDTH + Space::X24.px()} p=Space::X4 rounded=Radius::Panel
              bg=Role::Surface border=1.0 border_color=Role::BorderSubtle>
             <text title primary test_id="presentation">{headline}</text>
             <text small secondary>"Widgets read the input and the width of their container, so a story in a Phone frame with Touch input looks as it does on a phone."</text>

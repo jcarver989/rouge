@@ -10,7 +10,7 @@ use crate::event::{
     PinchEvent, PointerEvent, ScrollEvent,
 };
 use crate::focus::FocusHandle;
-use crate::motion::{MotionOp, UiContext};
+use crate::motion::{Motion, MotionOp, UiContext};
 use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
 use crate::style::{Declaration, DelegateStyle, StyleDelta, StyleState, Styled};
@@ -47,7 +47,7 @@ pub(crate) enum Op {
     Cursor(Option<Cursor>),
     State(Interaction, bool),
     Condition(usize, bool),
-    Effect(EffectSlot, Option<EffectInstance>),
+    Effect(EffectSlot, Option<EffectInstance>, Option<MotionId>),
     Link(Leader, Link),
     LayoutTransition(LayoutTransition),
     Access(AccessOp),
@@ -67,7 +67,7 @@ impl Op {
             Op::Cursor(cursor) => tree.set_cursor(id, cursor),
             Op::State(which, on) => tree.set_state(id, which, on),
             Op::Condition(index, on) => tree.set_condition(id, index, on),
-            Op::Effect(slot, effect) => tree.set_layer_effect(id, slot, effect),
+            Op::Effect(slot, effect, clock) => tree.set_layer_effect(id, slot, effect, clock),
             Op::Link(leader, link) => tree.set_link(id, leader, link),
             Op::LayoutTransition(transition) => tree.set_layout_transition(id, transition),
             Op::Access(op) => tree.set_access(id, op),
@@ -475,8 +475,17 @@ impl Div {
     }
 
     fn apply_effect(self, slot: EffectSlot, effect: Prop<Option<EffectInstance>>) -> Self {
+        self.drive_effect(slot, effect, None)
+    }
+
+    fn drive_effect(
+        self,
+        slot: EffectSlot,
+        effect: Prop<Option<EffectInstance>>,
+        clock: Option<MotionId>,
+    ) -> Self {
         self.layer()
-            .bind(effect, move |effect| Op::Effect(slot, effect))
+            .bind(effect, move |effect| Op::Effect(slot, effect, clock))
     }
 
     pub fn linked<T, U>(
@@ -748,6 +757,18 @@ impl Div {
             EffectSlot::Backdrop,
             effect.into_prop().map(|effect| effect.0),
         )
+    }
+
+    pub fn effect_at<T>(mut self, effect: impl IntoProp<AnyEffect, T>, clock: Motion) -> Self {
+        let slot = EffectSlot::Content(self.effects);
+        self.effects += 1;
+        let effect = effect.into_prop().map(|effect| effect.0);
+        self.drive_effect(slot, effect, Some(clock.id()))
+    }
+
+    pub fn backdrop_at<T>(self, effect: impl IntoProp<AnyEffect, T>, clock: Motion) -> Self {
+        let effect = effect.into_prop().map(|effect| effect.0);
+        self.drive_effect(EffectSlot::Backdrop, effect, Some(clock.id()))
     }
 
     pub fn mask<T>(self, mask: impl IntoProp<Option<Mask>, T>) -> Self {

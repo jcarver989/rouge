@@ -353,7 +353,7 @@ fn spotlight(spot: Spot, snap: impl Fn() -> bool + 'static) -> Div {
         .follower(snap)
         .test_id("picker-highlight")
         .material(Material::Pigment)
-        .rounded(tokens::Radius::Inner);
+        .rounded(tokens::Radius::Control);
     view! { <div absolute inset=0.0 pass_through>{highlight}</div> }
 }
 
@@ -649,7 +649,8 @@ impl View for SearchPicker {
             self.preview,
             self.status,
         )
-        .material(self.material);
+        .material(self.material)
+        .rounded(tokens::Radius::Window);
         style.apply(root).build(cx);
     }
 }
@@ -740,7 +741,7 @@ fn with_preview(
 fn query_input(hint: String, handle: SearchPickerHandle) -> impl View {
     let query = handle.query;
     view! {
-        <div h=tokens::GROUP_HEIGHT px=Space::X2 flex items_center material=Material::Surface rounded=tokens::Radius::Inner>
+        <div h=tokens::GROUP_HEIGHT px=Space::X2 flex items_center material=Material::Shore rounded=tokens::Radius::Inner>
             <editable value=query test_id="picker-query" access_label={hint.clone()} autofocus body
                       color=Role::Text w_full
                       placeholder=(hint, Role::TextMuted) on_submit={move |_| handle.choose()}/>

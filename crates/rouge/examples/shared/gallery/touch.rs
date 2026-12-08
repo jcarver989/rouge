@@ -75,7 +75,7 @@ pub(crate) fn touch(status: Signal<String>) -> Div {
 
 fn screens(status: Signal<String>) -> Cell {
     let frame = view! {
-        <div relative h=420.0 rounded=Radius::Floating border=1.0 border_color=Role::BorderSubtle
+        <div relative h=420.0 rounded=Radius::Panel border=1.0 border_color=Role::BorderSubtle
              bg=Role::Canvas overflow_hidden>
             {inbox(status)}
         </div>
@@ -156,7 +156,7 @@ fn pickers(status: Signal<String>) -> Cell {
     let (page, due) = (signal(0usize), signal(Date::new(2026, 11, 20)));
     let cards = ["3 reviews waiting", "Release on Friday", "12 unread"].map(|title| {
         view! {
-            <div flex col justify_end h=120.0 p=Space::X4 material=Material::Surface>
+            <div flex col justify_end h=120.0 p=Space::X4 material=Material::Foam>
                 <text heading primary>{title}</text>
             </div>
         }
@@ -261,7 +261,7 @@ fn device(status: Signal<String>) -> Cell {
         format!("Here: {:?} input in a {width} container", input.get())
     };
     let frame = view! {
-        <div h=420.0 rounded=Radius::Floating border=1.0 border_color=Role::BorderSubtle
+        <div h=420.0 rounded=Radius::Panel border=1.0 border_color=Role::BorderSubtle
              bg=Role::Surface overflow_hidden>
             {library(status)}
         </div>

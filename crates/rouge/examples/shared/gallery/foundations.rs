@@ -94,7 +94,7 @@ fn sizes() -> Cell {
     let radii = [
         (Radius::Inner, "Inner 4"),
         (Radius::Control, "Control 8"),
-        (Radius::Floating, "Floating 12"),
+        (Radius::Panel, "Floating 12"),
         (Radius::Full, "Full"),
     ]
     .map(|(radius, name)| {
@@ -229,7 +229,7 @@ pub(crate) fn materials() -> Div {
             </div>
         };
         let slab = if material == Material::Pigment {
-            slab.rounded(Radius::Floating)
+            slab.rounded(Radius::Panel)
         } else {
             slab.text_color(Role::Text)
         };
@@ -237,28 +237,12 @@ pub(crate) fn materials() -> Div {
     };
     let samples = view! {
         <column_grid relative py=Space::X12>
-            {sample(
-                Material::Glass,
-                "Glass",
-                "Menus, popovers, toolbars, sheets",
-            )}
-            {sample(
-                Material::GlassControl,
-                "GlassControl",
-                "Control radius, no shadow",
-            )}
-            {sample(Material::Lens, "Lens", "Bends and splits its edge")}
-            {sample(Material::Clear, "Clear", "No tint, no blur")}
-            {sample(
-                Material::Pigment,
-                "Pigment",
-                "The accent, flat and matte",
-            )}
-            {sample(
-                Material::Surface,
-                "Surface",
-                "Opaque, in the page's flow",
-            )}
+            {sample(Material::Foam, "Foam", "Cards and dialogs")}
+            {sample(Material::SeaGlass, "Sea glass", "Menus, popovers, toasts")}
+            {sample(Material::Mist, "Mist", "Bars and controls")}
+            {sample(Material::Dew, "Dew", "Clear and refracting")}
+            {sample(Material::Deep, "Deep", "The scrim behind a dialog")}
+            {sample(Material::Pigment, "Pigment", "The accent, flat and matte")}
         </column_grid>
     };
     let field = view! {
@@ -319,7 +303,7 @@ fn lab() -> Vec<Div> {
     let knobs = [blur, refraction, dispersion, tint];
     let (x, y) = (signal(0.0), signal(0.0));
     let slab = view! {
-        <div test_id="glass-slab" w=SLAB.0 h=SLAB.1 rounded=Radius::Floating
+        <div test_id="glass-slab" w=SLAB.0 h=SLAB.1 rounded=Radius::Panel
              backdrop={move || {
                  Glass::new()
                      .blur(blur.get())
@@ -401,7 +385,7 @@ fn lab() -> Vec<Div> {
         cell(
             "Glass",
             1.0,
-            "Drag the slab. The three presets are the recipes behind Material::Glass, Lens and Clear; switching springs every uniform in the compositor. The rim is a fixed overhead light and nothing follows the pointer.",
+            "Drag the slab. The three presets are the recipes behind Material::SeaGlass, Lens and Clear; switching springs every uniform in the compositor. The rim is a fixed overhead light and nothing follows the pointer.",
             controls,
         )
         .spec("backdrop shader"),

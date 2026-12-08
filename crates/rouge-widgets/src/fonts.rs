@@ -5,11 +5,13 @@ use std::iter::once;
 
 pub const UI_FONT: &str = "Inter";
 pub const CODE_FONT: &str = "Lilex";
+pub const DISPLAY_FONT: &str = "Newsreader 16pt";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontRole {
     Ui,
     Code,
+    Display,
 }
 
 impl FontRole {
@@ -18,6 +20,7 @@ impl FontRole {
         match self {
             Self::Ui => fonts.ui,
             Self::Code => fonts.code,
+            Self::Display => fonts.display,
         }
     }
 }
@@ -32,6 +35,7 @@ impl PropFrom<FontRole> for Cow<'static, str> {
 pub struct Fonts {
     pub ui: Cow<'static, str>,
     pub code: Cow<'static, str>,
+    pub display: Cow<'static, str>,
 }
 
 impl Default for Fonts {
@@ -39,11 +43,12 @@ impl Default for Fonts {
         Self {
             ui: UI_FONT.into(),
             code: CODE_FONT.into(),
+            display: DISPLAY_FONT.into(),
         }
     }
 }
 
-const FACES: [&[u8]; 12] = [
+const FACES: [&[u8]; 14] = [
     include_bytes!("../assets/fonts/inter/Inter-Regular.ttf"),
     include_bytes!("../assets/fonts/inter/Inter-Medium.ttf"),
     include_bytes!("../assets/fonts/inter/Inter-SemiBold.ttf"),
@@ -56,6 +61,8 @@ const FACES: [&[u8]; 12] = [
     include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf"),
     include_bytes!("../assets/fonts/lilex/Lilex-Italic.ttf"),
     include_bytes!("../assets/fonts/lilex/Lilex-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/newsreader/Newsreader16pt-Regular.ttf"),
+    include_bytes!("../assets/fonts/newsreader/Newsreader16pt-Medium.ttf"),
 ];
 
 #[cfg(feature = "emoji-font")]

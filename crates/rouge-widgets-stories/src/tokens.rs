@@ -36,10 +36,11 @@ const PACES: [Pace; 8] = [
     Pace::Slide,
     Pace::Pop,
 ];
-const RADII: [Radius; 4] = [
+const RADII: [Radius; 5] = [
     Radius::Inner,
     Radius::Control,
-    Radius::Floating,
+    Radius::Panel,
+    Radius::Window,
     Radius::Full,
 ];
 
@@ -251,12 +252,12 @@ fn radius(controls: Controls) -> impl View {
             <div flex col items_center gap=Space::X8 p=Space::X4>
                 <div flex flex_wrap justify_center gap=Space::X6>{..shapes}</div>
                 <div flex col items_center gap=Space::X3>
-                    <div flex col w=MENU_WIDTH p=inset rounded=Radius::Floating bg=Role::Elevated
+                    <div flex col w=MENU_WIDTH p=inset rounded=Radius::Panel bg=Role::Elevated
                          border=1.0 border_color=Role::Border test_id="concentric">
                         {..rows}
                     </div>
                     <text caption muted font=FontRole::Code>
-                        {format!("floating {} − inset {inset} = inner {}", radii.floating, radii.inner)}
+                        {format!("panel {} − inset {inset} = control {}", radii.panel, radii.control)}
                     </text>
                 </div>
                 <div flex flex_wrap justify_center gap=Space::X3>

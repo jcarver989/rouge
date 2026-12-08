@@ -1,5 +1,5 @@
 use crate::icon::IconName;
-use crate::tokens::{CONTROL_HEIGHT_LARGE, HAIRLINE, Hold, Pace, Radius};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, HAIRLINE, Hold, Radius};
 use crate::typography::UiStyles;
 use rouge_core::access::{Decrement, Increment};
 use rouge_core::view;
@@ -142,7 +142,7 @@ pub(crate) fn follower(
     align: Link,
     snap: impl Fn() -> bool + 'static,
 ) -> Div {
-    let glide = LayoutTransition::new(Pace::Move).size();
+    let glide = crate::tokens::tension();
     let still = LayoutTransition::new(Tween::new(0.0)).size();
     let leader = memo(target);
     let size = memo(move || {

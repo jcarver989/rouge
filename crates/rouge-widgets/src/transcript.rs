@@ -39,7 +39,7 @@ impl View for Message {
         let bubble = match self {
             Message::User(said) => view! {
                 <div flex justify_end>
-                    <div max_w=pct(80.0) px=Space::X3 py=Space::X2 rounded=Radius::Floating material=Material::Pigment>
+                    <div max_w=pct(80.0) px=Space::X3 py=Space::X2 rounded=Radius::Panel material=Material::Pigment>
                         <text body>{said}</text>
                     </div>
                 </div>
@@ -201,7 +201,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
                 (count > 0).then(|| view! { <text label primary no_wrap pr=Space::X2>{format!("{count} new")}</text> })
             });
             let face = view! {
-                <div flex items_center h=ICON_BUTTON_SIZE material=Material::GlassControl border=1.0
+                <div flex items_center h=ICON_BUTTON_SIZE material=Material::Mist border=1.0
                      border_color=Color::TRANSPARENT role=AccessRole::Button access_label=label
                      test_id?={jump_id.clone()}>
                     <div flex items_center justify_center size=ICON_BUTTON_SIZE>

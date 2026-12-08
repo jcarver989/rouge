@@ -17,6 +17,7 @@ mod composer;
 mod data_table;
 mod date_picker;
 mod effects;
+mod elevation;
 mod emoji;
 mod fab;
 mod field;
@@ -66,10 +67,10 @@ mod web_card;
 mod wheel;
 mod window_chrome;
 
-use rouge::core::{Rgba, UiPalette};
+use rouge::core::{Appearance, Scheme};
 use rouge_stories::Stories;
 
-const ADDED: [fn(Stories) -> Stories; 59] = [
+const ADDED: [fn(Stories) -> Stories; 60] = [
     palette::stories,
     typography::stories,
     fonts::stories,
@@ -77,6 +78,7 @@ const ADDED: [fn(Stories) -> Stories; 59] = [
     icon::stories,
     material::stories,
     effects::stories,
+    elevation::stories,
     grid::stories,
     presentation::stories,
     action_bar::stories,
@@ -147,21 +149,17 @@ pub fn stories() -> Stories {
     let themed = Stories::new()
         .title("Rouge widgets")
         .theme(
-            "Green",
-            UiPalette::for_dark(false),
-            UiPalette::for_dark(true),
+            "Nisene",
+            Scheme::Nisene.palette(Appearance::Light),
+            Scheme::Nisene.palette(Appearance::Dark),
         )
-        .theme("Blue", accent(false, 0x0a_6c_ff), accent(true, 0x0a_84_ff))
-        .theme("Rose", accent(false, 0xc2_18_5b), accent(true, 0xd6_33_6c));
+        .theme(
+            "Rio",
+            Scheme::Rio.palette(Appearance::Light),
+            Scheme::Rio.palette(Appearance::Dark),
+        );
     let stories = ADDED.iter().fold(themed, |stories, add| add(stories));
     webview(stories).group_order(GROUPS)
-}
-
-fn accent(dark: bool, color: u32) -> UiPalette {
-    UiPalette {
-        accent: Rgba::rgb(color),
-        ..UiPalette::for_dark(dark)
-    }
 }
 
 #[cfg(feature = "webview")]

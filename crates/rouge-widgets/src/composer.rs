@@ -1,6 +1,5 @@
 use crate::completion::{Token, Trigger};
 use crate::components::{ControlSize, IconButton, activate, icon_button, variant_fill};
-use crate::effects::{self, Sheen};
 use crate::fonts::FontRole;
 use crate::icon::{Icon, IconName};
 use crate::material::{Material, MaterialExt};
@@ -20,7 +19,7 @@ use rouge_core::editor::{
     Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
 };
 use rouge_core::{
-    AnyView, Apply, BackgroundShape, BuildCx, Color, Cursor, DelegateStyle, Div, Ease, Editable,
+    AnyView, Apply, BackgroundShape, BuildCx, Cursor, DelegateStyle, Div, Ease, Editable,
     EditableDocument, Fill, FocusHandle, FocusPolicy, IntoProp, Key, KeyEvent, Keyframes,
     Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween, Underline,
     View, component, div, dynamic, editable, editable_document, focus_handle, motion, pct, scroll,
@@ -219,7 +218,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         placeholder: None,
         busy: Prop::Static(false),
         attached: Prop::Static(false),
-        material: Material::Glass,
+        material: Material::SeaGlass,
         toolbar: false,
         chips: None,
         leading: Vec::new(),
@@ -519,7 +518,7 @@ impl View for Composer {
             </div>
         };
         let body = match self.material {
-            Material::Glass => body.focusable_glass(move || focus.is_focused()),
+            Material::SeaGlass => body.focusable_glass(move || focus.is_focused()),
             material => body.material(material),
         };
         let root = view! {
@@ -692,7 +691,6 @@ fn send_button(
         <div relative flex_none size=side scale=ghost transition=Pace::Pop group=SEND_GROUP>
             <div absolute inset=0.0 pass_through scale=launch.pop>
                 {disc(action, filled, side, control.glyph())}
-                {sheen(filled)}
             </div>
         </div>
     };
@@ -766,16 +764,6 @@ fn glyph(action: Action, filled: Memo<bool>, size: f32) -> impl View {
     }
 }
 
-fn sheen(filled: Memo<bool>) -> Div {
-    effects::overlay(Radius::Full)
-        .effect(Sheen {
-            light: Color::WHITE.with_alpha(SHEEN_LIGHT),
-            shade: Color::BLACK.with_alpha(SHEEN_SHADE),
-        })
-        .opacity(move || if filled.get() { 1.0 } else { 0.0 })
-        .transition(Pace::Press)
-}
-
 #[derive(Clone, Copy)]
 struct Launch {
     ghost: ComposerDraft,
@@ -838,8 +826,6 @@ const HOVER_SCALE: f32 = 1.06;
 const PRESSED_SCALE: f32 = 0.9;
 const GLYPH_RISE: f32 = 0.6;
 const GLYPH_LEAVE: f32 = 0.9;
-const SHEEN_LIGHT: f32 = 0.12;
-const SHEEN_SHADE: f32 = 0.07;
 const SETTLE_SECONDS: f32 = 0.35;
 const POP_DIP: f32 = 0.93;
 const POP_DIP_MS: f32 = 70.0;
@@ -974,14 +960,14 @@ impl Menu {
             search_picker(self.picker)
                 .passive()
                 .empty(self.empty.get_untracked())
-                .material(Material::Glass)
+                .material(Material::SeaGlass)
                 .when_some(test_id.clone(), SearchPicker::test_id)
                 .absolute()
                 .bottom(pct(100.0))
                 .left(0.0)
                 .mb(Space::X2)
                 .w(COMPLETION_WIDTH)
-                .rounded(Radius::Floating)
+                .rounded(Radius::Panel)
         };
         show(move || self.token.with(Option::is_some), menu)
             .enter(POPPED, Pace::Enter)

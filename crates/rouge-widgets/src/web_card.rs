@@ -196,7 +196,7 @@ impl View for WebCard {
             let fitted = home.size().width / page_size.width;
             if fitted > 0.0 { fitted } else { 1.0 }
         };
-        let inner = UiStyle::current().radii.px(Radius::Floating) - HAIRLINE;
+        let inner = UiStyle::current().radii.px(Radius::Panel) - HAIRLINE;
         let preview_label = format!("{} preview", self.name);
         let dock = self.bottom_dock;
         let morph = on_expand.is_none().then(|| Morph::new(dock));
@@ -279,7 +279,7 @@ impl View for WebCard {
         };
         let lifted = move || morph.is_some_and(|morph| morph.shown.get());
         let root = view! {
-            <div flex col min_w=0.0 rounded=Radius::Floating border=HAIRLINE border_color=border
+            <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=border
                  bg=Role::Surface shadow=ring overflow_hidden anchor=card
                  opacity={move || if lifted() { 0.0 } else { 1.0 }}>
                 {header}
@@ -435,7 +435,7 @@ fn full_screen(
 ) -> impl View {
     let (page, grown, dock) = (header.page, morph.grown, morph.dock);
     let (insets, theme) = (safe_area(), Theme::current());
-    let radius = UiStyle::current().radii.px(Radius::Floating);
+    let radius = UiStyle::current().radii.px(Radius::Panel);
     let progress = move || grown.get().clamp(0.0, 1.0);
     let corners = move || Corners::all(radius * (1.0 - progress()));
     let border = move || {

@@ -77,7 +77,7 @@ fn playground(controls: Controls) -> impl View {
     let caption = move || format!("{:?} · {} px", name.get(), size.get().round());
     view! {
         <div flex col items_center gap=Space::X4 test_id="icon">
-            <div flex items_center justify_center size=Space::X24 rounded=Radius::Floating
+            <div flex items_center justify_center size=Space::X24 rounded=Radius::Panel
                  bg=Role::Surface border=1.0 border_color=Role::BorderSubtle>
                 {shown}
             </div>

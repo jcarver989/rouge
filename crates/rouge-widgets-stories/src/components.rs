@@ -177,7 +177,7 @@ fn activate_playground(controls: Controls) -> impl View {
     let card = dynamic(move || {
         let card = view! {
             <div flex items_center gap=Space::X3 w=WIDTH p=Space::X4 rounded=Radius::Control
-                 material=Material::Surface border=1.0 border_color=Role::Border test_id="card">
+                 material=Material::Foam border=1.0 border_color=Role::Border test_id="card">
                 {Icon::new(IconName::AudioLines, Role::Accent)}
                 <div flex col flex_1 min_w=0.0>
                     <text label primary>"Late night"</text>
@@ -385,7 +385,7 @@ fn modal_playground(controls: Controls) -> impl View {
 fn backdrop_panel(id: &'static str, close: impl Fn() + 'static) -> impl View {
     view! {
         <div test_id=id role=AccessRole::Dialog access_label="Filters" flex col gap=Space::X3 p=Space::X4
-             w=PANEL_WIDTH max_w=pct(100.0) material=Material::Glass>
+             w=PANEL_WIDTH max_w=pct(100.0) material=Material::SeaGlass>
             <text title primary>"Filters"</text>
             <muted_text>"A backdrop holds any panel: it supplies the scrim, focus and dismissal."</muted_text>
             <div flex justify_end>

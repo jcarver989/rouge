@@ -357,9 +357,11 @@ impl Tree {
         id: ElementId,
         slot: EffectSlot,
         effect: Option<EffectInstance>,
+        clock: Option<MotionId>,
     ) {
         if let Some(layer) = self.layer_id(id, Slot::Own) {
             self.layers.write().set_effect(layer, slot, effect, true);
+            self.layers.write().drive_effect(layer, slot, clock);
             self.mark(Dirty::Composite);
         }
     }

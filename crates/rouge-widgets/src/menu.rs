@@ -1,7 +1,7 @@
 use crate::components::list_row;
 use crate::icon::{Icon, IconName};
 use crate::kbd::kbd;
-use crate::material::{Material, MaterialExt};
+use crate::material::Material;
 use crate::popover::AnchoredOverlay;
 use crate::roving::RovingFocus;
 use crate::tokens::{
@@ -66,6 +66,7 @@ fn trigger(
             <text>{menu.title}</text>
             {AnchoredOverlay::beside(spot).side(placement).popup(
                 open,
+                Material::SeaGlass,
                 Div::preserve_focus,
                 floating_menu,
                 move |panel| render_items(panel, &menu.items, open, focus, close.clone()),
@@ -138,7 +139,7 @@ fn render_items(
                         {shortcut}
                     </list_row>
                 };
-                (div().rounded(Radius::Inner).child(row), activate, false)
+                (div().rounded(Radius::Control).child(row), activate, false)
             }
             MenuItem::Separator | MenuItem::Label(_) => unreachable!(),
         };
@@ -174,7 +175,7 @@ fn render_items(
 }
 
 fn floating_menu(panel: Div) -> Div {
-    panel.material(Material::Glass).w(MENU_WIDTH)
+    panel.w(MENU_WIDTH)
 }
 
 pub struct ContextMenu {
@@ -253,7 +254,7 @@ impl View for ContextMenu {
                 floating_menu(menu).min_w(width)
             };
             let popup = AnchoredOverlay::beside(spot)
-                .popup(open, |layer| layer, frame, body)
+                .popup(open, Material::SeaGlass, |layer| layer, frame, body)
                 .into_any();
             (root, popup)
         } else {
@@ -271,7 +272,7 @@ impl View for ContextMenu {
                 root
             };
             let popup = AnchoredOverlay::at(at)
-                .popup(open, |layer| layer, floating_menu, body)
+                .popup(open, Material::SeaGlass, |layer| layer, floating_menu, body)
                 .into_any();
             (root, popup)
         };

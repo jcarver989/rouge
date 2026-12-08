@@ -79,7 +79,7 @@ fn stage(content: Div) -> impl View {
 
 fn card((icon, title, detail): (IconName, &'static str, &'static str)) -> impl View {
     view! {
-        <div flex col justify_between h=CARD_HEIGHT p=Space::X4 rounded=Radius::Control material=Material::Surface
+        <div flex col justify_between h=CARD_HEIGHT p=Space::X4 rounded=Radius::Control material=Material::Foam
              border=1.0 border_color=Role::BorderSubtle>
             {icon_tile(icon)}
             <div flex col gap=Space::X1>

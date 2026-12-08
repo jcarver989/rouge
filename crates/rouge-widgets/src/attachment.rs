@@ -62,7 +62,7 @@ pub fn file_card(
     let clickable = on_click.is_set();
     let root = view! {
         <div flex items_center gap=Space::X3 w=CARD_WIDTH max_w=pct(100.0) h=CONTROL_HEIGHT_LARGE
-             pl=Space::X1 pr=Space::X2 material=Material::Surface
+             pl=Space::X1 pr=Space::X2 material=Material::Foam
              when:cursor=(clickable, Cursor::Pointer) test_id?=test_id>
             {icon_tile(icon).size(FILE_TILE)}
             <div flex col flex_1 min_w=0.0 overflow_hidden>
@@ -132,8 +132,8 @@ pub fn lightbox(
         });
         view! {
             <div relative flex col items_end gap=Space::X2 max_w=pct(100.0) max_h=pct(100.0)>
-                <div flex material=Material::GlassControl>{close}</div>
-                <div flex min_h=0.0 rounded=Radius::Floating overflow_hidden test_id?={id.part("image")}>
+                <div flex material=Material::Mist>{close}</div>
+                <div flex min_h=0.0 rounded=Radius::Panel overflow_hidden test_id?={id.part("image")}>
                     {picture}
                 </div>
             </div>

@@ -95,6 +95,6 @@ fn outside_a_group_a_row_gains_the_same_slots_without_changing_its_height() -> T
         ui.rect_of("plain")?.size.height,
         ui.rect_of("chevron")?.size.height
     );
-    assert_eq!(ui.rect_of("detail")?.size.height, 40.0);
+    assert_eq!(ui.rect_of("detail")?.size.height, 44.0);
     Ok(())
 }

@@ -1,6 +1,7 @@
 use crate::components::{Backdrop, Button, RowAction, backdrop, button, muted_text};
+use crate::elevation::{Elevation, ElevationExt};
 use crate::material::{Material, MaterialExt};
-use crate::tokens::Space;
+use crate::tokens::{Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::access::Role as AccessRole;
@@ -96,7 +97,7 @@ impl View for Alert {
             let panel = view! {
                 <div role=AccessRole::AlertDialog access_label={title.clone()}
                      flex col gap=Space::X1 p=Space::X4 w=WIDTH max_w=pct(100.0)
-                     material=Material::Glass>
+                     material=Material::Foam rounded=Radius::Window elevation=Elevation::Overlay>
                     <text heading primary>{title.clone()}</text>
                     {message.clone().map(|message| view! { <muted_text>{message}</muted_text> })}
                     <div flex gap=Space::X2 pt=Space::X3 when:col=stacked>{..buttons}</div>

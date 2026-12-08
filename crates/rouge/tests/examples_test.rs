@@ -1,5 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "../examples/shared/aptos/mod.rs"]
+mod aptos;
 #[path = "../examples/shared/todo/mod.rs"]
 mod todo;
 #[path = "../examples/shared/web_thread_view.rs"]
@@ -22,6 +24,46 @@ use rouge::widgets::tokens::MotionScale;
 use std::error::Error;
 use std::rc::Rc;
 use web_thread_view::web_thread;
+
+#[rouge::test]
+fn the_aptos_example_is_a_survey_whose_panels_and_dialog_pour() -> TestResult {
+    let mut ui = example(1180.0, 720.0, aptos::survey);
+    ui.run(0.3);
+    ui.play("expect fit")?;
+    let sidebar = ui.rect_of("sidebar")?.size.width;
+    assert!(sidebar > 0.0);
+
+    ui.click_on("toggle-sidebar")?;
+    ui.advance(0.05);
+    assert_eq!(
+        ui.rect_of("sidebar")?.size.width,
+        sidebar,
+        "the sidebar holds its place while its water draws back"
+    );
+    ui.run(1.0);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+
+    ui.click_on("flagged")?;
+    ui.run(0.3);
+    assert!(ui.text_bounds("Aptos Creek at the trestle").is_some());
+    assert!(
+        ui.text_bounds("Maple Falls").is_none(),
+        "only flagged readings stay"
+    );
+
+    ui.click_on("new")?;
+    ui.run(1.0);
+    assert!(ui.bounds_of("new-reading").is_some());
+    ui.click_on("save")?;
+    ui.run(0.5);
+    assert!(ui.bounds_of("new-reading").is_none());
+    assert_eq!(
+        ui.compositor_frames(1.0)?,
+        0,
+        "at rest the app draws nothing"
+    );
+    Ok(())
+}
 
 #[rouge::test]
 fn the_counter_example_counts() -> TestResult {
