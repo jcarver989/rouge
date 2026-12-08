@@ -4,9 +4,9 @@ use crate::typography::{CODE, UiStyles};
 use crate::util::{Name, TestId, chrome, field_name, labelled};
 use rouge_core::editor::{BlockId, Editor, ViewId};
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Div, EditableDocument, IntoProp, Key, KeyEvent, Modifiers, Prop,
-    Role, ScrollLinked, StyleDelta, Styled, Theme, View, VirtualListHandle, component, div,
-    editable, editable_document, text, virtual_list, virtual_list_handle,
+    Apply, BuildCx, DelegateStyle, Div, EditableDocument, IntoProp, Key, KeyEvent, Link, Modifiers,
+    Prop, Role, StyleDelta, Styled, Theme, View, VirtualListHandle, component, div, editable,
+    editable_document, text, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Memo, Selector, Signal, memo, selector};
 use rouge_syntax::{DocumentHighlights, SyntaxTheme};
@@ -111,7 +111,7 @@ impl View for CodeEditor {
             test_id: self.test_id.clone(),
         };
         let current = lines.current_line(caret);
-        let list = virtual_list(move || count.get(), ROW, move |index| lines.row(index))
+        let list = virtual_list(editor, ROW, move |index| lines.row(index))
             .handle(handle)
             .pinned(move || caret.get().into_iter().collect())
             .row_text(move |index| {
@@ -208,7 +208,7 @@ impl Lines {
             .border_color(Role::BorderSubtle)
             .unselectable()
             .access_hidden(true)
-            .scroll_linked(self.handle.scroll_state(), FIXED_X)
+            .linked(self.handle.scroll_handle(), FIXED_X)
             .child(label)
             .when_some(self.test_id.row("gutter"), Div::test_id)
     }
@@ -224,7 +224,7 @@ impl Lines {
             .bg(Role::SurfaceHover)
             .pass_through()
             .when(move || caret.get().is_none(), Styled::invisible)
-            .scroll_linked(self.handle.scroll_state(), FIXED_X)
+            .linked(self.handle.scroll_handle(), FIXED_X)
     }
 }
 
@@ -251,7 +251,7 @@ fn gutter_width(lines: usize) -> f32 {
 }
 
 const TAB_SIZE: u8 = 4;
-const FIXED_X: ScrollLinked = ScrollLinked::Fixed { x: true, y: false };
+const FIXED_X: Link = Link::Fixed { x: true, y: false };
 const ROW: f32 = 5.0 * UNIT;
 const MIN_DIGITS: f32 = 2.0;
 const DIGIT_ADVANCE: f32 = 0.6;

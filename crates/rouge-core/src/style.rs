@@ -1,3 +1,4 @@
+use crate::animation::LayerProp;
 use crate::length::Length;
 use crate::prop::{IntoProp, Prop};
 use crate::text::{TextStyle, TextWrap};
@@ -168,9 +169,46 @@ pub enum Declaration {
     Rounded(Corners),
     Shadows(Rc<[BoxShadow]>),
     Invisible(bool),
+    Opacity(f32),
+    Scale(f32),
+    Rotate(f32),
+    TranslateX(f32),
+    TranslateY(f32),
 }
 
+pub(crate) const REST: [f32; 5] = [0.0, 0.0, 1.0, 0.0, 1.0];
+
+pub(crate) const POSED: [LayerProp; 5] = [
+    LayerProp::TranslateX,
+    LayerProp::TranslateY,
+    LayerProp::Scale,
+    LayerProp::Rotate,
+    LayerProp::Opacity,
+];
+
 impl Declaration {
+    pub(crate) fn pose(prop: LayerProp, value: f32) -> Option<Declaration> {
+        Some(match prop {
+            LayerProp::TranslateX => Declaration::TranslateX(value),
+            LayerProp::TranslateY => Declaration::TranslateY(value),
+            LayerProp::Scale => Declaration::Scale(value),
+            LayerProp::Rotate => Declaration::Rotate(value),
+            LayerProp::Opacity => Declaration::Opacity(value),
+            _ => return None,
+        })
+    }
+
+    fn posed(&self) -> Option<(LayerProp, f32)> {
+        Some(match *self {
+            Declaration::TranslateX(value) => (LayerProp::TranslateX, value),
+            Declaration::TranslateY(value) => (LayerProp::TranslateY, value),
+            Declaration::Scale(value) => (LayerProp::Scale, value),
+            Declaration::Rotate(value) => (LayerProp::Rotate, value),
+            Declaration::Opacity(value) => (LayerProp::Opacity, value),
+            _ => return None,
+        })
+    }
+
     pub(crate) fn is_layout(&self) -> bool {
         !matches!(
             self,
@@ -186,6 +224,11 @@ impl Declaration {
                 | Declaration::Rounded(_)
                 | Declaration::Shadows(_)
                 | Declaration::Invisible(_)
+                | Declaration::Opacity(_)
+                | Declaration::Scale(_)
+                | Declaration::Rotate(_)
+                | Declaration::TranslateX(_)
+                | Declaration::TranslateY(_)
         )
     }
 
@@ -254,6 +297,7 @@ pub(crate) struct Style {
     pub invisible: bool,
     pub hidden: bool,
     pub clips: bool,
+    pub pose: [f32; 5],
 }
 
 impl Default for Style {
@@ -273,6 +317,7 @@ impl Default for Style {
             invisible: false,
             hidden: false,
             clips: false,
+            pose: REST,
         }
     }
 }
@@ -294,8 +339,20 @@ impl Style {
             Declaration::Rounded(radii) => self.corner_radii = *radii,
             Declaration::Shadows(shadows) => self.shadows = Rc::clone(shadows),
             Declaration::Invisible(invisible) => self.invisible = *invisible,
-            _ => {}
+            _ => {
+                if let Some((prop, value)) = declaration.posed() {
+                    self.pose[prop as usize] = value;
+                }
+            }
         }
+    }
+
+    pub(crate) fn rests(&self) -> bool {
+        self.pose == REST || self.transparent()
+    }
+
+    pub(crate) fn transparent(&self) -> bool {
+        self.pose[LayerProp::Opacity as usize] == 0.0
     }
 
     pub(crate) fn same_box(&self, other: &Self) -> bool {
@@ -516,6 +573,15 @@ pub trait Styled: Sized {
         rounded(Corners) => Declaration::Rounded;
         shadow(BoxShadow) => |shadow| Declaration::Shadows(Rc::new([shadow]));
         shadows(Vec<BoxShadow>) => |shadows: Vec<BoxShadow>| Declaration::Shadows(shadows.into());
+        opacity(f32) => Declaration::Opacity;
+        scale(f32) => Declaration::Scale;
+        rotate(f32) => Declaration::Rotate;
+        translate_x(f32) => Declaration::TranslateX;
+        translate_y(f32) => Declaration::TranslateY;
+    }
+
+    fn translate(self, x: f32, y: f32) -> Self {
+        self.translate_x(x).translate_y(y)
     }
 
     lengths! {

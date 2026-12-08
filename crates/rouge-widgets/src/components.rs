@@ -2,7 +2,7 @@ use crate::{
     effects::{self, RIPPLE_SECONDS, Ripple},
     icon::{Icon, IconName},
     material::{Material, MaterialExt},
-    popover::{Hint, POPPED, Placement, Tooltip, dismiss_layer},
+    popover::{FADED, Hint, POPPED, Tooltip, dismiss_layer, floating},
     progress::spinner,
     sheet::{Detent, Presenter},
     tokens::{self, Hold, MotionScale, Pace, Space},
@@ -10,8 +10,8 @@ use crate::{
     tree::indent,
     typography::UiStyles,
     util::{
-        Name, Spot, TestId, by_touch, chrome, fade_when_disabled, focus_ring, hit_box, is_touch,
-        labelled, row_height, tone_icon,
+        Name, Spot, TestId, by_touch, chrome, focus_ring, hit_box, is_touch, labelled, row_height,
+        shared, tone_icon,
     },
 };
 use rouge_core::Role;
@@ -19,14 +19,13 @@ use rouge_core::access::{self, Toggled};
 use rouge_core::{
     AnyView, Apply, BackdropBlur, BuildCx, Chord, Color, Container, Cursor, DelegateStyle, Div,
     DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length, Path,
-    PointerButton, PointerEvent, Pose, Prop, Rect, Size, StyleDelta, Styled, Text, Theme, Timing,
-    View, auto, canvas, component, div, input, motion, overlay, pct, px, show, text, view,
+    PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text, Theme, Timing, View, anchor,
+    auto, canvas, component, div, dynamic, motion, pct, px, show, text, view,
 };
-use rouge_reactive::{Callback, Signal, signal, spawn, use_context};
+use rouge_reactive::{Callback, Signal, effect, signal, spawn, untrack, use_context};
 use rouge_theme::{
-    ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState,
+    ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState, UiPalette,
 };
-use std::cell::Cell;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -184,65 +183,77 @@ impl Button {
 
 impl View for Button {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (variant, theme) = (self.variant.unwrap_or_default(), Theme::current());
+        let variant = self.variant.unwrap_or_default();
         let look = move |interaction, selected| {
             Theme::control_style(variant, ControlState::new(interaction).selected(selected))
         };
         let fill = move |interaction, selected| variant_fill(variant, interaction, selected);
-        let ink = move |interaction, selected| move || look(interaction, selected).foreground;
-        let edge = move || match variant {
-            ButtonVariant::Secondary => theme.resolve(Fill::Role(Role::Border)),
-            ButtonVariant::Destructive => theme.get().destructive.with_alpha(OUTLINE_ALPHA),
-            ButtonVariant::Primary | ButtonVariant::Ghost => Color::TRANSPARENT,
+        let ink = move |interaction, selected| look(interaction, selected).foreground;
+        let edge = match variant {
+            ButtonVariant::Secondary => Prop::Static(Fill::Role(Role::Border)),
+            ButtonVariant::Destructive => {
+                let theme = Theme::current();
+                let outline = move || theme.get().destructive.with_alpha(OUTLINE_ALPHA);
+                Prop::Dynamic(Box::new(move || Fill::Color(outline())))
+            }
+            ButtonVariant::Primary | ButtonVariant::Ghost => Prop::Static(Fill::default()),
         };
-        let (size, input) = (self.size, input());
-        let metrics = move || {
-            size.unwrap_or_else(|| ControlSize::of(input.get()))
-                .metrics()
-        };
-        let (height, padding) = (move || metrics().0, move || metrics().1);
         let disabled = Rc::new(self.disabled);
         let loading = Rc::new(self.content.loading);
         let selected = Rc::new(self.selected);
-        let pointer = Pointer::new();
-        let busy = {
-            let loading = loading.clone();
-            move || loading.get()
-        };
+        let idle = matches!(*loading, Prop::Static(false));
         let spinner_id = self.test_id.part("spinner");
-        let ring_arc = move || match variant {
-            ButtonVariant::Primary => Fill::Role(Role::AccentForeground),
-            ButtonVariant::Destructive => Fill::Role(Role::Destructive),
-            ButtonVariant::Secondary | ButtonVariant::Ghost => Fill::Role(Role::Accent),
-        };
-        let spinner = view! {
-            <show when=busy.clone() enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)>
-                <div test_id?={spinner_id.clone()} absolute inset=0.0 flex items_center justify_center pass_through>
-                    {spinner().size(tokens::ICON_SIZE).track(ink(InteractionState::Rest, false)).arc(ring_arc)}
-                </div>
-            </show>
-        };
-        let icon = self.content.icon.map(|icon| {
-            let selected = selected.clone();
-            Icon::new(icon, move || {
-                let interaction = if pointer.hovered.get() {
-                    InteractionState::Hovered
-                } else {
-                    InteractionState::Rest
-                };
-                look(interaction, selected.get()).foreground
-            })
+        let spinner = (!idle).then(|| {
+            let ring_arc = match variant {
+                ButtonVariant::Primary => Fill::Role(Role::AccentForeground),
+                ButtonVariant::Destructive => Fill::Role(Role::Destructive),
+                ButtonVariant::Secondary | ButtonVariant::Ghost => Fill::Role(Role::Accent),
+            };
+            let busy = loading.clone();
+            view! {
+                <show when={move || busy.get()} enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)>
+                    <div test_id?={spinner_id.clone()} absolute inset=0.0 flex items_center justify_center pass_through>
+                        {spinner().size(tokens::ICON_SIZE).track(ink(InteractionState::Rest, false)).arc(ring_arc)}
+                    </div>
+                </show>
+            }
         });
+        let plain = matches!(*selected, Prop::Static(false))
+            && ink(InteractionState::Rest, false) == ink(InteractionState::Hovered, false);
+        let hovered = (self.content.icon.is_some() && !plain).then(|| signal(false));
+        let icon = self.content.icon.map(|icon| match hovered {
+            None => Icon::new(icon, ink(InteractionState::Rest, false)),
+            Some(hovered) => {
+                let selected = selected.clone();
+                Icon::new(icon, move || {
+                    let interaction = if hovered.get() {
+                        InteractionState::Hovered
+                    } else {
+                        InteractionState::Rest
+                    };
+                    look(interaction, selected.get()).foreground
+                })
+            }
+        });
+        let content = view! {
+            <div flex items_center gap=Space::X2>
+                {icon}
+                <text label no_wrap>{self.content.label}</text>
+            </div>
+        };
+        let content = if idle {
+            content
+        } else {
+            let loading = loading.clone();
+            content
+                .opacity(move || if loading.get() { 0.0 } else { 1.0 })
+                .transition(Pace::Move)
+        };
         let root = view! {
             <div relative flex items_center justify_center flex_none rounded=tokens::Radius::Control
-                 border=1.0 border_color=edge h=height px=padding
-                 font_weight=500.0 bg={fill(InteractionState::Rest, false)}
+                 border=1.0 border_color=edge font_weight=500.0 bg={fill(InteractionState::Rest, false)}
                  text_color={ink(InteractionState::Rest, false)}>
-                <div flex items_center gap=Space::X2 opacity={move || if busy() { 0.0 } else { 1.0 }}
-                     transition=Pace::Move>
-                    {icon}
-                    <text label no_wrap>{self.content.label}</text>
-                </div>
+                {content}
                 {spinner}
             </div>
         }
@@ -257,20 +268,20 @@ impl View for Button {
                 .text_color(ink(InteractionState::Rest, true))
                 .font_weight(600.0)
         })
-        .is_selected({
-            let selected = selected.clone();
-            move || selected.get()
+        .is_selected(shared(&selected))
+        .when_some(hovered, |root, hovered| {
+            root.on_hover(move |inside| hovered.set(inside))
         });
-        let root = pointer.button(
-            root,
-            disabled,
-            move || loading.get(),
+        let root = actuated(
+            sized(root, self.size),
+            &disabled,
+            &loading,
             self.confirm,
             self.on_click,
             self.focus,
         );
         let root = if self.content.ripple {
-            let ripple_id = self.test_id.part("ripple");
+            let (ripple_id, theme) = (self.test_id.part("ripple"), Theme::current());
             rippling(root, ripple_id, move || {
                 let ink = look(InteractionState::Rest, false).foreground;
                 theme.resolve(ink).with_alpha(RIPPLE_ALPHA)
@@ -285,12 +296,25 @@ impl View for Button {
     }
 }
 
+fn sized(root: Div, size: Option<ControlSize>) -> Div {
+    let Some(size) = size else {
+        let (height, padding) = ControlSize::of(InputKind::Pointer).metrics();
+        let (tall, wide) = ControlSize::of(InputKind::Touch).metrics();
+        return root
+            .h(height)
+            .px(padding)
+            .touch(move |style| style.h(tall).px(wide));
+    };
+    let (height, padding) = size.metrics();
+    root.h(height).px(padding)
+}
+
 const OUTLINE_ALPHA: f32 = 0.45;
 
 fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Div {
     let theme = Theme::current();
-    let (bounds, progress) = (signal(Rect::ZERO), motion(-OFFSTAGE));
-    let width = move || bounds.get_untracked().size.width;
+    let (size, progress) = (anchor(), motion(-OFFSTAGE));
+    let width = move || size.size().width;
     let begin = move || {
         progress.set(-width());
         let arrival = progress.animate_to(0.0, hold);
@@ -310,7 +334,7 @@ fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Di
              bg={move || theme.get().destructive.with_alpha(tokens::TINT_ALPHA)} translate_x=progress/>
     };
     root.overflow_hidden()
-        .track_bounds(bounds)
+        .anchor(size)
         .cursor(Cursor::Pointer)
         .role(access::Role::Button)
         .focus_policy(focus)
@@ -394,13 +418,13 @@ impl View for IconButton {
     fn build(self, cx: &mut BuildCx<'_>) {
         let disabled = Rc::new(self.disabled);
         let selected = Rc::new(self.selected);
-        let pointer = Pointer::new();
+        let hovered = signal(false);
         let variant = self.variant;
         let foreground = {
             let (disabled, selected, color) =
                 (disabled.clone(), selected.clone(), self.content.color);
             move || {
-                let lit = selected.get() || (!disabled.get() && pointer.hovered.get());
+                let lit = selected.get() || (!disabled.get() && hovered.get());
                 match (&color, variant) {
                     (Some(color), _) => color.get(),
                     (None, Some(variant)) => {
@@ -434,19 +458,18 @@ impl View for IconButton {
         let root = match variant {
             Some(variant) => root
                 .bg(variant_fill(variant, InteractionState::Rest, false))
-                .hover(move |style| {
-                    style.bg(variant_fill(variant, InteractionState::Hovered, false))
-                }),
+                .hover(|style| style.bg(variant_fill(variant, InteractionState::Hovered, false))),
             None => root
                 .hover(|style| style.bg(Role::SurfaceHover))
                 .selected(|style| style.bg(Role::SurfaceSelected))
                 .disabled(|style| style.bg(Color::TRANSPARENT)),
         }
-        .is_selected(move || selected.get());
-        let root = pointer.button(
+        .is_selected(shared(&selected))
+        .on_hover(move |inside| hovered.set(inside));
+        let root = actuated(
             root,
-            disabled,
-            || false,
+            &disabled,
+            &Rc::default(),
             self.confirm,
             self.on_click,
             self.focus,
@@ -597,7 +620,8 @@ impl<T: CheckModel> View for Checkbox<T> {
             </div>
         }
         .hover(|style| style.border_color(Role::Accent));
-        let root = fade_when_disabled(focus_ring(hit_box(root)), &disabled)
+        let root = focus_ring(hit_box(root))
+            .disabled(|style| style.opacity(tokens::DISABLED_OPACITY))
             .enabled(move || !disabled.get())
             .is_checked(move || model.state() == CheckState::Checked)
             .role(access::Role::CheckBox)
@@ -682,7 +706,7 @@ impl View for SegmentedControl {
             || false,
             move |layer| style.apply(layer).when_some(id, Div::test_id),
         );
-        spot.contain(self.root)
+        self.root
             .role(access::Role::RadioGroup)
             .when_some(self.test_id, Div::test_id)
             .provide(SegmentIndicator(spot))
@@ -823,8 +847,9 @@ impl View for Segment {
         .role(access::Role::RadioButton)
         .access_label(name)
         .toggled(move || Toggled::from(selected.get()));
-        let disabled = Rc::new(disabled);
-        let root = fade_when_disabled(root, &disabled).enabled(move || !disabled.get());
+        let root = root
+            .disabled(|style| style.opacity(tokens::DISABLED_OPACITY))
+            .enabled(disabled.map(|disabled| !disabled));
         let root = activate(root, on_click, FocusPolicy::Tab);
         style
             .apply(root.when_some(test_id, Div::test_id))
@@ -1402,27 +1427,23 @@ fn hovered(
 }
 
 fn swiped(root: Div, actions: Vec<RowAction>, on_click: Callback) -> Div {
-    let (x, origin, tray) = (motion(0.0), signal(0.0), signal(Size::ZERO));
+    let (x, origin, tray) = (motion(0.0), signal(0.0), anchor());
     let rest = move |open: bool| {
-        let to = if open {
-            -tray.get_untracked().width
-        } else {
-            0.0
-        };
+        let to = if open { -tray.size().width } else { 0.0 };
         x.animate_to(to, Pace::Gesture);
     };
     let blocks = actions
         .into_iter()
         .map(|action| action.block(move || rest(false), rest));
     let strip = view! {
-        <div absolute left=pct(100.0) top=0.0 bottom=0.0 flex track_size=tray>{..blocks}</div>
+        <div absolute left=pct(100.0) top=0.0 bottom=0.0 flex anchor=tray>{..blocks}</div>
     };
     let row = root
         .relative()
         .translate_x(x)
         .drag_axis(DragAxis::Horizontal)
         .on_drag(move |event| {
-            let width = tray.get_untracked().width;
+            let width = tray.size().width;
             match event.phase {
                 DragPhase::Start => origin.set(x.get()),
                 DragPhase::Move => {
@@ -1458,32 +1479,30 @@ const SWIPE_RESISTANCE: f32 = 0.2;
 const SWIPE_PROJECTION: f32 = 0.2;
 
 pub struct Backdrop {
+    open: Rc<dyn Fn() -> bool>,
     align_top: bool,
-    anchor_below: Option<Signal<Rect>>,
     on_dismiss: Callback,
     test_id: Option<String>,
-    children: Vec<AnyView>,
+    content: Rc<dyn Fn() -> AnyView>,
 }
 
 #[component]
-pub fn backdrop() -> Backdrop {
+pub fn backdrop<T: View>(
+    open: impl Fn() -> bool + 'static,
+    children: impl Fn() -> T + 'static,
+) -> Backdrop {
     Backdrop {
+        open: Rc::new(open),
         align_top: false,
-        anchor_below: None,
         on_dismiss: Callback::default(),
         test_id: None,
-        children: Vec::new(),
+        content: Rc::new(move || children().into_any()),
     }
 }
 
 impl Backdrop {
     pub fn align_top(mut self) -> Self {
         self.align_top = true;
-        self
-    }
-
-    pub fn anchor_below(mut self, anchor: Signal<Rect>) -> Self {
-        self.anchor_below = Some(anchor);
         self
     }
 
@@ -1496,67 +1515,50 @@ impl Backdrop {
         self.test_id = Some(id.into());
         self
     }
-
-    pub fn child(mut self, child: impl View) -> Self {
-        self.children.push(child.into_any());
-        self
-    }
-
-    pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.children
-            .extend(children.into_iter().map(View::into_any));
-        self
-    }
 }
 
 impl View for Backdrop {
     fn build(self, cx: &mut BuildCx<'_>) {
         let Backdrop {
+            open,
             align_top,
-            anchor_below,
             on_dismiss,
             test_id,
-            children,
+            content,
         } = self;
-        let children = Cell::new(Some(children));
+        let shown = open.clone();
         let scrim = move || {
-            let inner = view! {
-                <div flex col min_h=0.0 max_h=pct(100.0) max_w=pct(100.0)>{children.take()}</div>
+            let (content, shown) = (content.clone(), shown.clone());
+            let panel = move || {
+                view! {
+                    <div flex col min_h=0.0 max_h=pct(100.0) max_w=pct(100.0)
+                         on_pointer_down=PointerEvent::stop_propagation>
+                        {content()}
+                    </div>
+                }
             };
             let root = view! {
-                <div flex col focus_scope autofocus tab_index=-1 test_id?={test_id.clone()}
+                <div flex col items_center p=Space::X4 bg=Role::Scrim
+                     backdrop={BackdropBlur::new(SCRIM_BLUR)} focus_scope autofocus tab_index=-1
+                     test_id?={test_id.clone()}
                      on_key_down={move |event| {
                          if event.key != Key::Tab {
                              event.stop_propagation();
                          }
                      }}/>
             };
-            let (root, inner) = if let Some(anchor) = anchor_below {
-                (root, Placement::Below.place(inner, anchor))
+            let root = if align_top {
+                root.justify_start().pt(tokens::MODAL_TOP_OFFSET)
             } else {
-                let root = root
-                    .items_center()
-                    .p(Space::X4)
-                    .bg(Role::Scrim)
-                    .backdrop(BackdropBlur::new(SCRIM_BLUR));
-                let root = if align_top {
-                    root.justify_start().pt(tokens::MODAL_TOP_OFFSET)
-                } else {
-                    root.justify_center()
-                };
-                (root, inner)
+                root.justify_center()
             };
-            let inner = Cell::new(Some(inner.on_pointer_down(PointerEvent::stop_propagation)));
-            dismiss_layer(root, move || on_dismiss.call()).child(view! {
-                <show when={|| true} enter=(POPPED, Pace::Enter)>{inner.take()}</show>
-            })
+            dismiss_layer(root, move || on_dismiss.call()).child(
+                show(move || shown(), panel)
+                    .enter(POPPED, Pace::Enter)
+                    .exit(POPPED, Pace::Exit),
+            )
         };
-        view! {
-            <overlay>
-                <show when={|| true} children=scrim enter=(Pose::new().opacity(0.0), Pace::Enter)/>
-            </overlay>
-        }
-        .build(cx);
+        floating(move || open(), FADED, scrim).build(cx);
     }
 }
 
@@ -1571,6 +1573,7 @@ fn modal_width(size: ModalSize) -> Length {
 }
 
 pub struct Modal {
+    open: Rc<dyn Fn() -> bool>,
     title: String,
     hint: Option<String>,
     size: ModalSize,
@@ -1578,12 +1581,17 @@ pub struct Modal {
     align_top: bool,
     on_dismiss: Callback,
     test_id: Option<String>,
-    children: Vec<AnyView>,
+    content: Rc<dyn Fn() -> AnyView>,
 }
 
 #[component]
-pub fn modal(#[prop(into)] title: String) -> Modal {
+pub fn modal<T: View>(
+    open: impl Fn() -> bool + 'static,
+    #[prop(into)] title: String,
+    children: impl Fn() -> T + 'static,
+) -> Modal {
     Modal {
+        open: Rc::new(open),
         title,
         hint: None,
         size: ModalSize::default(),
@@ -1591,7 +1599,7 @@ pub fn modal(#[prop(into)] title: String) -> Modal {
         align_top: false,
         on_dismiss: Callback::default(),
         test_id: None,
-        children: Vec::new(),
+        content: Rc::new(move || children().into_any()),
     }
 }
 
@@ -1626,61 +1634,69 @@ impl Modal {
         self
     }
 
-    pub fn child(mut self, child: impl View) -> Self {
-        self.children.push(child.into_any());
-        self
+    fn sheet(self: Rc<Self>) -> impl View {
+        let open = self.open.clone();
+        let shown = signal(untrack(|| open()));
+        effect(move || {
+            shown.set_if_changed(open());
+        });
+        let presenter = Presenter {
+            detents: vec![Detent::Large],
+            test_id: self.test_id.clone(),
+            on_closed: self.on_dismiss,
+            ..Presenter::new(shown)
+        };
+        presenter.present(move || {
+            let hint = self.hint.clone();
+            view! {
+                <div flex col flex_1 min_h=0.0 gap=Space::X2 px=Space::X4 pb=Space::X4>
+                    <text heading primary>{self.title.clone()}</text>
+                    {hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
+                    <div flex col flex_1 min_h=0.0>{(self.content)()}</div>
+                </div>
+            }
+            .into_any()
+        })
     }
 
-    pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.children
-            .extend(children.into_iter().map(View::into_any));
-        self
+    fn dialog(self: Rc<Self>) -> Backdrop {
+        let (open, on_dismiss, align_top) = (self.open.clone(), self.on_dismiss, self.align_top);
+        let backdrop_id = self.test_id.part("backdrop");
+        let panel = move || {
+            let hint = self.hint.clone();
+            view! {
+                <div test_id?={self.test_id.clone()} role=access::Role::Dialog
+                     access_label={self.title.clone()} flex col gap=Space::X2 p=Space::X4
+                     w={modal_width(self.size)} max_w=pct(100.0) h?=self.height overflow_hidden
+                     material=Material::Glass>
+                    <text heading primary>{self.title.clone()}</text>
+                    {hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
+                    <div flex col min_h=0.0>{(self.content)()}</div>
+                </div>
+            }
+        };
+        let backdrop = backdrop(move || open(), panel)
+            .on_dismiss(on_dismiss)
+            .when_some(backdrop_id, Backdrop::test_id);
+        if align_top {
+            backdrop.align_top()
+        } else {
+            backdrop
+        }
     }
 }
 
 impl View for Modal {
     fn build(self, cx: &mut BuildCx<'_>) {
-        if Container::overlay_host().is_compact().get_untracked() {
-            let parts = Cell::new(Some((self.title, self.hint, self.children)));
-            let presenter = Presenter {
-                detents: vec![Detent::Large],
-                test_id: self.test_id,
-                on_closed: self.on_dismiss,
-                ..Presenter::new(signal(true))
-            };
-            let content = move || {
-                let (title, hint, children) = parts.take().unwrap_or_default();
-                view! {
-                    <div flex col flex_1 min_h=0.0 gap=Space::X2 px=Space::X4 pb=Space::X4>
-                        <text heading primary>{title}</text>
-                        {hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
-                        <div flex col flex_1 min_h=0.0>{children}</div>
-                    </div>
-                }
-                .into_any()
-            };
-            presenter.present(content).build(cx);
-            return;
-        }
-        let backdrop_id = self.test_id.part("backdrop");
-        let panel = view! {
-            <div test_id?=self.test_id role=access::Role::Dialog access_label={self.title.clone()}
-                 flex col gap=Space::X2 p=Space::X4 w={modal_width(self.size)}
-                 max_w=pct(100.0) h?=self.height overflow_hidden material=Material::Glass>
-                <text heading primary>{self.title}</text>
-                {self.hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
-                <div flex col min_h=0.0>{self.children}</div>
-            </div>
-        };
-        let backdrop = backdrop()
-            .on_dismiss(self.on_dismiss)
-            .when_some(backdrop_id, Backdrop::test_id)
-            .child(panel);
-        if self.align_top {
-            backdrop.align_top()
-        } else {
-            backdrop
-        }
+        let compact = Container::overlay_host().is_compact();
+        let modal = Rc::new(self);
+        dynamic(move || {
+            if compact.get() {
+                modal.clone().sheet().into_any()
+            } else {
+                modal.clone().dialog().into_any()
+            }
+        })
         .build(cx);
     }
 }
@@ -1719,48 +1735,41 @@ pub fn notification(#[prop(into)] message: String, tone: NoticeTone, title: Opti
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Pointer {
-    pub(crate) hovered: Signal<bool>,
-    pub(crate) pressed: Signal<bool>,
-}
-
-impl Pointer {
-    pub(crate) fn new() -> Self {
-        Pointer {
-            hovered: signal(false),
-            pressed: signal(false),
-        }
-    }
-
-    pub(crate) fn track(self, root: Div) -> Div {
-        root.on_hover(move |inside| self.hovered.set(inside))
-            .on_press(move |down| self.pressed.set(down))
-    }
-
-    fn button(
-        self,
-        root: Div,
-        disabled: Rc<Prop<bool>>,
-        busy: impl Fn() -> bool + 'static,
-        confirm: Option<Hold>,
-        action: Callback,
-        focus: FocusPolicy,
-    ) -> Div {
-        let root = self.track(root).scale(move || {
-            if self.pressed.get() {
-                tokens::PRESS_SCALE
+fn actuated(
+    root: Div,
+    disabled: &Rc<Prop<bool>>,
+    busy: &Rc<Prop<bool>>,
+    confirm: Option<Hold>,
+    action: Callback,
+    focus: FocusPolicy,
+) -> Div {
+    let enabled = if let (Prop::Static(disabled), Prop::Static(busy)) = (&**disabled, &**busy) {
+        Prop::Static(!disabled && !busy)
+    } else {
+        let (disabled, busy) = (disabled.clone(), busy.clone());
+        Prop::Dynamic(Box::new(move || !disabled.get() && !busy.get()))
+    };
+    let faded = if matches!(**busy, Prop::Static(false)) {
+        Prop::Static(tokens::DISABLED_OPACITY)
+    } else {
+        let disabled = disabled.clone();
+        let faded = move || {
+            if disabled.get() {
+                tokens::DISABLED_OPACITY
             } else {
                 1.0
             }
-        });
-        let root = fade_when_disabled(focus_ring(root), &disabled)
-            .enabled(move || !disabled.get() && !busy())
-            .transition(Pace::Press);
-        match confirm {
-            Some(hold) => confirming(root, hold, action, focus),
-            None => activate(root, action, focus),
-        }
+        };
+        Prop::Dynamic(Box::new(faded))
+    };
+    let root = focus_ring(root)
+        .active(|style| style.scale(tokens::PRESS_SCALE))
+        .disabled(|style| style.opacity(faded))
+        .enabled(enabled)
+        .transition(Pace::Press);
+    match confirm {
+        Some(hold) => confirming(root, hold, action, focus),
+        None => activate(root, action, focus),
     }
 }
 
@@ -1768,15 +1777,18 @@ pub(crate) fn variant_fill(
     variant: ButtonVariant,
     interaction: InteractionState,
     selected: bool,
-) -> impl Fn() -> Color + Clone + 'static {
-    let theme = Theme::current();
-    move || {
-        let look = |interaction, selected| {
-            Theme::control_style(variant, ControlState::new(interaction).selected(selected))
-        };
-        let resolve = |fill: Option<Fill>| theme.resolve(fill.unwrap_or_default());
-        resolve(look(interaction, selected).background)
-            .over(resolve(look(InteractionState::Rest, false).background))
+) -> Fill {
+    let look = |interaction, selected| {
+        let state = ControlState::new(interaction).selected(selected);
+        UiPalette::ROLES.control_style(variant, state).background
+    };
+    match (
+        look(interaction, selected),
+        look(InteractionState::Rest, false),
+    ) {
+        (Some(top), Some(base)) if top != base => Fill::Over(top, base),
+        (Some(fill), _) | (None, Some(fill)) => Fill::Role(fill),
+        (None, None) => Fill::default(),
     }
 }
 

@@ -61,36 +61,36 @@ enum Backing {
 pub struct Target {
     backing: Backing,
     presenter: Option<Box<dyn Presenter>>,
+    pending: bool,
 }
 
 impl Target {
-    pub fn offscreen(gpu: &Gpu, width: u32, height: u32) -> Self {
+    fn backed(backing: Backing) -> Self {
         Target {
-            backing: offscreen(gpu, width, height),
+            backing,
             presenter: None,
+            pending: false,
         }
+    }
+
+    pub fn offscreen(gpu: &Gpu, width: u32, height: u32) -> Self {
+        Target::backed(offscreen(gpu, width, height))
     }
 
     pub fn offscreen_like(&self, gpu: &Gpu) -> Self {
         let (width, height) = self.size();
-        Target {
-            backing: Backing::Offscreen(create_texture(
-                &gpu.device,
-                "rouge capture target",
-                (width.max(1), height.max(1)),
-                self.format(),
-                TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-            )),
-            presenter: None,
-        }
+        Target::backed(Backing::Offscreen(create_texture(
+            &gpu.device,
+            "rouge capture target",
+            (width.max(1), height.max(1)),
+            self.format(),
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        )))
     }
 
     pub fn swapchain(gpu: &Gpu, surface: Surface<'static>, config: SurfaceConfiguration) -> Self {
         surface.configure(&gpu.device, &config);
-        Target {
-            backing: Backing::Swapchain { surface, config },
-            presenter: None,
-        }
+        Target::backed(Backing::Swapchain { surface, config })
     }
 
     pub fn with_presenter(mut self, presenter: impl Presenter + 'static) -> Self {
@@ -165,12 +165,21 @@ impl Target {
         })
     }
 
-    pub fn present(&mut self, gpu: &Gpu, frame: TargetFrame, presenting: Presenting) -> Handoff {
-        if let Some(presenter) = &mut self.presenter {
-            return presenter.present(gpu, frame, presenting);
-        }
-        frame.present(gpu);
-        Handoff::Shown
+    pub fn present(&mut self, gpu: &Gpu, frame: TargetFrame, presenting: Presenting) {
+        self.pending = if let Some(presenter) = &mut self.presenter {
+            presenter.present(gpu, frame, presenting) == Handoff::Pending
+        } else {
+            frame.present(gpu);
+            false
+        };
+    }
+
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
+
+    pub fn applied(&mut self) {
+        self.pending = false;
     }
 }
 

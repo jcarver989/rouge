@@ -3,10 +3,10 @@ use crate::tokens::{Pace, Radius, Space};
 use crate::util::{Name, TestId, chrome, labelled};
 use rouge_core::access;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, LayoutTransition, Prop, Role, Size,
-    StyleDelta, Styled, View, component, div, view,
+    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, LayoutTransition, Prop, Role, StyleDelta,
+    Styled, View, anchor, component, div, view,
 };
-use rouge_reactive::{Signal, signal};
+use rouge_reactive::Signal;
 
 pub struct Pager {
     page: Signal<usize>,
@@ -51,7 +51,7 @@ labelled!(Pager);
 
 impl View for Pager {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (id, peek, size) = (self.test_id, self.peek.px(), signal(Size::ZERO));
+        let (id, peek, size) = (self.test_id, self.peek.px(), anchor());
         let (page, count) = (self.page, self.pages.len());
         let snap = Snap {
             axis: DragAxis::Horizontal,
@@ -60,7 +60,7 @@ impl View for Pager {
             lead: 0.0,
             reach: 1.0,
         };
-        let width = move || (size.get().width - 2.0 * peek).max(0.0);
+        let width = move || (size.size().width - 2.0 * peek).max(0.0);
         let pages: Vec<_> = self
             .pages
             .into_iter()
@@ -72,12 +72,12 @@ impl View for Pager {
             })
             .collect();
         let root = view! {
-            <div test_id?=id relative overflow_hidden rounded=Radius::Control track_size=size/>
+            <div test_id?=id relative overflow_hidden rounded=Radius::Control anchor=size/>
         };
         let (root, x) = snap.track(
             root,
             move || width() + GAP.px(),
-            move || size.get().width > 0.0,
+            move || size.size().width > 0.0,
         );
         let name = self
             .name

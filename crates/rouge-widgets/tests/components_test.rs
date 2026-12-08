@@ -2,13 +2,121 @@ use crate::common::handheld_test;
 use rouge_core::access::{Action, Role, Toggled};
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near, counter};
 use rouge_core::{
-    Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Styled, Theme,
+    Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Size, Styled, Theme,
     UiPalette, View, div, show, text, view,
 };
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::tokens::{Hold, ICON_BUTTON_SIZE, UNIT};
+use rouge_widgets::tokens::{Hold, ICON_BUTTON_SIZE, PRESS_SCALE, UNIT};
 use rouge_widgets::*;
+
+#[rouge_core::test]
+fn idle_buttons_cost_no_reactive_nodes_and_no_layers() -> TestResult {
+    let (few, many) = (signal(false), signal(false));
+    let mut ui = component_test().size(900.0, 700.0).build(move || {
+        let row = |count: usize, prefix: &'static str| {
+            let buttons =
+                (0..count).map(move |index| button("Click").test_id(format!("{prefix}-{index}")));
+            div().flex().flex_wrap().children(buttons)
+        };
+        div()
+            .size_full()
+            .child(show(move || few.get(), move || row(1, "few")))
+            .child(show(move || many.get(), move || row(1000, "many")))
+    });
+    assert_eq!(ui.stats().layers, 1, "the window is one root layer");
+    let ((), one) = ui.measure(|_| few.set(true))?;
+    let ((), thousand) = ui.measure(|_| many.set(true))?;
+    assert_eq!(
+        thousand.frame.reactive, one.frame.reactive,
+        "a button adds no signal, memo or effect"
+    );
+    assert_eq!(ui.stats().layers, 1, "and no layer while it rests");
+
+    let rest = ui.rect_of("many-7")?;
+    let (widths, press) = ui.measure(|ui| {
+        ui.pointer_moved(rest.center());
+        ui.pointer_down(PointerButton::Primary);
+        let mut widths = Vec::new();
+        for _ in 0..30 {
+            ui.advance_frames(1);
+            widths.push(ui.rect_of("many-7")?.size.width);
+        }
+        let lifted = ui.stats().layers;
+        ui.pointer_up(PointerButton::Primary);
+        ui.pointer_left();
+        ui.wait_for_idle()?;
+        Ok::<_, TestError>((widths, lifted))
+    })?;
+    let (widths, lifted) = widths?;
+    assert_eq!(lifted, 2, "a press lifts one button");
+    let pressed = rest.size.width * PRESS_SCALE;
+    assert!(
+        widths[0] < rest.size.width && widths[1] < widths[0] && widths[1] > pressed,
+        "the press eases in over several frames: {widths:?}"
+    );
+    assert!((widths[29] - pressed).abs() < 0.1, "{widths:?}");
+    press.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
+    assert_eq!(ui.stats().layers, 1);
+    assert_eq!(ui.rect_of("many-7")?, rest);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn unchecked_checkboxes_hold_no_layer_for_their_hidden_marks() -> TestResult {
+    let mut ui = component_test().size(400.0, 700.0).build(move || {
+        let boxes = (0..20).map(|index| {
+            checkbox(signal(CheckState::Unchecked))
+                .access_label(format!("Option {index}"))
+                .test_id(format!("box-{index}"))
+        });
+        div().flex().col().children(boxes)
+    });
+    assert_eq!(ui.stats().layers, 1);
+    ui.click_on("box-3")?;
+    ui.run(0.05);
+    assert_eq!(ui.stats().layers, 2, "the mark lifts while it grows in");
+    ui.wait_for_idle()?;
+    assert_eq!(ui.stats().layers, 1);
+    assert_eq!(
+        ui.access_node(Role::CheckBox, "Option 3")?.toggled,
+        Some(Toggled::True)
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_disabled_button_fades_and_a_loading_one_does_not() -> TestResult {
+    let (disabled, loading) = (signal(false), signal(false));
+    let mut ui = component_test().size(300.0, 100.0).build(move || {
+        view! {
+            <div p=10.0>
+                <button label="Save" test_id="save" variant=ButtonVariant::Primary
+                        disabled=disabled loading=loading on_click={|| {}}/>
+            </div>
+        }
+    });
+    let edge = ui.rect_of("save")?.origin + Point::new(4.0, 8.0);
+    let fill = |ui: &mut TestUi| ui.pixel(edge.x as u32, edge.y as u32);
+    let (layers, rest) = (ui.stats().layers, fill(&mut ui)?);
+
+    loading.set(true);
+    ui.wait_for_idle()?;
+    assert_eq!(fill(&mut ui)?, rest, "a busy button keeps its fill");
+    ui.click_on("save")?;
+    loading.set(false);
+    ui.wait_for_idle()?;
+    assert_eq!(ui.stats().layers, layers, "the spinner left nothing behind");
+
+    disabled.set(true);
+    ui.wait_for_idle()?;
+    assert_ne!(fill(&mut ui)?, rest, "a disabled button is dimmed");
+    assert_eq!(ui.stats().layers, layers + 1);
+    disabled.set(false);
+    ui.wait_for_idle()?;
+    assert_eq!((fill(&mut ui)?, ui.stats().layers), (rest, layers));
+    Ok(())
+}
 
 #[rouge_core::test]
 fn controls_expose_roles_names_and_states() -> TestResult {
@@ -236,6 +344,25 @@ fn a_labelled_segment_shows_its_label_beside_its_icon_and_holds_a_badge_in_its_c
     );
     assert_eq!((dot.origin.y, dot.max().x), (files.origin.y, files.max().x));
     assert_eq!(files.size.height % UNIT, 0.0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn the_segment_indicator_starts_on_the_selection_instead_of_sliding_in() -> TestResult {
+    let mut ui = component_test().size(320.0, 120.0).build(|| {
+        view! {
+            <segmented_control test_id="segments">
+                <segment test_id="first" label="First" w=80.0/>
+                <segment test_id="second" label="Second" w=80.0 selected=true/>
+            </segmented_control>
+        }
+    });
+    ui.advance(0.0);
+    assert_eq!(
+        ui.rect_of("segments-indicator")?,
+        ui.rect_of("second")?,
+        "the first placement is where it belongs, not a slide from the corner"
+    );
     Ok(())
 }
 
@@ -859,10 +986,11 @@ fn modal_covers_the_window_traps_focus_and_dismisses() -> TestResult {
         let dialog = move || {
             let confirm = confirm.clone();
             view! {
-                <modal test_id="dialog" title="Confirm" on_dismiss={move || open.set(false)}>
+                <modal open={move || open.get()} test_id="dialog" title="Confirm"
+                       on_dismiss={move || open.set(false)}>
                     <div flex gap=8.0>
                         <button test_id="cancel" label="Cancel" on_click={move || open.set(false)}/>
-                        <button test_id="ok" label="OK" on_click=confirm/>
+                        <button test_id="ok" label="OK" on_click={confirm.clone()}/>
                     </div>
                 </modal>
             }
@@ -870,7 +998,7 @@ fn modal_covers_the_window_traps_focus_and_dismisses() -> TestResult {
         view! {
             <div size_full>
                 <div absolute left=0.0 top=350.0 size=40.0 on_click={move |_| hit_behind()}/>
-                <show when={move || open.get()} children=dialog/>
+                {dialog()}
             </div>
         }
     });
@@ -912,10 +1040,10 @@ fn a_modal_scales_and_fades_in_then_idles() -> TestResult {
     let open = signal(false);
     let mut ui = component_test().size(600.0, 400.0).build(move || {
         let dialog =
-            move || view! { <modal test_id="dialog" title="Confirm"><div h=40.0/></modal> };
+            move || view! { <modal open={move || open.get()} test_id="dialog" title="Confirm"><div h=40.0/></modal> };
         view! {
             <div size_full>
-                <show when={move || open.get()} children=dialog/>
+                {dialog()}
             </div>
         }
     });
@@ -943,6 +1071,72 @@ fn a_modal_scales_and_fades_in_then_idles() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_modal_fades_out_before_it_leaves() -> TestResult {
+    let open = signal(true);
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        view! {
+            <div size_full>
+                <modal open={move || open.get()} test_id="dialog" title="Confirm"><div h=40.0/></modal>
+            </div>
+        }
+    });
+    ui.run(1.0);
+    let dimmed = ui.pixel(590, 390)?;
+    open.set(false);
+    ui.advance(1.0 / 60.0);
+    assert!(ui.is_animating(), "the scrim and the panel animate out");
+    let leaving = ui.pixel(590, 390)?;
+    ui.run(1.0);
+    let page = ui.pixel(590, 390)?;
+    assert!(
+        leaving != page && page != dimmed,
+        "the scrim was still fading: {dimmed:?}, {leaving:?}, then {page:?}"
+    );
+    assert_eq!(ui.bounds_of("dialog"), None);
+    assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_open_modal_turns_into_a_sheet_and_back_as_the_window_crosses_the_compact_width() -> TestResult
+{
+    let open = signal(true);
+    let (confirmed, confirm) = counter();
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        let confirm = confirm.clone();
+        view! {
+            <div size_full>
+                <modal open={move || open.get()} test_id="dialog" title="Confirm"
+                       on_dismiss={move || open.set(false)}>
+                    <button test_id="ok" label="OK" on_click={confirm.clone()}/>
+                </modal>
+            </div>
+        }
+    });
+    ui.run(1.0);
+    let dialog = ui.rect_of("dialog")?;
+    assert!(
+        dialog.origin.x > 0.0 && dialog.max().x < 600.0,
+        "a centered dialog: {dialog:?}"
+    );
+    ui.set_size(Size::new(390.0, 700.0));
+    ui.run(2.0);
+    let sheet = ui.rect_of("dialog")?;
+    assert_eq!(
+        (sheet.origin.x, sheet.size.width),
+        (0.0, 390.0),
+        "a sheet across the narrow window"
+    );
+    ui.click_on("ok")?;
+    assert_eq!(confirmed.get(), 1, "its content was rebuilt live");
+    ui.set_size(Size::new(600.0, 400.0));
+    ui.run(2.0);
+    assert_eq!(ui.rect_of("dialog")?, dialog, "and the same dialog again");
+    assert!(open.get(), "neither switch dismissed it");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
     let open = signal(true);
     let (confirmed, confirm) = counter();
@@ -950,14 +1144,15 @@ fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
         let dialog = move || {
             let confirm = confirm.clone();
             view! {
-                <modal test_id="dialog" title="Confirm" on_dismiss={move || open.set(false)}>
-                    <button test_id="ok" label="OK" on_click=confirm/>
+                <modal open={move || open.get()} test_id="dialog" title="Confirm"
+                       on_dismiss={move || open.set(false)}>
+                    <button test_id="ok" label="OK" on_click={confirm.clone()}/>
                 </modal>
             }
         };
         view! {
             <div size_full>
-                <show when={move || open.get()} children=dialog/>
+                {dialog()}
             </div>
         }
     });

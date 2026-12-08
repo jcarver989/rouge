@@ -416,6 +416,7 @@ impl SurfaceProducer {
         match notice {
             Notice::Attached(cx) => {
                 self.cx = Some(*cx);
+                self.pool = None;
                 Some(SurfaceEvent::Attached)
             }
             Notice::Event(event) => Some(event),
@@ -556,6 +557,14 @@ impl Entry {
         self.latched += 1;
         stats.frames_latched += 1;
         true
+    }
+
+    fn attach(&self, cx: SurfaceCx) {
+        let _ = self.notices.send(Notice::Attached(Box::new(cx)));
+        (self.status)(SurfaceStatus::Waiting);
+        if let Some(config) = self.config {
+            self.emit(SurfaceEvent::Configure(config));
+        }
     }
 }
 
@@ -716,37 +725,56 @@ impl Surfaces {
         }
     }
 
+    pub fn reconnect(&mut self, gpu: &Gpu) {
+        self.device = gpu.device.clone();
+        self.queue = gpu.queue.clone();
+        self.adapter = gpu.adapter.get_info();
+        self.retired.drain(..).for_each(Retired::release);
+        let cx = self.cx();
+        for entry in self.entries.values_mut() {
+            if let Some(frame) = entry.pending.take() {
+                entry.discard(frame, &mut self.stats);
+            }
+            entry.current = None;
+            entry.sets.clear();
+            entry.failed = false;
+            if !entry.detached {
+                entry.attach(cx.clone());
+            }
+        }
+    }
+
     pub fn attach(&mut self, source: SurfaceSource, status: impl Fn(SurfaceStatus) + 'static) {
         let SurfaceSource {
             id,
             messages,
             notices,
         } = source;
-        let cx = SurfaceCx {
+        let entry = Entry {
+            messages,
+            notices,
+            status: Box::new(status),
+            sets: Vec::new(),
+            pending: None,
+            current: None,
+            latched: 0,
+            config: None,
+            binds: 0,
+            wants_frame: false,
+            detached: false,
+            failed: false,
+        };
+        entry.attach(self.cx());
+        self.entries.insert(id, entry);
+    }
+
+    fn cx(&self) -> SurfaceCx {
+        SurfaceCx {
             device: self.device.clone(),
             queue: self.queue.clone(),
             adapter: self.adapter.clone(),
             waker: self.waker.clone(),
-        };
-        let _ = notices.send(Notice::Attached(Box::new(cx)));
-        status(SurfaceStatus::Waiting);
-        self.entries.insert(
-            id,
-            Entry {
-                messages,
-                notices,
-                status: Box::new(status),
-                sets: Vec::new(),
-                pending: None,
-                current: None,
-                latched: 0,
-                config: None,
-                binds: 0,
-                wants_frame: false,
-                detached: false,
-                failed: false,
-            },
-        );
+        }
     }
 
     fn collect(&mut self) {

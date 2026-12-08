@@ -8,9 +8,9 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, chrome, focus_ring};
 use rouge_core::access;
 use rouge_core::{
-    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop, Role,
-    StyleDelta, Styled, View, component, div, dynamic, pct, show, text, view, virtual_list,
-    virtual_list_handle, window_focused,
+    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop,
+    RectFence, Role, SpanFence, StyleDelta, Styled, View, component, div, dynamic, pct, show, text,
+    view, virtual_list, virtual_list_handle, window_focused,
 };
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{Callback, KeyedList, ReadSignal, Signal, effect, memo, signal, untrack};
@@ -142,12 +142,12 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         let (messages, read, id) = (self.messages, self.message, self.test_id);
         let following = self.following.unwrap_or_else(|| signal(true));
         let handle = virtual_list_handle();
-        let scroll = handle.scroll_state();
+        let scroll = handle.scroll_handle();
         let keys = messages.order();
         let count = memo(move || keys.with(|keys| keys.len()));
         let row_id = id.clone();
         let list = view! {
-            <virtual_list count=messages row_height=ROW_HEIGHT let:index handle=handle
+            <virtual_list rows=messages row_height=ROW_HEIGHT let:index handle=handle
                  measure_rows={|| 0} follow_end=following flex_1 min_h=0.0>
                 {
                     let row = keys
@@ -216,7 +216,16 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         };
         let earlier = memo(move || self.earlier.get());
         let on_load_earlier = self.on_load_earlier;
-        let at_top = memo(move || scroll.with(|state| state.offset.y <= state.viewport.height));
+        let at_top = scroll.fenced_memo(move |offset| {
+            let edge = scroll.extent().viewport.height;
+            let at_top = offset.y <= edge;
+            let span = if at_top {
+                SpanFence::below(edge)
+            } else {
+                SpanFence::above(edge.next_up())
+            };
+            (at_top, RectFence::vertical(span))
+        });
         let earlier_id = id.part("earlier");
         let load = move || {
             button("Load earlier messages")

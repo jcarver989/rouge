@@ -412,10 +412,11 @@ fn removing_an_animating_layer_stops_its_animation() -> TestResult {
         };
         div().size_full().child(show(move || visible.get(), moving))
     });
-    assert_eq!(ui.stats().layers, 2);
+    assert_eq!(ui.stats().layers, 1, "at rest it paints into its parent");
     x.set(100.0);
     ui.update_at(0.1);
     assert!(ui.is_animating());
+    assert_eq!(ui.stats().layers, 2, "moving lifts it into a layer");
     visible.set(false);
     ui.update_at(0.2);
     assert!(!ui.is_animating());
@@ -441,6 +442,7 @@ fn animation_frames_upload_no_instance_data() -> TestResult {
                 .translate_x(move || if open.get() { 150.0 } else { 0.0 })
                 .rotate(move || if open.get() { 180.0 } else { 0.0 })
                 .transition(Spring::bouncy())
+                .layer()
         };
         div()
             .size_full()
@@ -534,7 +536,12 @@ fn layout_transitions_animate_position_and_size_with_a_single_layout_pass() -> T
         1,
         "layout ran once, to the final state"
     );
-    assert_eq!(after.paints - before.paints, 1);
+    assert_eq!(
+        after.paints - before.paints,
+        2,
+        "once to lift the moved elements into layers and once to drop them"
+    );
+    assert_eq!(after.layers, before.layers, "no layer outlives the move");
     Ok(())
 }
 
@@ -1100,7 +1107,8 @@ fn animated_box(timing: impl Into<Timing>) -> (TestUi, Signal<bool>, Rc<Cell<u32
                 .size(20.0)
                 .bg(Color::RED)
                 .translate_x(x)
-                .transition(timing),
+                .transition(timing)
+                .layer(),
         )
     });
     (ui, open, runs)
@@ -1113,7 +1121,7 @@ fn fade_to_blue(
     let mut ui = TestUi::canvas(|| {
         div()
             .size_full()
-            .child(swatch().size(40.0).transition(LINEAR))
+            .child(swatch().size(40.0).transition(LINEAR).layer())
     });
     let img = ui.render()?;
     assert_eq!((img.pixel(20, 20), img.pixel(1, 1)), (RED, RED));

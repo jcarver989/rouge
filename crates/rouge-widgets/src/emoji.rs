@@ -9,8 +9,8 @@ use crate::util::TestId;
 use emojis::{Emoji, Group};
 use rouge_core::access;
 use rouge_core::{
-    Apply, Color, Div, Fill, FocusPolicy, Key, KeyEvent, Point, Role, RowKey, Styled, View,
-    VirtualListHandle, component, div, dynamic, px, show, text, view, virtual_list,
+    Apply, Color, Div, Fill, FocusPolicy, Key, KeyEvent, Point, Role, Styled, View,
+    VirtualListHandle, VirtualSource, component, div, dynamic, px, show, text, view, virtual_list,
     virtual_list_handle,
 };
 use rouge_reactive::{
@@ -137,9 +137,9 @@ impl Grid {
         self.shown.with(|(_, emoji)| row_of(emoji, row).to_vec())
     }
 
-    fn row_key(self, row: usize) -> RowKey<(usize, Vec<&'static str>)> {
+    fn row_key(self, row: usize) -> (usize, Vec<&'static str>) {
         let codes = self.row(row).iter().map(|emoji| emoji.as_str()).collect();
-        RowKey::new((row, codes), 0)
+        (row, codes)
     }
 
     fn step(self, key: &Key, searching: bool) -> bool {
@@ -187,8 +187,8 @@ fn emoji_grid(grid: Grid, test_id: Option<String>) -> impl View {
             <show when={move || grid.rows() > 0} otherwise=no_results>
                 <text caption muted>{name}</text>
             </show>
-            <virtual_list count={move || grid.rows()} row_height=CELL let:row
-                 row_identity={move |row| grid.row_key(row)} handle=grid.scroll overscan=OVERSCAN
+            <virtual_list rows={(move || grid.rows()).keyed(move |row| grid.row_key(row))}
+                 row_height=CELL let:row handle=grid.scroll overscan=OVERSCAN
                  w=GRID_WIDTH max_h=px(GRID_HEIGHT)>
                 {grid_row(grid, row, test_id.clone())}
             </virtual_list>

@@ -14,9 +14,9 @@ pub use fuzzy::fuzzy_filter;
 use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::{
-    AnyView, BuildCx, Color, DelegateStyle, Div, Fill, IntoProp, Key, Length, Prop, RowKey,
-    ScrollState, Scrollable, StyleDelta, Styled, View, component, div, dynamic, editable, pct, px,
-    scroll, show, text, view, virtual_list, virtual_list_handle,
+    AnyView, BuildCx, Color, DelegateStyle, Div, Fill, IntoProp, Key, Length, Prop, ScrollHandle,
+    Scrollable, StyleDelta, Styled, View, VirtualSource, component, div, dynamic, editable, pct,
+    px, scroll, show, text, view, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
 use rouge_theme::SelectionState;
@@ -162,7 +162,7 @@ pub struct PickerList {
     items: Vec<PickerItem>,
     highlighted: Prop<Option<usize>>,
     empty: Option<String>,
-    scroll: Option<Signal<ScrollState>>,
+    scroll: Option<ScrollHandle>,
     on_choose: Callback<(usize,)>,
     on_hover: Callback<(usize,)>,
     test_id: Option<String>,
@@ -194,11 +194,6 @@ impl PickerList {
         self
     }
 
-    pub fn track_scroll(mut self, state: Signal<ScrollState>) -> Self {
-        self.scroll = Some(state);
-        self
-    }
-
     pub fn on_choose(mut self, on_choose: impl Into<Callback<(usize,)>>) -> Self {
         self.on_choose = on_choose.into();
         self
@@ -212,6 +207,13 @@ impl PickerList {
 
 chrome!(PickerList);
 
+impl Scrollable for PickerList {
+    fn scroll_handle(mut self, handle: ScrollHandle) -> Self {
+        self.scroll = Some(handle);
+        self
+    }
+}
+
 impl View for PickerList {
     fn build(self, cx: &mut BuildCx<'_>) {
         let PickerList {
@@ -224,7 +226,6 @@ impl View for PickerList {
             test_id,
             style,
         } = self;
-        let state = state.unwrap_or_else(|| signal(ScrollState::default()));
         let columns = Columns::new(&items);
         let picker = PickerState::new(items).unfiltered();
         let highlighted = Rc::new(highlighted);
@@ -255,7 +256,7 @@ impl View for PickerList {
             view! { <div relative flex col>{spotlight(spot, snap)}{..rows}</div> }
         };
         let root = view! {
-            <scroll test_id?=test_id max_h=px(tokens::PICKER_LIST_HEIGHT) scroll_state=state>
+            <scroll test_id?=test_id max_h=px(tokens::PICKER_LIST_HEIGHT) scroll_handle?=state>
                 {list}
             </scroll>
         };
@@ -349,7 +350,7 @@ fn pointer_led(
 
 fn spotlight(spot: Spot, snap: impl Fn() -> bool + 'static) -> Div {
     let layer = view! { <div absolute inset=0.0 pass_through/> };
-    spot.contain(layer).child(spot.follower(snap, |layer| {
+    layer.child(spot.follower(snap, |layer| {
         layer
             .test_id("picker-highlight")
             .material(Material::Pigment)
@@ -770,8 +771,8 @@ fn results(
         }
     });
     let rows = view! {
-        <virtual_list count={move || entries.with(Vec::len)} row_height=tokens::ROW_HEIGHT let:position
-             row_identity={move |position| RowKey::new(entries.with(|rows| rows[position]), revision.get())}
+        <virtual_list rows={(move || entries.with(Vec::len)).keyed(move |position| (entries.with(|rows| rows[position]), revision.get()))}
+             row_height=tokens::ROW_HEIGHT let:position
              measure_rows={|| 0} underlay=spotlight(spot, snap) handle=list max_h=list_height>
             {
                 let row = entries.with_untracked(|rows| rows[position]);

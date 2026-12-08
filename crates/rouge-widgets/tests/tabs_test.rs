@@ -90,6 +90,39 @@ fn one_underline_slides_to_the_selected_tab_and_then_idles() -> TestResult {
 }
 
 #[rouge_core::test]
+fn the_underline_slides_without_layout_and_turns_back_mid_slide() -> TestResult {
+    let (mut ui, selected) = three_tabs();
+    ui.run(0.5);
+    let start = ui.rect_of("tabs-indicator")?;
+    selected.set(2);
+    ui.advance(0.0);
+    let (_, sliding) = ui.measure(|ui| ui.advance(0.05))?;
+    sliding.at_most(&[("layouts", 0)])?;
+    let turning = ui.rect_of("tabs-indicator")?;
+    let third = ui.rect_of("tabs-tab-2")?;
+    assert!(
+        turning.origin.x > start.origin.x && turning.origin.x < third.origin.x,
+        "part of the way: {turning:?}"
+    );
+    selected.set(1);
+    ui.advance(0.0);
+    let turned = ui.rect_of("tabs-indicator")?;
+    assert!(
+        (turned.origin.x - turning.origin.x).abs() < 0.01
+            && (turned.size.width - turning.size.width).abs() < 0.01,
+        "it turns back from where it is: {turned:?} {turning:?}"
+    );
+    let ((), settling) = ui.measure(|ui| ui.run(1.0))?;
+    settling.at_most(&[("layouts", 0)])?;
+    let (second, under) = (ui.rect_of("tabs-tab-1")?, ui.rect_of("tabs-indicator")?);
+    assert_eq!(
+        (under.origin.x, under.size.width, under.max().y),
+        (second.origin.x, second.size.width, second.max().y)
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
 fn tab_reaches_a_header_and_draws_the_accent_focus_border() -> TestResult {
     let (mut ui, _) = three_tabs();
     ui.run(0.5);

@@ -2,7 +2,7 @@ use crate::components::list_row;
 use crate::icon::{Icon, IconName};
 use crate::kbd::kbd;
 use crate::material::{Material, MaterialExt};
-use crate::popover::{Placement, popup};
+use crate::popover::AnchoredOverlay;
 use crate::roving::RovingFocus;
 use crate::tokens::{ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space};
 use crate::typography::UiStyles;
@@ -10,8 +10,8 @@ use crate::util::{Name, field_height, field_name, focus_ring, is_touch, labelled
 use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::{
-    Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Point, PointerButton, Rect, Styled,
-    View, component, div, text, view,
+    Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Placement, Point, PointerButton,
+    Styled, View, anchor, component, div, text, view,
 };
 use rouge_reactive::{Signal, signal};
 use std::rc::Rc;
@@ -44,7 +44,7 @@ fn trigger(
     focus: MenuFocus,
     parent_close: Option<Rc<dyn Fn()>>,
 ) -> (Div, Signal<bool>) {
-    let (open, anchor) = (signal(false), signal(Rect::ZERO));
+    let (open, spot) = (signal(false), anchor());
     let hover = Role::SurfaceHover;
     let close: Rc<dyn Fn()> = Rc::new(move || {
         open.set(false);
@@ -55,17 +55,17 @@ fn trigger(
     let row = view! {
         <div test_id={format!("menu-{}", menu.title)} role=access::Role::MenuItem
              access_label={menu.title.clone()} expanded={move || open.get()}
-             preserve_focus track_bounds=anchor px=Space::X3
+             preserve_focus anchor=spot px=Space::X3
              py=Space::X1 hover={|style| style.bg(hover)}
              on_click={move |event| {
                  event.stop_propagation();
                  open.toggle();
              }}>
             <text>{menu.title}</text>
-            {popup(
+            {AnchoredOverlay::beside(spot).side(placement).popup(
                 open,
                 Div::preserve_focus,
-                move |panel| placement.place(floating_menu(panel), anchor),
+                floating_menu,
                 move |panel| render_items(panel, &menu.items, open, focus, close.clone()),
             )}
         </div>
@@ -220,17 +220,22 @@ impl DelegateStyle for ContextMenu {
 impl View for ContextMenu {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (items, focus, dropdown) = (self.items, self.focus, self.dropdown);
-        let (open, at, anchor) = (signal(false), signal(Point::ZERO), signal(Rect::ZERO));
+        let (open, at, spot) = (signal(false), signal(Point::ZERO), anchor());
         let body =
             move |panel| render_items(panel, &items, open, focus, Rc::new(move || open.set(false)));
-        let place = move |menu: Div| {
+        let overlay = if dropdown {
+            AnchoredOverlay::beside(spot)
+        } else {
+            AnchoredOverlay::at(at)
+        };
+        let frame = move |menu: Div| {
             let menu = floating_menu(menu);
             if dropdown {
                 let window = Container::overlay_host().size();
-                let width = move || anchor.get().size.width.min(window.get().width.floor());
-                Placement::Below.place(menu.min_w(width), anchor)
+                let width = move || spot.size().width.min(window.get().width.floor());
+                menu.min_w(width)
             } else {
-                Placement::Below.place_at(menu, at)
+                menu
             }
         };
         let name = if dropdown {
@@ -240,7 +245,7 @@ impl View for ContextMenu {
         };
         let root = self.root.when_some(name, Div::access_label);
         let root = if dropdown {
-            root.track_bounds(anchor)
+            root.anchor(spot)
                 .role(self.role)
                 .expanded(move || open.get())
                 .focusable()
@@ -268,7 +273,7 @@ impl View for ContextMenu {
                 root
             }
         };
-        root.child(popup(open, |layer| layer, place, body))
+        root.child(overlay.popup(open, |layer| layer, frame, body))
             .build(cx);
     }
 }

@@ -49,6 +49,45 @@ struct Node {
     created_at: Option<Site>,
 }
 
+impl Node {
+    fn is_memo(&self) -> bool {
+        self.compute.is_some() && self.value.is_some()
+    }
+}
+
+fn unsubscribe(
+    nodes: &mut SlotMap<NodeId, Node>,
+    subscriber: NodeId,
+    sources: impl IntoIterator<Item = NodeId>,
+) -> Vec<NodeId> {
+    sources
+        .into_iter()
+        .filter(|source| {
+            nodes.get_mut(*source).is_some_and(|node| {
+                node.subscribers.swap_remove(&subscriber) && node.subscribers.is_empty()
+            })
+        })
+        .collect()
+}
+
+fn detach(nodes: &mut SlotMap<NodeId, Node>, mut released: Vec<NodeId>) {
+    while let Some(id) = released.pop() {
+        let Some(node) = nodes.get_mut(id) else {
+            continue;
+        };
+        if !node.is_memo()
+            || node.computing
+            || !node.subscribers.is_empty()
+            || node.sources.is_empty()
+        {
+            continue;
+        }
+        node.state = State::Dirty;
+        let sources = take(&mut node.sources);
+        released.extend(unsubscribe(nodes, id, sources));
+    }
+}
+
 pub(crate) type Site = &'static Location<'static>;
 
 #[derive(Default)]
@@ -64,6 +103,7 @@ pub(crate) struct Graph {
     owner: Cell<Option<NodeId>>,
     pending_effects: RefCell<Vec<NodeId>>,
     marks: RefCell<Vec<(NodeId, State, NodeId)>>,
+    unwatched: RefCell<Vec<NodeId>>,
     batch_depth: Cell<u32>,
     flushing: Cell<bool>,
     pub(crate) executor: Executor,
@@ -271,6 +311,13 @@ impl Graph {
         self.nodes.borrow().contains_key(id)
     }
 
+    pub(crate) fn is_observed(&self, id: NodeId) -> bool {
+        self.nodes
+            .borrow()
+            .get(id)
+            .is_some_and(|node| !node.subscribers.is_empty())
+    }
+
     pub(crate) fn current_owner(&self) -> Option<NodeId> {
         self.owner.get()
     }
@@ -295,7 +342,29 @@ impl Graph {
         if tracked {
             self.track(id);
         }
+        self.settle(id);
         Some(value)
+    }
+
+    fn settle(&self, id: NodeId) {
+        let mut nodes = self.nodes.borrow_mut();
+        if nodes
+            .get(id)
+            .is_some_and(|node| node.is_memo() && node.subscribers.is_empty())
+        {
+            self.release(&mut nodes, vec![id]);
+        }
+    }
+
+    fn release(&self, nodes: &mut SlotMap<NodeId, Node>, released: Vec<NodeId>) {
+        if released.is_empty() {
+            return;
+        }
+        if self.batch_depth.get() > 0 || self.flushing.get() {
+            self.unwatched.borrow_mut().extend(released);
+        } else {
+            detach(nodes, released);
+        }
     }
 
     pub(crate) fn value(&self, id: NodeId) -> Option<Value> {
@@ -331,11 +400,12 @@ impl Graph {
         let node = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(node) = nodes.remove(id) else { return };
-            for source in node.sources.iter().chain(&node.previous) {
-                if let Some(s) = nodes.get_mut(*source) {
-                    s.subscribers.swap_remove(&id);
-                }
-            }
+            let released = unsubscribe(
+                &mut nodes,
+                id,
+                node.sources.iter().chain(&node.previous).copied(),
+            );
+            self.release(&mut nodes, released);
             for sub in &node.subscribers {
                 if let Some(s) = nodes.get_mut(*sub) {
                     s.sources.retain(|x| *x != id);
@@ -450,6 +520,7 @@ impl Graph {
                 };
                 let Some(source) = source else { break };
                 self.update_if_necessary(source);
+                self.settle(source);
                 if self.state(id) != Some(State::Check) {
                     break;
                 }
@@ -511,11 +582,8 @@ impl Graph {
                 .into_iter()
                 .filter(|source| !node.sources.contains(source))
                 .collect();
-            for source in dropped {
-                if let Some(s) = nodes.get_mut(source) {
-                    s.subscribers.swap_remove(&id);
-                }
-            }
+            let released = unsubscribe(&mut nodes, id, dropped);
+            self.release(&mut nodes, released);
         }
         self.count(|stats| {
             if memo {
@@ -561,6 +629,8 @@ impl Graph {
                 self.update_if_necessary(id);
             }
         }
+        let unwatched = take(&mut *self.unwatched.borrow_mut());
+        detach(&mut self.nodes.borrow_mut(), unwatched);
     }
 
     pub(crate) fn provide_context(&self, type_id: TypeId, value: Rc<dyn Any>) -> bool {

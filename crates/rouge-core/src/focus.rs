@@ -1,46 +1,60 @@
+use crate::handle::{Bound, Demand, HandleCore, Hosted};
 use crate::motion::UiContext;
-use crate::view::{Patch, Queue};
-use rouge_reactive::{Signal, expect_context, signal};
+use crate::view::Patch;
+use rouge_reactive::{Stored, expect_context, stored};
+use std::cell::Cell;
+
+struct Shared {
+    bound: Bound,
+    focused: Cell<bool>,
+    seen: Demand<bool>,
+}
+
+impl Hosted for Shared {
+    fn bound(&self) -> &Bound {
+        &self.bound
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusHandle {
-    id: u64,
-    focused: Signal<bool>,
-    queue: Signal<Queue>,
+    shared: Stored<Shared>,
 }
 
 #[track_caller]
 pub fn focus_handle() -> FocusHandle {
-    let context = expect_context::<UiContext>();
     FocusHandle {
-        id: context.next_id(),
-        focused: signal(false),
-        queue: signal(context.queue()),
+        shared: stored(Shared {
+            bound: Bound::of(Some(&expect_context::<UiContext>())),
+            focused: Cell::new(false),
+            seen: Demand::default(),
+        }),
     }
 }
 
 impl FocusHandle {
-    pub(crate) fn binding(&self) -> (u64, Signal<bool>) {
-        (self.id, self.focused)
+    pub(crate) fn id(&self) -> u64 {
+        self.shared.id()
     }
 
-    fn request(&self, focus: bool) {
-        if self.queue.is_alive() {
-            let id = self.id;
-            self.queue
-                .with_untracked(|queue| queue.push(Patch::Focus(id, focus)));
-        }
+    pub(crate) fn publish(&self, focused: bool) {
+        self.shared.try_with(|shared| {
+            shared.focused.set(focused);
+            shared.seen.publish(|| focused);
+        });
     }
 
     pub fn focus(&self) {
-        self.request(true);
+        self.shared.push(Patch::Focus(self.id(), true));
     }
 
     pub fn blur(&self) {
-        self.request(false);
+        self.shared.push(Patch::Focus(self.id(), false));
     }
 
+    #[track_caller]
     pub fn is_focused(&self) -> bool {
-        self.focused.is_alive() && self.focused.get()
+        self.shared
+            .read(|shared| &shared.seen, |shared| shared.focused.get())
     }
 }

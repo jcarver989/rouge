@@ -3,8 +3,9 @@ use rouge_core::testing::{
     BLUE, GREEN, LINEAR, RED, TestResult, TestUi, TestUiBuilder, WHITE, assert_near,
 };
 use rouge_core::{
-    Color, ColorMatrix, EffectSlot, Glass, LayerProp, Nested, Pose, Rect, ScrollState, Scrollable,
-    Styled, SurfaceError, SurfaceSource, SurfaceStatus, View, div, scroll, show, surface, text,
+    Color, ColorMatrix, EffectSlot, Glass, LayerProp, Nested, Pose, Rect, Scrollable, Styled,
+    SurfaceError, SurfaceSource, SurfaceStatus, View, div, scroll, scroll_handle, show, surface,
+    text,
 };
 use rouge_reactive::signal;
 #[cfg(target_os = "macos")]
@@ -59,6 +60,28 @@ fn a_new_frame_costs_no_reactive_layout_or_paint_work() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_surface_is_attached_again_to_a_new_gpu_and_shows_its_next_frame() -> TestResult {
+    let (mut producer, mut ui) = filled(|source| {
+        div()
+            .flex()
+            .col()
+            .size_full()
+            .child(div().p(4.0).bg(Color::RED).child(text("Hello")))
+            .child(surface(source).size(50.0))
+    })?;
+    producer.present(Pattern::Solid(GREEN))?;
+    let before = ui.render()?;
+    ui.reconnect_gpu()?;
+    assert_matches!(
+        producer.pump()?,
+        [SurfaceEvent::Attached, SurfaceEvent::Configure(_)]
+    );
+    producer.present(Pattern::Solid(GREEN))?;
+    assert_eq!(ui.render()?, before, "layers, text, and surface match");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn resizing_reconfigures_the_producer_and_stretches_the_old_frame() -> TestResult {
     let width = signal(50.0);
     let (mut producer, mut ui) =
@@ -76,16 +99,16 @@ fn resizing_reconfigures_the_producer_and_stretches_the_old_frame() -> TestResul
 
 #[rouge_core::test]
 fn hidden_clipped_and_occluded_surfaces_are_not_visible() -> TestResult {
-    let state = signal(ScrollState::default());
+    let handle = scroll_handle();
     let (mut producer, mut ui) = filled(move |source| {
         scroll()
             .size(100.0)
-            .scroll_state(state)
+            .scroll_handle(handle)
             .child(div().h(100.0))
             .child(surface(source).size(100.0))
     })?;
     assert!(!config(&producer)?.3, "scrolled out of view");
-    state.update(|s| s.scroll_to(Point::new(0.0, 100.0)));
+    handle.scroll_to(Point::new(0.0, 100.0));
     ui.advance(0.0);
     ui.draw()?;
     producer.pump()?;
@@ -270,9 +293,10 @@ fn a_content_effect_over_a_surface_refreshes_on_every_frame() -> TestResult {
 #[test]
 fn glass_over_a_surface_does_not_reuse_a_stale_backdrop() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
-    let glass = stage.layers.create_layer();
+    let glass = stage.layers.write().create_layer();
     stage
         .layers
+        .write()
         .set_frame(glass, Rect::new(20.0, 20.0, 60.0, 60.0));
     stage.effect(glass, EffectSlot::Backdrop, &Glass::frosted(8.0), false);
     stage.content(glass, vec![DrawList::new()], vec![]);
@@ -394,7 +418,7 @@ fn a_detached_surface_keeps_its_last_frame_until_its_layer_is_gone() -> TestResu
     assert_near(stage.pixel(50, 50)?, RED, "the last frame stays");
     assert_eq!(stage.surfaces().stats().surfaces, 1);
 
-    stage.layers.remove_layer(stage.child);
+    stage.layers.write().remove_layer(stage.child);
     stage.draw();
     stage.wait()?;
     stage.surfaces().maintain();

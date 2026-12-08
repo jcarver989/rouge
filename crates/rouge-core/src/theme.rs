@@ -12,6 +12,7 @@ pub type Palette = UiPalette<Color>;
 pub enum Fill {
     Color(Color),
     Role(Role),
+    Over(Role, Role),
 }
 
 impl Fill {
@@ -19,6 +20,7 @@ impl Fill {
         match self {
             Fill::Color(color) => color,
             Fill::Role(role) => *palette.get(role),
+            Fill::Over(top, base) => palette.get(top).over(*palette.get(base)),
         }
     }
 

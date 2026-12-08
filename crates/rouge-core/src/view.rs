@@ -1,17 +1,18 @@
 use crate::access::{AccessOp, Live, Role, Semantics};
+use crate::anchor::{Anchor, Leader, anchor};
 use crate::animation::{Keyframes, LayerProp, LayoutTransition, Timing};
 use crate::canvas::{PaintOp, TextHit};
 use crate::clipboard::{ClipboardTarget, Pasted};
-use crate::compositor::{EffectSlot, MotionId, ScrollLinked, ScrollState};
+use crate::compositor::{EffectSlot, Link, MotionId};
 use crate::container::{COMPACT_WIDTH, Container, InputKind, input};
 use crate::event::{
     Cursor, DragAxis, DragEvent, FileDropEvent, FocusEvent, ImeEvent, IntoChord, Key, KeyEvent,
     PinchEvent, PointerEvent, ScrollEvent,
 };
 use crate::focus::FocusHandle;
-use crate::motion::{MotionOp, MotionProp};
+use crate::motion::{MotionOp, MotionProp, UiContext};
 use crate::prop::{AnyEffect, IntoProp, Prop, PropFrom};
-use crate::scroll::{Scrollable, scroll_key};
+use crate::scroll::{ScrollHandle, Scrollable};
 use crate::style::{Declaration, DelegateStyle, StyleDelta, StyleState, Styled};
 use crate::text::{SpanStyle, TextAlign, TextStyle, TextSystem, TextWrap, WrapIndent};
 use crate::theme::{Fill, Theme};
@@ -22,10 +23,8 @@ use crate::tree::{
 use crate::window::Sent;
 use rouge_editor::BlockId;
 use rouge_macros::component;
-use rouge_reactive::{
-    ReadSignal, Scope, Signal, effect, observer, provide_context, run_in, signal, use_context,
-};
-use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect, Size};
+use rouge_reactive::{ReadSignal, Scope, effect, observer, provide_context, run_in, use_context};
+use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -48,10 +47,9 @@ pub(crate) enum Op {
     Cursor(Option<Cursor>),
     State(Interaction, bool),
     Condition(usize, bool),
-    LayerProp(LayerProp, MotionProp, bool),
+    LayerProp(LayerProp, MotionProp),
     Effect(EffectSlot, EffectInstance),
-    ScrollLink(u64, ScrollLinked),
-    ScrollTo(Point, bool),
+    Link(Leader, Link),
     LayoutTransition(LayoutTransition),
     Access(AccessOp),
     TestId(String),
@@ -70,10 +68,9 @@ impl Op {
             Op::Cursor(cursor) => tree.set_cursor(id, cursor),
             Op::State(which, on) => tree.set_state(id, which, on),
             Op::Condition(index, on) => tree.set_condition(id, index, on),
-            Op::LayerProp(prop, value, animate) => tree.set_layer_prop(id, prop, value, animate),
+            Op::LayerProp(prop, value) => tree.set_layer_prop(id, prop, value),
             Op::Effect(slot, effect) => tree.set_layer_effect(id, slot, effect),
-            Op::ScrollLink(key, link) => tree.set_scroll_link(id, key, link),
-            Op::ScrollTo(offset, anchored) => tree.scroll_to(id, offset, anchored),
+            Op::Link(leader, link) => tree.set_link(id, leader, link),
             Op::LayoutTransition(transition) => tree.set_layout_transition(id, transition),
             Op::Access(op) => tree.set_access(id, op),
             Op::TestId(name) => tree.set_test_id(id, name),
@@ -96,6 +93,7 @@ pub(crate) enum Patch {
     Paste(ElementId, ClipboardTarget, Pasted),
     Autofocus(ElementId),
     Focus(u64, bool),
+    Scroll(u64, u64, Point, bool),
     Motion(MotionId, MotionOp),
 }
 
@@ -111,8 +109,7 @@ impl Op {
             Op::Condition(..) => "condition",
             Op::LayerProp(..) => "layer property",
             Op::Effect(..) => "layer effect",
-            Op::ScrollLink(..) => "scroll link",
-            Op::ScrollTo(..) => "scroll position",
+            Op::Link(..) => "link",
             Op::LayoutTransition(_) => "layout transition",
             Op::Access(_) => "accessibility",
             Op::TestId(_) => "test id",
@@ -132,6 +129,7 @@ impl Patch {
             Patch::Paste(id, ..) => (Some(*id), "paste"),
             Patch::Autofocus(id) => (Some(*id), "autofocus"),
             Patch::Focus(..) => (None, "focus"),
+            Patch::Scroll(..) => (None, "scroll position"),
             Patch::Motion(..) => (None, "motion"),
         }
     }
@@ -146,6 +144,9 @@ impl Patch {
             Patch::Paste(id, target, pasted) => cx.tree.paste(id, &target, pasted, cx.text),
             Patch::Autofocus(id) => cx.tree.autofocus(id),
             Patch::Focus(handle, focus) => cx.tree.focus_handle(handle, focus),
+            Patch::Scroll(handle, seq, offset, anchored) => {
+                cx.tree.scroll_handle(handle, seq, offset, anchored);
+            }
             Patch::Motion(id, op) => cx.tree.motion(id, op),
         }
     }
@@ -301,7 +302,7 @@ pub struct Div {
 }
 
 struct Contained {
-    measured: Signal<Rect>,
+    anchor: Anchor,
     compact_below: f32,
     frame: bool,
 }
@@ -334,10 +335,10 @@ impl Div {
 
     pub fn contain(mut self) -> Self {
         if self.contained.is_none() {
-            let measured = signal(Rect::ZERO);
-            self.spec.extras().container = Some(measured);
+            let anchor = anchor();
+            self.spec.extras().anchors.push(anchor);
             self.contained = Some(Contained {
-                measured,
+                anchor,
                 compact_below: COMPACT_WIDTH,
                 frame: false,
             });
@@ -377,6 +378,12 @@ impl Div {
         let index = triggers.len() - 1;
         self.variant(STATES + index, f(StyleDelta::default()))
             .bind(condition, move |on| Op::Condition(index, on))
+    }
+
+    fn follow_input(&mut self, kind: InputKind) -> usize {
+        let triggers = &mut self.spec.extras().triggers;
+        triggers.push((Trigger::Input(input(), kind), Vec::new()));
+        STATES + triggers.len() - 1
     }
 
     fn variant(mut self, slot: usize, delta: StyleDelta) -> Self {
@@ -451,10 +458,18 @@ impl Div {
     }
 
     fn layer_prop<T>(self, prop: LayerProp, value: impl IntoProp<MotionProp, T>) -> Self {
+        let value = match value.into_prop() {
+            Prop::Static(MotionProp::Value(value)) => {
+                return match Declaration::pose(prop, value) {
+                    Some(declaration) => self.declare(Prop::Static(declaration)),
+                    None => self,
+                };
+            }
+            value => value,
+        };
         let mut last = None;
-        self.layer().write(value.into_prop(), move |value| {
-            let previous = last.replace(value);
-            (previous != Some(value)).then_some(Op::LayerProp(prop, value, previous.is_some()))
+        self.write(value, move |value| {
+            (last.replace(value) != Some(value)).then_some(Op::LayerProp(prop, value))
         })
     }
 
@@ -467,14 +482,17 @@ impl Div {
         })
     }
 
-    pub fn scroll_linked<T>(
+    pub fn linked<T, U>(
         self,
-        state: Signal<ScrollState>,
-        link: impl IntoProp<ScrollLinked, T>,
+        leader: impl IntoProp<Leader, T>,
+        link: impl IntoProp<Link, U>,
     ) -> Self {
-        let key = scroll_key(state);
+        let pair = match (leader.into_prop(), link.into_prop()) {
+            (Prop::Static(leader), Prop::Static(link)) => Prop::Static((leader, link)),
+            (leader, link) => Prop::Dynamic(Box::new(move || (leader.get(), link.get()))),
+        };
         self.layer()
-            .bind(link, move |link| Op::ScrollLink(key, link))
+            .bind(pair, |(leader, link)| Op::Link(leader, link))
     }
 
     pub(crate) fn scrollable(mut self) -> Self {
@@ -789,7 +807,7 @@ impl Div {
     }
 
     pub fn track_focus(mut self, handle: FocusHandle) -> Self {
-        self.spec.extras().focus.get_or_insert_default().handle = Some(handle.binding());
+        self.spec.extras().focus.get_or_insert_default().handle = Some(handle);
         self
     }
 
@@ -803,8 +821,8 @@ impl Div {
         self
     }
 
-    pub fn focus_scope_with(mut self, tracked_region: Signal<Rect>) -> Self {
-        self.spec.extras().focus_extension = Some(tracked_region);
+    pub fn focus_scope_with(mut self, anchor: Anchor) -> Self {
+        self.spec.extras().focus_extension = Some(anchor);
         self.focus_scope()
     }
 
@@ -817,18 +835,11 @@ impl Div {
         self.bind(cursor, Op::Cursor)
     }
 
-    pub fn track_size(mut self, size: Signal<Size>) -> Self {
-        self.spec.extras().size_observer = Some(size);
-        self
-    }
-
-    pub fn track_bounds(mut self, bounds: Signal<Rect>) -> Self {
-        self.spec.extras().bounds_observer = Some(bounds);
-        self
-    }
-
-    pub fn track_paint_region(mut self, region: Signal<crate::PaintRegion>) -> Self {
-        self.spec.extras().paint_region = Some(region);
+    pub fn anchor(mut self, anchor: Anchor) -> Self {
+        let anchors = &mut self.spec.extras().anchors;
+        if !anchors.contains(&anchor) {
+            anchors.push(anchor);
+        }
         self
     }
 
@@ -885,17 +896,16 @@ impl Div {
     }
 
     pub fn transition(mut self, timing: impl Into<Timing>) -> Self {
-        self.spec.layer.get_or_insert_default().transition = Some(timing.into());
+        self.spec.extras().transition = Some(timing.into());
         self
     }
 
     pub fn layout_transition<U>(self, transition: impl IntoProp<LayoutTransition, U>) -> Self {
         let mut last = None;
-        self.layer()
-            .write(transition.into_prop(), move |transition| {
-                (last.replace(transition) != Some(transition))
-                    .then_some(Op::LayoutTransition(transition))
-            })
+        self.write(transition.into_prop(), move |transition| {
+            (last.replace(transition) != Some(transition))
+                .then_some(Op::LayoutTransition(transition))
+        })
     }
 
     pub fn animate(mut self, keyframes: Keyframes) -> Self {
@@ -905,15 +915,12 @@ impl Div {
 }
 
 impl Scrollable for Div {
-    fn scroll_state(mut self, state: Signal<ScrollState>) -> Self {
-        self.spec.extras().scroll.get_or_insert_default().observer = Some(state);
-        self.write(
-            Prop::Dynamic(Box::new(move || {
-                let state = state.get();
-                (state.offset, state.anchored)
-            })),
-            |(offset, anchored)| Some(Op::ScrollTo(offset, anchored)),
-        )
+    fn scroll_handle(mut self, handle: ScrollHandle) -> Self {
+        let scroll = self.spec.extras().scroll.get_or_insert_default();
+        if !scroll.handles.contains(&handle) {
+            scroll.handles.push(handle);
+        }
+        self
     }
 }
 
@@ -933,12 +940,8 @@ impl Styled for Div {
             StyleState::Compact => {
                 return self.when(|| Container::current().is_compact().get(), |_| delta);
             }
-            StyleState::Touch => {
-                return self.when(|| input().get() == InputKind::Touch, |_| delta);
-            }
-            StyleState::Pointer => {
-                return self.when(|| input().get() == InputKind::Pointer, |_| delta);
-            }
+            StyleState::Touch => self.follow_input(InputKind::Touch),
+            StyleState::Pointer => self.follow_input(InputKind::Pointer),
         };
         self.variant(slot, delta)
     }
@@ -958,10 +961,21 @@ impl Div {
             self.spec.extras().theme = Some(theme);
             cx.tree.watch_theme(theme);
         }
-        let extras = self.spec.extras.as_deref();
-        if extras.is_some_and(|extras| extras.scroll.is_some()) {
-            let overflow = Declaration::Overflow(Overflow::Scroll);
-            self.writes.push(Write::Now(Op::Style(overflow)));
+        if let Some(extras) = self.spec.extras.as_deref() {
+            if let Some(context) = use_context::<UiContext>() {
+                for anchor in &extras.anchors {
+                    anchor.attach(&context);
+                }
+                if let Some(scroll) = extras.scroll.as_ref() {
+                    for handle in &scroll.handles {
+                        handle.attach(&context);
+                    }
+                }
+            }
+            if extras.scroll.is_some() {
+                let overflow = Declaration::Overflow(Overflow::Scroll);
+                self.writes.push(Write::Now(Op::Style(overflow)));
+            }
         }
         let id = cx.tree.create_element(self.spec);
         let mut first: Option<Rc<RefCell<Vec<Op>>>> = None;
@@ -1007,7 +1021,7 @@ impl Div {
             } else {
                 Scope::new().run(|| {
                     if let Some(contained) = contained {
-                        let nested = Container::nested(contained.measured, contained.compact_below);
+                        let nested = Container::nested(contained.anchor, contained.compact_below);
                         nested.provide();
                         if overlay.is_some() {
                             nested.host(overlay);

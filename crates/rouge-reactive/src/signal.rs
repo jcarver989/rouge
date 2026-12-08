@@ -92,6 +92,10 @@ impl<T: 'static> ReadSignal<T> {
         }
     }
 
+    pub(crate) fn node(&self) -> NodeId {
+        self.handle.id
+    }
+
     #[track_caller]
     fn read<U>(&self, tracked: bool, f: impl FnOnce(&T) -> U) -> U {
         match self.handle.try_read(tracked, f) {
@@ -140,6 +144,10 @@ impl<T: 'static> ReadSignal<T> {
 
     pub fn is_alive(&self) -> bool {
         self.handle.is_alive()
+    }
+
+    pub fn is_observed(&self) -> bool {
+        self.handle.is_observed()
     }
 }
 

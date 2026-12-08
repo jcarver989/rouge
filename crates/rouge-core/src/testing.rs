@@ -1,6 +1,8 @@
 use crate::access::{Action, ActionData, ActionRequest, NodeId, Role, Toggled, TreeId};
 use crate::animation::{Ease, Tween};
-use crate::compositor::{CompositorActor, Message, Pacing, WindowConfig, WindowId};
+use crate::compositor::{
+    CompositorActor, CompositorEvent, Credit, Message, Pacing, WindowConfig, WindowId,
+};
 use crate::container::InputKind;
 use crate::event::{FileDropPhase, PointerButton, TouchPhase};
 use crate::explain::Explanation;
@@ -186,6 +188,7 @@ impl TestUiBuilder {
             interval: self.interval,
             warmup: self.warmup,
             actor: None,
+            credit: Credit::default(),
             clock: 0.0,
             commands: Vec::new(),
             access: None,
@@ -202,6 +205,7 @@ pub struct TestUi {
     interval: f64,
     warmup: Warmup,
     actor: Option<CompositorActor>,
+    credit: Credit,
     clock: f64,
     commands: Vec<WindowCommand>,
     access: Option<AccessTree>,
@@ -263,7 +267,7 @@ impl TestUi {
     }
 
     fn sync(&mut self) -> Result<(), TestError> {
-        let mut commit = self.ui.commit();
+        let mut commit = self.credit.send(self.ui.commit());
         commit.clear = Some(self.clear);
         self.actor()?.handle(Message::Commit(WINDOW, commit));
         Ok(())
@@ -271,8 +275,8 @@ impl TestUi {
 
     fn present(&mut self, at: f64) -> Result<&mut CompositorActor, TestError> {
         self.actor()?.draw(WINDOW, at);
-        let (actor, ui) = (self.actor.as_mut().ok_or(TestError::Closed)?, &mut self.ui);
-        actor.events().for_each(|(_, event)| ui.handle(event));
+        let actor = self.actor.as_mut().ok_or(TestError::Closed)?;
+        receive(actor, &mut self.ui, &mut self.credit);
         Ok(actor)
     }
 
@@ -295,8 +299,8 @@ impl TestUi {
         {
             now = at.max(now);
             let drew = self.actor()?.frame(now);
-            let (actor, ui) = (self.actor.as_mut().ok_or(TestError::Closed)?, &mut self.ui);
-            actor.events().for_each(|(_, event)| ui.handle(event));
+            let actor = self.actor.as_mut().ok_or(TestError::Closed)?;
+            receive(actor, &mut self.ui, &mut self.credit);
             frames += usize::from(drew);
         }
         Ok(frames)
@@ -308,6 +312,21 @@ impl TestUi {
 
     pub fn trim_memory(&mut self) -> Result<(), TestError> {
         self.actor()?.handle(Message::Trim(WINDOW));
+        Ok(())
+    }
+
+    pub fn reconnect_gpu(&mut self) -> Result<(), TestError> {
+        let (width, height) = self.ui.pixel_size();
+        let gpu = headless_gpu()?;
+        let actor = self.actor()?;
+        actor.handle(Message::Reconnect(gpu.clone()));
+        actor.handle(Message::Attach(
+            WINDOW,
+            Target::offscreen(&gpu, width, height),
+        ));
+        actor.finish_warmup();
+        self.ui.repaint_all();
+        self.ui.update_at(self.clock);
         Ok(())
     }
 
@@ -973,5 +992,14 @@ fn access_node(node: &NodeRef<'_>, scale: f32) -> AccessNode {
             .filter(|action| data.supports_action(*action))
             .collect(),
         id,
+    }
+}
+
+fn receive(actor: &mut CompositorActor, ui: &mut Ui, credit: &mut Credit) {
+    for (_, event) in actor.events() {
+        if let CompositorEvent::Presented(frame) = &event {
+            credit.acknowledge(frame);
+        }
+        ui.handle(event);
     }
 }

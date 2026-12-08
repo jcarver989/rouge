@@ -37,6 +37,10 @@ impl Handle {
         try_with_rt(|rt| rt.is_alive(self.id)).unwrap_or(false)
     }
 
+    pub(crate) fn is_observed(&self) -> bool {
+        try_with_rt(|rt| rt.is_observed(self.id)).unwrap_or(false)
+    }
+
     pub(crate) fn dispose(&self) {
         try_with_rt(|rt| rt.dispose(self.id));
     }

@@ -14,6 +14,7 @@ use rouge_core::{
     component, div, dynamic, image, pct, text, view,
 };
 use rouge_reactive::{Callback, Signal};
+use std::cell::RefCell;
 
 #[component]
 pub fn file_chip(
@@ -108,26 +109,36 @@ pub fn lightbox(
     shown: Signal<Option<ImageSource>>,
     #[prop(into)] test_id: Option<String>,
 ) -> impl View {
-    dynamic(move || {
-        let source = shown.get()?;
+    let id = test_id.clone();
+    let content = move || {
         let close = icon_button(IconName::X, "Close".to_owned())
             .on_click(move || shown.set(None))
-            .when_some(test_id.part("close"), IconButton::test_id);
-        let picture = test_id.part("image");
-        Some(
-            backdrop()
-                .on_dismiss(move || shown.set(None))
-                .when_some(test_id.clone(), Backdrop::test_id)
-                .child(view! {
-                    <div relative flex col items_end gap=Space::X2 max_w=pct(100.0) max_h=pct(100.0)>
-                        <div flex material=Material::GlassControl>{close}</div>
-                        <div flex min_h=0.0 rounded=Radius::Floating overflow_hidden test_id?=picture>
-                            {image(source).fit(Fit::Contain).max_w(pct(100.0)).max_h(pct(100.0))}
-                        </div>
-                    </div>
-                }),
-        )
-    })
+            .when_some(id.part("close"), IconButton::test_id);
+        let last = RefCell::new(None);
+        let picture = dynamic(move || {
+            if let Some(source) = shown.get() {
+                last.replace(Some(source));
+            }
+            let source = last.borrow().clone()?;
+            Some(
+                image(source)
+                    .fit(Fit::Contain)
+                    .max_w(pct(100.0))
+                    .max_h(pct(100.0)),
+            )
+        });
+        view! {
+            <div relative flex col items_end gap=Space::X2 max_w=pct(100.0) max_h=pct(100.0)>
+                <div flex material=Material::GlassControl>{close}</div>
+                <div flex min_h=0.0 rounded=Radius::Floating overflow_hidden test_id?={id.part("image")}>
+                    {picture}
+                </div>
+            </div>
+        }
+    };
+    backdrop(move || shown.with(Option::is_some), content)
+        .on_dismiss(move || shown.set(None))
+        .when_some(test_id, Backdrop::test_id)
 }
 
 const FILE_TILE: f32 = CONTROL_HEIGHT_LARGE - 2.0 * Space::X1.px();

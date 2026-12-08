@@ -7,7 +7,7 @@ use crate::tokens::Pace;
 use crate::util::{TestId, chrome};
 use rouge_core::{
     AnyView, Apply, BoxShadow, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase,
-    Key, LayoutTransition, Motion, Rect, Role, Size, StyleDelta, Styled, Timing, Tween, View,
+    Key, LayoutTransition, Motion, Role, StyleDelta, Styled, Timing, Tween, View, anchor,
     component, container_size, div, motion, on_back, show, switch, view,
 };
 use rouge_reactive::{
@@ -272,10 +272,10 @@ fn split_layout(
 
 impl View for SplitView {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (space, id) = (signal(Size::ZERO), self.test_id);
+        let (space, id) = (anchor(), self.test_id);
         let (stack_below, min_primary) = (self.stack_below, self.min_primary);
         let outer = container_size();
-        let span = memo(move || match space.get().width {
+        let span = memo(move || match space.size().width {
             0.0 => outer.get().width,
             measured => measured,
         });
@@ -388,7 +388,7 @@ impl View for SplitView {
         let leading = leading.map(|(placed, pane)| side(pane, placed, Side::Left, span));
         let trailing = trailing.map(|(placed, pane)| side(pane, placed, Side::Right, span));
         let root = view! {
-            <div test_id?=id relative flex size_full overflow_hidden track_size=space>
+            <div test_id?=id relative flex size_full overflow_hidden anchor=space>
                 {primary}
                 {scrim}
                 {leading}
@@ -457,7 +457,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     let handle = Sizing::new(side, width, min, max)
         .handle()
         .when(move || place.get() != PanePlace::Beside, Styled::hidden);
-    let (bounds, armed, origin) = (signal(Rect::ZERO), signal(false), signal(0.0));
+    let (armed, origin) = (signal(false), signal(0.0));
     let panel = view! {
         <div test_id?=test_id absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col bg=Role::Canvas
              translate_x=x contain
@@ -475,15 +475,13 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     }
     .when_some(nav, Div::provide)
     .provide(Placement(place))
-    .track_bounds(bounds)
     .drag_axis(DragAxis::Horizontal)
     .on_drag(move |event| match event.phase {
         DragPhase::Start => {
-            let bounds = bounds.get_untracked();
             let from_edge = if side == Side::Left {
-                bounds.max().x - event.start.x
+                event.size.width - event.local_start.x
             } else {
-                event.start.x - bounds.origin.x
+                event.local_start.x
             };
             armed.set(place.get_untracked() != PanePlace::Beside && from_edge <= EDGE);
             origin.set(x.get());

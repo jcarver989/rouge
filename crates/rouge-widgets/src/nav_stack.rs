@@ -3,8 +3,8 @@ use crate::tokens::Pace;
 use crate::util::TestId;
 use rouge_core::{
     AnyView, Apply, BoxShadow, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Key, Motion,
-    MotionProp, Pose, Rect, Role, Styled, Timing, View, component, container_size, div, each,
-    motion, route, view, window_handle,
+    MotionProp, Pose, Role, Styled, Timing, View, component, container_size, div, each, motion,
+    route, view, window_handle,
 };
 use rouge_reactive::{Callback, Memo, Signal, memo, on_cleanup, signal, untrack};
 use std::rc::Rc;
@@ -156,7 +156,7 @@ impl Deck {
     fn screen(self, entry: &Entry, page: &Page, id: Option<String>) -> Div {
         let (path, window) = (Rc::<str>::from(entry.path.as_str()), container_size());
         let width = move || window.get_untracked().width;
-        let (x, bounds, armed) = (motion(0.0), signal(Rect::ZERO), signal(false));
+        let (x, armed) = (motion(0.0), signal(false));
         let pushed = untrack(|| self.depth(&path)) > 0;
         if pushed && self.settled.get_untracked() {
             x.set(width());
@@ -203,7 +203,7 @@ impl Deck {
         };
         let screen = view! {
             <div test_id?=id.part(format_args!("page-{path}")) absolute inset=0.0 bg=Role::Canvas translate_x=x
-                 track_bounds=bounds when=(buried, Styled::invisible)>
+                 when=(buried, Styled::invisible)>
                 {content}
             </div>
         };
@@ -217,7 +217,7 @@ impl Deck {
             .drag_axis(DragAxis::Horizontal)
             .on_drag(move |event| match event.phase {
                 DragPhase::Start => {
-                    armed.set(event.start.x - bounds.get_untracked().origin.x <= EDGE);
+                    armed.set(event.local_start.x <= EDGE);
                 }
                 DragPhase::Move if armed.get_untracked() => x.set(event.translation.x.max(0.0)),
                 DragPhase::End if armed.get_untracked() => {

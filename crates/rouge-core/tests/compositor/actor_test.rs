@@ -1,10 +1,12 @@
 use crate::common::{Stage, StageBuilder, WINDOW, square};
-use rouge_core::testing::{LINEAR, TestResult};
+use rouge_core::testing::{BLUE, LINEAR, TestResult};
 use rouge_core::{
-    CompositorEvent, EffectSlot, Frame, Glass, Keyframes, LayerProp, Message, MotionId, Pacing,
-    Warmup,
+    Blur, CompositorEvent, EffectSlot, Frame, Glass, Keyframes, LayerProp, Message, MotionId,
+    Pacing, Warmup,
 };
+use rouge_render::DrawList;
 use rouge_render::headless::assert_near;
+use rouge_render::testing::{Pattern, TestSurface};
 use std::error::Error;
 
 #[test]
@@ -59,7 +61,9 @@ fn a_layer_that_animates_again_after_settling_wakes_the_compositor_again() -> Te
     stage.frame(1.5);
     assert_eq!(stage.actor.next_wake(1.6), None);
     stage.run(2.0);
-    (stage.layers).set_prop(stage.child, LayerProp::TranslateX, 80.0, true);
+    (stage.layers)
+        .write()
+        .set_prop(stage.child, LayerProp::TranslateX, 80.0, true);
     stage.sync();
     stage.frame(2.0);
     assert!(
@@ -178,28 +182,32 @@ fn an_empty_commit_asks_for_a_frame_and_is_answered_after_the_next_present() -> 
 }
 
 #[test]
-fn a_hidden_window_acknowledges_changes_at_once_and_holds_frame_requests() -> TestResult {
+fn a_hidden_window_answers_every_commit_at_once_and_draws_them_when_shown() -> TestResult {
     let mut stage = StageBuilder::default().child(square()).build()?;
     stage.frame(0.0);
     stage.presented();
     stage.show(false);
-    stage.set(stage.child, LayerProp::TranslateX, 5.0);
+    stage.set(stage.child, LayerProp::TranslateX, 50.0);
+    stage.sync();
     stage.sync();
     assert_eq!(
-        stage.presented(),
-        1,
-        "nothing will be presented, so it is acknowledged now"
+        acknowledged(&stage.frames()),
+        [(2, (100, 100), false), (3, (100, 100), false)],
+        "nothing will be presented, so each is answered now"
     );
-    stage.sync();
-    stage.frame(0.1);
-    assert_eq!(
-        stage.presented(),
-        0,
-        "the frame request waits for the window"
-    );
+    assert!(stage.credit.available(), "no credit is stranded");
+    assert_eq!(stage.actor.next_wake(0.1), None, "nothing is drawn");
+    stage.handed();
     stage.show(true);
+    assert_eq!(
+        stage.actor.next_wake(0.2),
+        Some(0.2),
+        "what it missed is due"
+    );
     stage.frame(0.2);
-    assert_eq!(stage.presented(), 1);
+    assert_near(stage.pixel(60, 10)?, [255, 0, 0, 255], "moved square");
+    assert_eq!(stage.handed(), [false]);
+    assert_eq!(stage.presented(), 0, "and nothing is answered twice");
     Ok(())
 }
 
@@ -266,7 +274,7 @@ fn an_idle_compositor_warms_one_pipeline_per_turn_after_the_first_frame() -> Tes
         stage.frame(1.0);
         turns += 1;
     }
-    assert_eq!(turns, 7, "one per built-in shader");
+    assert_eq!(turns, 5, "one per built-in shader");
     assert_eq!(stage.actor.next_wake(1.0), None, "and then it idles");
 
     stage.effect(stage.child, EffectSlot::Backdrop, &Glass::new(), false);
@@ -277,7 +285,7 @@ fn an_idle_compositor_warms_one_pipeline_per_turn_after_the_first_frame() -> Tes
 #[test]
 fn an_idle_compositor_wakes_to_free_what_the_last_frame_left_unused() -> TestResult {
     let mut stage = StageBuilder::default().child(square()).build()?;
-    stage.layers.set_rasterize(stage.child, true);
+    stage.layers.write().set_rasterize(stage.child, true);
     assert_eq!(stage.draw().groups, 1);
     stage.set(stage.child, LayerProp::Opacity, 0.0);
     stage.run(1.0);
@@ -306,7 +314,7 @@ fn an_idle_compositor_wakes_to_free_what_the_last_frame_left_unused() -> TestRes
 #[test]
 fn a_memory_warning_frees_every_cache_and_the_next_frame_redraws_in_full() -> TestResult {
     let mut stage = StageBuilder::default().child(square()).build()?;
-    stage.layers.set_rasterize(stage.child, true);
+    stage.layers.write().set_rasterize(stage.child, true);
     stage.draw();
     let (first, held) = (stage.image()?, stage.memory()?);
     assert!(held.groups > 0 && held.scene > 0, "{held:?}");
@@ -329,14 +337,14 @@ fn a_memory_warning_frees_every_cache_and_the_next_frame_redraws_in_full() -> Te
 #[test]
 fn a_hidden_window_keeps_its_caches_and_a_detached_one_frees_them() -> TestResult {
     let mut hidden = StageBuilder::default().child(square()).build()?;
-    hidden.layers.set_rasterize(hidden.child, true);
+    hidden.layers.write().set_rasterize(hidden.child, true);
     hidden.draw();
     let shown = hidden.memory()?;
     hidden.show(false);
     assert_eq!(hidden.memory()?, shown, "ready for when it is shown again");
 
     let mut detached = StageBuilder::default().child(square()).build()?;
-    detached.layers.set_rasterize(detached.child, true);
+    detached.layers.write().set_rasterize(detached.child, true);
     detached.draw();
     detached.detach();
     let memory = detached.memory()?;
@@ -483,7 +491,11 @@ fn a_frame_handed_over_with_no_commit_waiting_is_announced() -> TestResult {
     assert_eq!(stage.presented(), 1, "nobody is left waiting for it");
     stage.show(true);
     stage.frame(0.1);
-    assert_eq!(stage.handed(), [true], "still drawn as a geometry frame");
+    assert_eq!(
+        stage.handed(),
+        [false],
+        "answered while hidden, the resize is settled and this is an ordinary frame"
+    );
     assert_eq!(stage.presented(), 0);
     assert_eq!(stage.announced(), 1, "so the host is told another way");
     Ok(())
@@ -498,20 +510,84 @@ fn a_window_being_resized_draws_nothing_until_the_resize_is_committed() -> TestR
     stage.set(stage.child, LayerProp::TranslateY, 5.0);
     stage.sync();
     stage.resizing();
-    assert_eq!(
-        sizes(&stage.frames()),
-        [(100, 100)],
-        "the commit in flight is acknowledged without being drawn"
-    );
+    assert_eq!(stage.presented(), 0, "the commit in flight is not drawn");
     assert_eq!(stage.actor.next_wake(0.1), None, "held for the resize");
     stage.frame(0.1);
     assert_eq!(stage.handed(), [] as [bool; 0]);
     stage.resize(120, 80);
     stage.frame(0.2);
     assert_eq!(stage.handed(), [true]);
+    assert_eq!(
+        acknowledged(&stage.frames()),
+        [(4, (120, 80), true)],
+        "one answer covers both commits"
+    );
     assert!(
         stage.actor.next_wake(0.3).is_some(),
         "and the animation carries on"
+    );
+    Ok(())
+}
+
+#[test]
+fn rapid_resizes_present_only_the_newest_size() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.handed();
+    for (width, height) in [(120, 80), (140, 90), (90, 60)] {
+        stage.resizing();
+        assert_eq!(
+            stage.actor.next_wake(0.1),
+            None,
+            "held for {width}x{height}"
+        );
+        stage.resize(width, height);
+    }
+    stage.frame(0.1);
+    assert_eq!(acknowledged(&stage.frames()), [(4, (90, 60), true)]);
+    assert_eq!(stage.handed(), [true], "one geometry frame");
+    let image = stage.image()?;
+    assert_eq!((image.width, image.height), (90, 60));
+    Ok(())
+}
+
+#[test]
+fn a_commit_at_the_size_the_window_already_has_is_an_ordinary_frame() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.handed();
+    stage.resize(100, 100);
+    let wake = stage.actor.next_wake(0.001);
+    assert!(wake.is_some_and(|at| at > 0.001), "paced, not {wake:?}");
+    stage.frame(0.1);
+    assert_eq!(stage.handed(), [] as [bool; 0], "and nothing changed");
+    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    Ok(())
+}
+
+#[test]
+fn the_frame_after_a_resize_frame_waits_two_intervals() -> TestResult {
+    let mut stage = sliding()?;
+    stage.frame(0.0);
+    stage.resize(120, 80);
+    assert_eq!(
+        stage.actor.next_wake(0.1),
+        Some(0.1),
+        "a resize frame is not paced"
+    );
+    stage.frame(0.1);
+    let wake = stage.actor.next_wake(0.101);
+    assert!(
+        wake.is_some_and(|at| at >= 0.12 - 1e-9),
+        "the animation leaves room for the next resize, not {wake:?}"
+    );
+    stage.resize(140, 90);
+    assert_eq!(
+        stage.actor.next_wake(0.101),
+        Some(0.101),
+        "but the next resize frame does not wait"
     );
     Ok(())
 }
@@ -539,15 +615,6 @@ fn a_host_paced_window_is_due_on_every_call_while_it_animates() -> TestResult {
 }
 
 #[test]
-fn a_repeating_animation_that_draws_nothing_for_a_whole_cycle_stops_waking_the_compositor()
--> TestResult {
-    let mut stage = repeating(StageBuilder::default().at(200.0, 200.0), spin())?;
-    let now = spin_for(&mut stage, 0.0, 24);
-    assert_eq!(stage.actor.next_wake(now), None, "out of view");
-    Ok(())
-}
-
-#[test]
 fn a_repeating_animation_in_view_keeps_waking_the_compositor() -> TestResult {
     let mut stage = repeating(StageBuilder::default(), spin())?;
     let now = spin_for(&mut stage, 0.0, 40);
@@ -557,18 +624,279 @@ fn a_repeating_animation_in_view_keeps_waking_the_compositor() -> TestResult {
 }
 
 #[test]
-fn a_commit_wakes_a_repeating_animation_that_had_stopped() -> TestResult {
+fn an_offscreen_repeating_animation_stops_waking_immediately_even_after_a_commit() -> TestResult {
     let mut stage = repeating(StageBuilder::default().at(200.0, 200.0), spin())?;
-    let now = spin_for(&mut stage, 0.0, 24);
+    stage.frame(0.0);
+    assert_eq!(
+        stage.actor.next_wake(0.05),
+        None,
+        "culled on the first frame"
+    );
+    stage.set(stage.root, LayerProp::Opacity, 0.99);
+    stage.sync();
+    stage.frame(0.1);
+    assert_eq!(
+        stage.actor.next_wake(0.15),
+        None,
+        "an unrelated commit does not stir an offscreen animation"
+    );
     stage.set(stage.child, LayerProp::TranslateX, -190.0);
     stage.set(stage.child, LayerProp::TranslateY, -190.0);
     stage.sync();
-    let now = spin_for(&mut stage, now, 40);
-    let wake = stage.actor.next_wake(now);
+    stage.frame(0.2);
+    let wake = stage.actor.next_wake(0.25);
     assert!(
-        wake.is_some_and(|at| at <= now),
-        "in view, so still spinning, not {wake:?}"
+        wake.is_some_and(|at| at <= 0.25),
+        "moving into view resumes waking, not {wake:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn an_offscreen_animated_layer_whose_effect_margin_reaches_the_viewport_keeps_waking() -> TestResult
+{
+    let mut stage = repeating(
+        StageBuilder::default().at(112.0, 20.0).sized(20.0, 20.0),
+        spin(),
+    )?;
+    stage.frame(0.0);
+    assert_eq!(
+        stage.actor.next_wake(0.05),
+        None,
+        "without an effect margin the offscreen layer culls"
+    );
+    stage.effect(stage.child, EffectSlot::Content(0), &Blur::new(8.0), false);
+    stage.sync();
+    stage.frame(0.1);
+    let wake = stage.actor.next_wake(0.15);
+    assert!(
+        wake.is_some_and(|at| at <= 0.15),
+        "blur margin reaches into the viewport and keeps waking, not {wake:?}"
+    );
+    stage.set(stage.child, LayerProp::TranslateX, 60.0);
+    stage.sync();
+    stage.frame(0.2);
+    assert_eq!(
+        stage.actor.next_wake(0.25),
+        None,
+        "moving past the effect margin culls again"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_empty_animated_layer_stops_waking_immediately() -> TestResult {
+    let mut stage = StageBuilder::default().child(DrawList::new()).build()?;
+    stage
+        .layers
+        .write()
+        .animate(stage.child, spin().duration(1.0).repeat());
+    stage.sync();
+    stage.frame(0.0);
+    assert_eq!(
+        stage.actor.next_wake(0.05),
+        None,
+        "an empty wrapper layer with no draw lists, surface, or effects culls on frame 0"
+    );
+    Ok(())
+}
+
+#[test]
+fn commits_are_acknowledged_once_each_in_order_by_sequence_number() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    assert!(!stage.credit.available(), "the first commit is in flight");
+    stage.frame(0.0);
+    let mut seqs = acknowledged(&stage.frames());
+    for step in 1..=3_u8 {
+        assert!(
+            stage.credit.available(),
+            "credit is back before commit {step}"
+        );
+        stage.set(stage.child, LayerProp::TranslateX, f32::from(step) * 5.0);
+        stage.sync();
+        assert!(!stage.credit.available());
+        let now = f64::from(step) * 0.1;
+        stage.frame(now);
+        stage.frame(now + 0.05);
+        seqs.extend(acknowledged(&stage.frames()));
+    }
+    let expected: Vec<_> = (1..=4).map(|seq| (seq, (100, 100), true)).collect();
+    assert_eq!(seqs, expected);
+    Ok(())
+}
+
+#[test]
+fn an_acknowledgement_reports_the_size_its_frame_was_presented_at() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.set(stage.child, LayerProp::TranslateX, 5.0);
+    stage.sync();
+    stage.frame(0.1);
+    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    stage.resize(120, 80);
+    stage.frame(0.2);
+    assert_eq!(acknowledged(&stage.frames()), [(3, (120, 80), true)]);
+    let image = stage.image()?;
+    assert_eq!((image.width, image.height), (120, 80));
+    Ok(())
+}
+
+#[test]
+fn a_resize_while_a_commit_is_in_flight_settles_with_the_commit_laid_out_for_it() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    assert!(stage.credit.settled());
+    stage.set(stage.child, LayerProp::TranslateX, 5.0);
+    stage.sync();
+    assert!(!stage.credit.available(), "a commit is in flight");
+    stage.credit.require();
+    stage.resizing();
+    assert!(
+        stage.credit.available(),
+        "the commit for the new size does not wait for it"
+    );
+    stage.resize(120, 80);
+    assert!(!stage.credit.settled(), "sent, not yet presented");
+    stage.frame(0.1);
+    assert_eq!(acknowledged(&stage.frames()), [(3, (120, 80), true)]);
+    assert!(stage.credit.settled() && stage.credit.available());
+    Ok(())
+}
+
+#[test]
+fn a_scale_change_settles_only_once_the_commit_carrying_it_is_presented() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.credit.require();
+    assert!(stage.credit.due());
+    stage.rescale(2.0);
+    assert!(!stage.credit.due());
+    assert!(
+        !stage.credit.settled(),
+        "the frame on screen has the same size but not the new scale"
+    );
+    stage.frame(0.1);
+    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    assert!(stage.credit.settled());
+    Ok(())
+}
+
+#[test]
+fn a_reconnect_returns_credit_without_a_frame_and_the_next_commit_is_presented() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.set(stage.child, LayerProp::TranslateX, 5.0);
+    stage.sync();
+    stage.reconnect()?;
+    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), false)]);
+    assert!(stage.credit.available());
+    assert_eq!(stage.actor.next_wake(0.1), None, "nothing to draw into");
+    stage.attach();
+    stage.set(stage.child, LayerProp::TranslateX, 50.0);
+    stage.sync();
+    stage.frame(0.1);
+    assert_eq!(acknowledged(&stage.frames()), [(3, (100, 100), true)]);
+    assert_near(stage.pixel(60, 10)?, [255, 0, 0, 255], "moved square");
+    assert_eq!(stage.actor.next_wake(0.2), None, "and then it idles");
+    Ok(())
+}
+
+#[test]
+fn a_capture_between_commit_and_present_leaves_the_commit_owed() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.handed();
+    stage.set(stage.child, LayerProp::TranslateX, 50.0);
+    stage.sync();
+    let image = stage.capture(0.05)?;
+    assert_near(
+        image.pixel(60, 10),
+        [255, 0, 0, 255],
+        "the capture shows the commit",
+    );
+    assert_eq!(stage.presented(), 0, "a capture acknowledges nothing");
+    assert!(!stage.credit.available());
+    stage.frame(0.1);
+    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    assert_eq!(
+        stage.handed(),
+        [false],
+        "the commit still reaches the screen"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_capture_with_nothing_owed_redraws_the_target_without_an_acknowledgement() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.handed();
+    assert_eq!(stage.actor.next_wake(0.05), None);
+    stage.capture(0.05)?;
+    assert_eq!(
+        stage.actor.next_wake(0.05),
+        Some(0.05),
+        "the target is due again"
+    );
+    stage.frame(0.05);
+    assert_eq!(stage.handed(), [false]);
+    assert_eq!(stage.presented(), 0);
+    assert!(stage.credit.available());
+    Ok(())
+}
+
+#[test]
+fn a_capture_long_after_a_resize_is_followed_by_an_ordinary_frame() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.resize(120, 80);
+    stage.frame(0.1);
+    stage.handed();
+    stage.capture(1.0)?;
+    stage.frame(1.0);
+    assert_eq!(stage.handed(), [false]);
+    Ok(())
+}
+
+#[test]
+fn a_foreign_surface_frame_between_commits_is_presented_without_an_answer() -> TestResult {
+    let (mut surface, source) = TestSurface::builder().size(20, 20).build();
+    let mut stage = StageBuilder::default().surface(source).build()?;
+    stage.frame(0.0);
+    surface.pump()?;
+    stage.frames();
+    stage.handed();
+    assert_eq!(
+        stage.actor.next_wake(0.1),
+        None,
+        "idle without a surface frame"
+    );
+    surface.present(Pattern::Solid(BLUE))?;
+    assert_eq!(stage.actor.next_wake(0.1), Some(0.1));
+    stage.frame(0.1);
+    assert_near(stage.pixel(10, 10)?, BLUE, "the surface frame");
+    assert_eq!(stage.handed(), [false]);
+    assert_eq!(stage.presented(), 0, "no commit was waiting");
+    Ok(())
+}
+
+#[test]
+fn a_commit_for_a_closed_window_is_dropped() -> TestResult {
+    let mut stage = StageBuilder::default().child(square()).build()?;
+    stage.frame(0.0);
+    stage.frames();
+    stage.actor.handle(Message::Close(WINDOW));
+    stage.set(stage.child, LayerProp::TranslateX, 5.0);
+    stage.sync();
+    assert_eq!(stage.presented(), 0);
+    assert!(stage.actor.memory(WINDOW).is_none());
+    assert_eq!(stage.actor.next_wake(0.1), None);
     Ok(())
 }
 
@@ -580,6 +908,7 @@ fn repeating(builder: StageBuilder, keyframes: Keyframes) -> Result<Stage, Box<d
     let mut stage = builder.child(square()).build()?;
     stage
         .layers
+        .write()
         .animate(stage.child, keyframes.duration(1.0).repeat());
     stage.sync();
     Ok(stage)
@@ -614,12 +943,21 @@ fn sliding() -> Result<Stage, Box<dyn Error>> {
 
 fn slide(builder: StageBuilder) -> Result<Stage, Box<dyn Error>> {
     let mut stage = builder.child(square()).build()?;
-    (stage.layers).set_transition(stage.child, Some(LINEAR.into()));
-    (stage.layers).set_prop(stage.child, LayerProp::TranslateX, 40.0, true);
+    (stage.layers)
+        .write()
+        .set_transition(stage.child, Some(LINEAR.into()));
+    (stage.layers)
+        .write()
+        .set_prop(stage.child, LayerProp::TranslateX, 40.0, true);
     stage.sync();
     Ok(stage)
 }
 
 fn sizes(frames: &[Frame]) -> Vec<(u32, u32)> {
     frames.iter().map(|frame| frame.size).collect()
+}
+
+fn acknowledged(frames: &[Frame]) -> Vec<(u64, (u32, u32), bool)> {
+    let frame = |frame: &Frame| (frame.seq, frame.size, frame.composite.is_some());
+    frames.iter().map(frame).collect()
 }

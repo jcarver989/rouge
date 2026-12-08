@@ -60,6 +60,10 @@ impl Tree {
     }
 
     pub(crate) fn resolve_styles(&mut self) {
+        self.sync_inputs();
+        if !self.dirty_styles.is_empty() {
+            self.relaid_out();
+        }
         while !self.dirty_styles.is_empty() {
             let mut dirty = take(&mut self.dirty_styles);
             dirty.retain(|id| self.elements.get(*id).is_some_and(|e| e.pending.is_some()));
@@ -194,6 +198,7 @@ impl Tree {
         if relayout {
             self.invalidate_layout(id);
         }
+        self.sync_pose(id, old, fresh);
         if fresh {
             self.sync_backing(id);
             return;
@@ -202,15 +207,16 @@ impl Tree {
         let new = element.effective_style();
         let text = !TextProperties::same(new, old);
         let reshown = new.hidden != old.hidden || new.invisible != old.invisible;
+        let flat = element.layer(Slot::Own).is_none();
         let dirty = if relayout {
             Dirty::Layout
-        } else if new.same_box(old) {
+        } else if new.same_box(old) && !(flat && new.transparent() != old.transparent()) {
             Dirty::None
         } else if new.border_color != old.border_color
             || new.shadows != old.shadows
             || new.invisible != old.invisible
             || new.background.is_some() != old.background.is_some()
-            || element.layer(Slot::Own).is_none()
+            || flat
         {
             Dirty::Paint
         } else {
@@ -249,6 +255,13 @@ impl Tree {
             let name = match trigger {
                 Trigger::When(on) => {
                     if *on {
+                        active.push(STATES + index);
+                    }
+                    continue;
+                }
+                Trigger::Input(input, kind) => {
+                    let seen = self.inputs.iter().find(|(seen, _)| seen == input);
+                    if seen.is_some_and(|(_, seen)| seen == kind) {
                         active.push(STATES + index);
                     }
                     continue;

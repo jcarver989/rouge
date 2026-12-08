@@ -1,10 +1,8 @@
 use crate::tokens::{
-    CHECKBOX_SIZE, CHECKBOX_SIZE_LARGE, CONTROL_HEIGHT_LARGE, Pace, Radius, Space,
+    CHECKBOX_SIZE, CHECKBOX_SIZE_LARGE, CONTROL_HEIGHT_LARGE, DISABLED_OPACITY, Pace, Radius, Space,
 };
 use crate::typography::UiStyles;
-use crate::util::{
-    Name, TestId, by_touch, chrome, fade_when_disabled, focus_ring, hit_box, labelled,
-};
+use crate::util::{Name, TestId, by_touch, chrome, focus_ring, hit_box, labelled};
 use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::{
@@ -64,12 +62,12 @@ impl View for Toggle {
         }
         .checked(|style| style.bg(Role::Accent))
         .is_checked(checked);
-        let track = fade_when_disabled(focus_ring(hit_box(track)), &disabled)
+        let track = focus_ring(hit_box(track))
+            .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(move || !disabled.get())
             .on_press(move |down| pressed.set(down))
             .role(access::Role::Switch)
             .on_activate(move || checked.toggle())
-            .layer()
             .transition(Pace::Press);
         let track = track.when_some(self.name, Div::access_label);
         self.style
@@ -153,7 +151,8 @@ impl<T: Clone + PartialEq + 'static> View for Radio<T> {
             </div>
         };
         let disabled = Rc::new(disabled);
-        let root = fade_when_disabled(focus_ring(root), &disabled)
+        let root = focus_ring(root)
+            .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(move || !disabled.get())
             .role(access::Role::RadioButton)
             .is_checked(on)

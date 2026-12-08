@@ -1,14 +1,31 @@
 use crate::atlas::PerFormat;
-use crate::effect::{EffectDraw, PASSTHROUGH_WGSL, Passthrough, SurfaceSample, same_source};
-use crate::gpu::{PipelineDesc, begin_pass, create_pipeline, create_texture};
+pub(crate) mod blur;
+mod cache;
+mod damage;
+mod records;
+
+use crate::effect::{EffectDraw, same_source};
+use crate::gpu::{PipelineDesc, begin_pass, create_pipeline};
 use crate::scene::{BatchTexture, DrawList, DrawLists, Instance, ListKey};
 use crate::surface::{AlphaMode, BufferRef, Origin, SurfaceId, Surfaces};
 use crate::{
-    Affine, AtlasUploads, AtlasWrite, Color, Corners, Gpu, ImageData, ImageFormat, Inputs, Point,
-    Rect,
+    Affine, AtlasUploads, AtlasWrite, Color, Corners, Gpu, ImageData, ImageFormat, Point, Rect,
 };
-use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
+use blur::{
+    BlurGeometry, BlurKind, BlurPass, Kernel, MAX_BLUR_LEVELS, SCRATCH_PADDING, Source, fit,
+    scratch_dims,
+};
+use cache::{
+    BackdropTarget, CachedImage, GROUP_TEXTURE_STEP, GroupTarget, Images, Instances, QUADS, Stamp,
+    Target, Textures, write_region,
+};
+use damage::{DIRECT_DAMAGE, Damage, DamageKey};
+use records::{
+    DrawRecord, EffectRecord, Layer, Mapping, PAGE_BYTES, Record, Records, RegionRecord,
+    records_buffer, texel_bounds, texels,
+};
 use rustc_hash::{FxHashMap, FxHasher};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -16,14 +33,13 @@ use std::hash::{Hash, Hasher};
 use std::mem::{replace, take};
 use std::ops::Range;
 use std::ptr;
+use std::rc::Rc;
 use wgpu::{
-    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, BufferBinding,
-    BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color as ClearColor,
-    CommandEncoder, CommandEncoderDescriptor, Device, Extent3d, FilterMode, LoadOp, Origin3d,
-    PipelineLayout, PipelineLayoutDescriptor, PollType, Queue, RenderPass, RenderPipeline, Sampler,
-    SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource,
-    ShaderStages, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureFormat,
+    BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
+    BlendState, Buffer, BufferBindingType, BufferSize, Color as ClearColor, CommandEncoder,
+    CommandEncoderDescriptor, Device, FilterMode, LoadOp, PipelineLayout, PipelineLayoutDescriptor,
+    PollType, Queue, RenderPass, RenderPipeline, SamplerBindingType, SamplerDescriptor,
+    ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureFormat,
     TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
     VertexBufferLayout, VertexStepMode,
 };
@@ -32,19 +48,8 @@ const COMMON_WGSL: &str = include_str!("shaders/common.wgsl");
 const PRIMITIVE_WGSL: &str = include_str!("shaders/primitive.wgsl");
 const EFFECT_WGSL: &str = include_str!("shaders/effect.wgsl");
 const FULLSCREEN_WGSL: &str = include_str!("shaders/fullscreen.wgsl");
-const GROUP_TEXTURE_STEP: u32 = 64;
-const BLUR_TEXTURE_STEP: u32 = 32;
-const MAX_BLUR_LEVELS: u32 = 6;
-const SCRATCH_PADDING: u32 = 512;
 const UNBOUNDED_MARGIN: f32 = 1.0e9;
-const PAGE_BYTES: usize = 16 << 10;
-const ROW_BYTES: usize = 16;
 const IDLE_SECONDS: f64 = 10.0;
-const IMAGE_BUDGET_BYTES: u64 = 256 << 20;
-const INSTANCE_MIN_BYTES: u64 = 64 << 10;
-const MAX_DAMAGE_RECTS: usize = 6;
-const DIRECT_DAMAGE: f64 = 0.7;
-const DAMAGE_SLACK: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
@@ -64,81 +69,78 @@ impl Viewport {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LayerDraw {
-    pub list: Option<ListKey>,
+pub struct Node {
     pub transform: Affine,
     pub opacity: f32,
+    pub scissor: Option<Rect>,
+    pub offset: Option<(i32, i32)>,
     pub fill: [f32; 4],
     pub radii: Corners,
-    pub backdrop: Option<EffectDraw>,
-    pub scissor: Option<Rect>,
 }
 
-impl Default for LayerDraw {
+impl Default for Node {
     fn default() -> Self {
-        LayerDraw {
-            list: None,
+        Node {
             transform: Affine::IDENTITY,
             opacity: 1.0,
+            scissor: None,
+            offset: None,
             fill: [0.0; 4],
             radii: Corners::ZERO,
-            backdrop: None,
-            scissor: None,
         }
     }
 }
 
+impl Node {
+    fn shift(&self) -> Point {
+        let (x, y) = self.offset.unwrap_or_default();
+        Point::new(x as f32, y as f32)
+    }
+
+    fn hash_into<T: Hasher>(&self, hasher: &mut T) {
+        let Affine { a, b, c, d, tx, ty } = self.transform;
+        [a, b, c, d, tx, ty, self.opacity]
+            .map(f32::to_bits)
+            .hash(hasher);
+        self.scissor
+            .map(|rect| rect.to_array().map(f32::to_bits))
+            .hash(hasher);
+        self.offset.hash(hasher);
+        self.fill.map(f32::to_bits).hash(hasher);
+        self.radii.to_array().map(f32::to_bits).hash(hasher);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerDraw {
+    pub node: u32,
+    pub list: Option<ListKey>,
+    pub backdrop: Option<u32>,
+}
+
 impl LayerDraw {
-    pub fn new(list: ListKey) -> Self {
+    pub fn new(node: u32, list: ListKey) -> Self {
         LayerDraw {
+            node,
             list: Some(list),
-            ..LayerDraw::default()
+            backdrop: None,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Group {
+    pub node: u32,
     pub key: u64,
-    pub signature: u64,
-    pub bounds: Rect,
-    pub offset: (i32, i32),
-    pub opacity: f32,
-    pub scissor: Option<Rect>,
-    pub transform: Affine,
-    pub effect: Option<EffectDraw>,
+    pub effect: Option<u32>,
     pub len: u32,
-}
-
-impl Group {
-    fn shift(&self) -> Point {
-        Point::new(self.offset.0 as f32, self.offset.1 as f32)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceDraw {
+    pub node: u32,
     pub id: SurfaceId,
-    pub frame: Option<u64>,
     pub bounds: Rect,
-    pub transform: Affine,
-    pub opacity: f32,
-    pub radii: Corners,
-    pub scissor: Option<Rect>,
-}
-
-impl SurfaceDraw {
-    pub fn new(id: SurfaceId, bounds: Rect) -> Self {
-        SurfaceDraw {
-            id,
-            frame: None,
-            bounds,
-            transform: Affine::IDENTITY,
-            opacity: 1.0,
-            radii: Corners::ZERO,
-            scissor: None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,31 +152,30 @@ pub enum Command {
 
 #[derive(Clone, Copy)]
 pub struct Scene<'a> {
+    pub nodes: &'a [Node],
+    pub effects: &'a [EffectDraw],
     pub commands: &'a [Command],
     pub lists: &'a DrawLists,
 }
 
+#[derive(Clone, Copy)]
+struct Summary {
+    fingerprint: u64,
+    extent: Rect,
+}
+
+struct Content {
+    bounds: Rect,
+    signature: u64,
+}
+
 impl<'a> Scene<'a> {
-    pub fn new(commands: &'a [Command], lists: &'a DrawLists) -> Self {
-        Scene { commands, lists }
+    fn node(&self, index: u32) -> Option<&'a Node> {
+        self.nodes.get(index as usize)
     }
 
-    pub fn summarize<T: Hasher>(
-        &self,
-        range: Range<usize>,
-        scale: f32,
-        hasher: &mut T,
-    ) -> Option<Rect> {
-        let mut bounds: Option<Rect> = None;
-        let mut index = range.start;
-        while index < range.end {
-            self.fingerprint(index, hasher);
-            if let Some(extent) = self.extent(index, scale) {
-                bounds = Some(bounds.map_or(extent, |bounds| bounds.union(&extent)));
-            }
-            index = self.next(index);
-        }
-        bounds
+    fn effect(&self, index: Option<u32>) -> Option<&'a EffectDraw> {
+        self.effects.get(index? as usize)
     }
 
     fn next(&self, index: usize) -> usize {
@@ -184,96 +185,135 @@ impl<'a> Scene<'a> {
         }
     }
 
-    fn extent(&self, index: usize, scale: f32) -> Option<Rect> {
-        let (reach, scissor) = match &self.commands[index] {
-            Command::Draw(draw) => {
-                let list = draw
-                    .list
-                    .and_then(|key| self.lists.get(key)?.extent())
-                    .map(|extent| device_rect(&draw.transform, &extent, scale).inflate(1.0));
-                let backdrop = draw.backdrop.map(|backdrop| {
-                    device_rect(
-                        &draw.transform,
-                        &backdrop.bounds.inflate(backdrop.effect.margin()),
-                        scale,
-                    )
-                });
-                let reach = match (list, backdrop) {
-                    (Some(list), Some(backdrop)) => Some(list.union(&backdrop)),
-                    (list, backdrop) => list.or(backdrop),
-                };
-                (reach?, draw.scissor)
-            }
-            Command::Surface(draw) => (
-                device_rect(&draw.transform, &draw.bounds, scale).inflate(1.0),
-                draw.scissor,
-            ),
-            Command::Group(group) => {
-                let spread = group.effect.map_or(0.0, |effect| {
-                    let blur = Kernel::new(effect.effect.content_blur() * scale);
-                    effect.effect.margin() * scale + blur.reach()
-                });
-                (
-                    group.bounds.translate(group.shift()).inflate(spread),
-                    group.scissor,
-                )
-            }
+    fn direct(&self, index: usize) -> bool {
+        let Command::Group(group) = &self.commands[index] else {
+            return false;
         };
-        let reach = scissor.map_or(reach, |scissor| scissor.intersect(&reach));
-        (!reach.is_empty()).then_some(reach)
+        self.node(group.node)
+            .is_none_or(|node| node.offset.is_none())
     }
 
-    fn fingerprint<T: Hasher>(&self, index: usize, hasher: &mut T) {
-        let rect = |rect: Option<Rect>, hasher: &mut T| {
-            rect.map(|rect| rect.to_array().map(f32::to_bits))
-                .hash(hasher);
-        };
-        let affine = |t: &Affine, hasher: &mut T| {
-            [t.a, t.b, t.c, t.d, t.tx, t.ty]
-                .map(f32::to_bits)
-                .hash(hasher);
-        };
-        let effect = |effect: &Option<EffectDraw>, hasher: &mut T| {
-            effect.is_some().hash(hasher);
-            if let Some(effect) = effect {
-                let wgsl = effect.effect.wgsl();
-                (wgsl.as_ptr().addr(), wgsl.len(), effect.effect.inputs()).hash(hasher);
-                effect.effect.values().map(f32::to_bits).hash(hasher);
-                effect
-                    .corner_radii
-                    .to_array()
-                    .map(f32::to_bits)
-                    .hash(hasher);
-                rect(Some(effect.bounds), hasher);
-            }
-        };
+    fn summary(&self, index: usize, scale: f32, surfaces: &Surfaces) -> Option<Summary> {
         match &self.commands[index] {
-            Command::Draw(draw) => {
-                let list = draw.list.and_then(|key| self.lists.get(key));
-                (0u8, list.map(|list| (list.id(), list.revision()))).hash(hasher);
-                affine(&draw.transform, hasher);
-                draw.opacity.to_bits().hash(hasher);
-                draw.fill.map(f32::to_bits).hash(hasher);
-                draw.radii.to_array().map(f32::to_bits).hash(hasher);
-                rect(draw.scissor, hasher);
-                effect(&draw.backdrop, hasher);
-            }
-            Command::Surface(draw) => {
-                (2u8, draw.id, draw.frame, draw.opacity.to_bits()).hash(hasher);
-                rect(Some(draw.bounds), hasher);
-                affine(&draw.transform, hasher);
-                draw.radii.to_array().map(f32::to_bits).hash(hasher);
-                rect(draw.scissor, hasher);
-            }
+            Command::Draw(draw) => self.draw_summary(draw, scale),
+            Command::Surface(draw) => self.surface_summary(draw, scale, surfaces),
             Command::Group(group) => {
-                (1u8, group.key, group.signature, group.offset).hash(hasher);
-                group.opacity.to_bits().hash(hasher);
-                rect(Some(group.bounds), hasher);
-                rect(group.scissor, hasher);
-                affine(&group.transform, hasher);
-                effect(&group.effect, hasher);
+                let content = self.content(index, scale, surfaces)?;
+                if self.direct(index) {
+                    return Some(Summary {
+                        fingerprint: content.signature,
+                        extent: content.bounds,
+                    });
+                }
+                self.group_summary(group, &content, scale)
             }
         }
+    }
+
+    fn draw_summary(&self, draw: &LayerDraw, scale: f32) -> Option<Summary> {
+        let node = self.node(draw.node).filter(|node| node.opacity > 0.0)?;
+        let list = draw.list.and_then(|key| self.lists.get(key));
+        let backdrop = self.effect(draw.backdrop);
+        let drawn = list
+            .and_then(DrawList::extent)
+            .map(|extent| device_rect(&node.transform, &extent, scale).inflate(1.0));
+        let behind = backdrop.map(|backdrop| {
+            let reach = backdrop.bounds.inflate(backdrop.effect.margin());
+            device_rect(&node.transform, &reach, scale)
+        });
+        let reach = match (drawn, behind) {
+            (Some(drawn), Some(behind)) => drawn.union(&behind),
+            (drawn, behind) => drawn.or(behind)?,
+        };
+        let extent = within(reach, node.scissor)?;
+        let mut hasher = FxHasher::default();
+        (0u8, list.map(|list| (list.id(), list.revision()))).hash(&mut hasher);
+        node.hash_into(&mut hasher);
+        hash_effect(backdrop, &mut hasher);
+        Some(Summary {
+            fingerprint: hasher.finish(),
+            extent,
+        })
+    }
+
+    fn surface_summary(
+        &self,
+        draw: &SurfaceDraw,
+        scale: f32,
+        surfaces: &Surfaces,
+    ) -> Option<Summary> {
+        let node = self.node(draw.node).filter(|node| node.opacity > 0.0)?;
+        let reach = device_rect(&node.transform, &draw.bounds, scale).inflate(1.0);
+        let extent = within(reach, node.scissor)?;
+        let mut hasher = FxHasher::default();
+        (2u8, draw.id, surfaces.frame(draw.id)).hash(&mut hasher);
+        draw.bounds.to_array().map(f32::to_bits).hash(&mut hasher);
+        node.hash_into(&mut hasher);
+        Some(Summary {
+            fingerprint: hasher.finish(),
+            extent,
+        })
+    }
+
+    fn content(&self, index: usize, scale: f32, surfaces: &Surfaces) -> Option<Content> {
+        let mut hasher = FxHasher::default();
+        let mut bounds: Option<Rect> = None;
+        let (mut child, end) = (index + 1, self.next(index));
+        while child < end {
+            if let Some(summary) = self.summary(child, scale, surfaces) {
+                summary.fingerprint.hash(&mut hasher);
+                bounds = Some(bounds.map_or(summary.extent, |known| known.union(&summary.extent)));
+            }
+            child = self.next(child);
+        }
+        Some(Content {
+            bounds: bounds?,
+            signature: hasher.finish(),
+        })
+    }
+
+    fn group_summary(&self, group: &Group, content: &Content, scale: f32) -> Option<Summary> {
+        let node = self.node(group.node).filter(|node| node.opacity > 0.0)?;
+        let effect = self.effect(group.effect);
+        let spread = effect.map_or(0.0, |effect| {
+            let blur = Kernel::new(effect.effect.content_blur() * scale);
+            effect.effect.margin() * scale + blur.reach()
+        });
+        let reach = content.bounds.translate(node.shift()).inflate(spread);
+        let extent = within(reach, node.scissor)?;
+        let mut hasher = FxHasher::default();
+        (1u8, group.key, content.signature).hash(&mut hasher);
+        content
+            .bounds
+            .to_array()
+            .map(f32::to_bits)
+            .hash(&mut hasher);
+        node.hash_into(&mut hasher);
+        hash_effect(effect, &mut hasher);
+        Some(Summary {
+            fingerprint: hasher.finish(),
+            extent,
+        })
+    }
+}
+
+fn within(reach: Rect, scissor: Option<Rect>) -> Option<Rect> {
+    let reach = scissor.map_or(reach, |scissor| scissor.intersect(&reach));
+    (!reach.is_empty()).then_some(reach)
+}
+
+fn hash_effect<T: Hasher>(effect: Option<&EffectDraw>, hasher: &mut T) {
+    effect.is_some().hash(hasher);
+    if let Some(effect) = effect {
+        let wgsl = effect.effect.wgsl();
+        (wgsl.as_ptr().addr(), wgsl.len(), effect.effect.inputs()).hash(hasher);
+        effect.effect.values().map(f32::to_bits).hash(hasher);
+        effect
+            .corner_radii
+            .to_array()
+            .map(f32::to_bits)
+            .hash(hasher);
+        effect.bounds.to_array().map(f32::to_bits).hash(hasher);
     }
 }
 
@@ -296,10 +336,11 @@ pub struct RenderStats {
     pub surfaces: u32,
     pub pipelines_created: u32,
     pub direct: u32,
+    pub emitted: u32,
 }
 
 impl RenderStats {
-    pub fn counters(&self) -> [(&'static str, u64); 17] {
+    pub fn counters(&self) -> [(&'static str, u64); 18] {
         [
             ("instance_bytes_uploaded", self.instance_bytes_uploaded),
             ("damaged", self.damaged),
@@ -318,6 +359,7 @@ impl RenderStats {
             ("surfaces", u64::from(self.surfaces)),
             ("pipelines_created", u64::from(self.pipelines_created)),
             ("direct", u64::from(self.direct)),
+            ("emitted", u64::from(self.emitted)),
         ]
     }
 }
@@ -364,18 +406,6 @@ impl RenderMemory {
 pub enum Trim {
     Expired(f64),
     LowMemory,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Stamp {
-    frame: u64,
-    at: f64,
-}
-
-impl Stamp {
-    fn expires(self) -> f64 {
-        self.at + IDLE_SECONDS
-    }
 }
 
 type Scissor = [u32; 4];
@@ -451,323 +481,6 @@ impl Area {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Kernel {
-    levels: u32,
-    spread: f32,
-}
-
-impl Kernel {
-    fn new(radius: f32) -> Kernel {
-        if radius < 0.05 {
-            return Kernel::default();
-        }
-        let levels = (radius.log2().ceil().max(1.0) as u32).min(MAX_BLUR_LEVELS);
-        Kernel {
-            levels,
-            spread: (radius / (1u32 << levels) as f32).min(1.0),
-        }
-    }
-
-    fn reach(self) -> f32 {
-        if self.levels == 0 {
-            0.0
-        } else {
-            (3u32 << self.levels) as f32
-        }
-    }
-
-    fn result_level(self) -> u32 {
-        u32::from(self.levels >= 4)
-    }
-
-    fn shift(self) -> u32 {
-        if self.levels == 0 {
-            0
-        } else {
-            self.result_level() + 1
-        }
-    }
-
-    fn state(self) -> (u32, u32) {
-        (self.levels, self.spread.to_bits())
-    }
-}
-
-fn texels(origin: (f32, f32), size: (f32, f32), dims: (u32, u32)) -> [f32; 4] {
-    let (width, height) = (dims.0 as f32, dims.1 as f32);
-    [
-        origin.0 / width,
-        origin.1 / height,
-        size.0 / width,
-        size.1 / height,
-    ]
-}
-
-fn texel_bounds(origin: (f32, f32), size: (f32, f32), dims: (u32, u32), inset: f32) -> [f32; 4] {
-    texels(
-        (origin.0 + inset, origin.1 + inset),
-        (origin.0 + size.0 - inset, origin.1 + size.1 - inset),
-        dims,
-    )
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct Mapping {
-    map: [f32; 4],
-    bounds: [f32; 4],
-}
-
-impl Mapping {
-    fn new(origin: (f32, f32), size: (u32, u32), used: (u32, u32), dims: (u32, u32)) -> Mapping {
-        let scale = |used: u32, size: u32, dims: u32| used as f32 / (size as f32 * dims as f32);
-        Mapping {
-            map: [
-                origin.0,
-                origin.1,
-                scale(used.0, size.0, dims.0),
-                scale(used.1, size.1, dims.1),
-            ],
-            bounds: texel_bounds((0.0, 0.0), (used.0 as f32, used.1 as f32), dims, 0.0),
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct Layer {
-    matrix: [f32; 4],
-    placement: [f32; 4],
-    surface: [f32; 4],
-    radii: [f32; 4],
-}
-
-impl Layer {
-    fn new(transform: &Affine, opacity: f32, area: Area, scale: f32, radii: Corners) -> Layer {
-        Layer {
-            matrix: matrix(transform),
-            placement: [transform.tx, transform.ty, opacity, scale],
-            surface: area.surface(),
-            radii: radii.to_array(),
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct DrawRecord {
-    layer: Layer,
-    fill: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct EffectRecord {
-    layer: Layer,
-    rect: [f32; 4],
-    inverse: [f32; 4],
-    bounds: [f32; 4],
-    content: Mapping,
-    backdrop: Mapping,
-    margin: [f32; 4],
-    params: [f32; 16],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct RegionRecord {
-    rect: [f32; 4],
-    bounds: [f32; 4],
-    options: [f32; 4],
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct Record {
-    page: u32,
-    row: u32,
-}
-
-impl Record {
-    fn vertices(self) -> Range<u32> {
-        self.row * 4..self.row * 4 + 4
-    }
-}
-
-#[derive(Default)]
-struct Records {
-    bytes: Vec<u8>,
-}
-
-impl Records {
-    fn push<T: Pod>(&mut self, record: &T) -> Record {
-        let record = bytes_of(record);
-        let mut start = self.bytes.len();
-        let page = start - start % PAGE_BYTES;
-        if start + record.len() > page + PAGE_BYTES {
-            start = page + PAGE_BYTES;
-            self.bytes.resize(start, 0);
-        }
-        self.bytes.extend_from_slice(record);
-        Record {
-            page: (start - start % PAGE_BYTES) as u32,
-            row: (start % PAGE_BYTES / ROW_BYTES) as u32,
-        }
-    }
-}
-
-struct Source {
-    origin: (f32, f32),
-    dims: (u32, u32),
-    valid: Rect,
-    zero_outside: bool,
-}
-
-struct BlurGeometry {
-    origin: (f32, f32),
-    size: (u32, u32),
-    dims: (u32, u32),
-    mapping: Mapping,
-}
-
-impl BlurGeometry {
-    fn new(source: &Source, area: Rect, kernel: Kernel) -> Option<BlurGeometry> {
-        let step = (1u32 << kernel.levels) as f32;
-        let area = area.intersect(&source.valid.inflate(kernel.reach()));
-        if area.is_empty() {
-            return None;
-        }
-        let max = area.max();
-        let origin = (
-            (area.origin.x / step).floor() * step,
-            (area.origin.y / step).floor() * step,
-        );
-        let size = (
-            (((max.x - origin.0) / step).ceil() * step) as u32,
-            (((max.y - origin.1) / step).ceil() * step) as u32,
-        );
-        let shift = kernel.shift();
-        let used = ((size.0 >> shift).max(1), (size.1 >> shift).max(1));
-        let dims = (
-            used.0.next_multiple_of(BLUR_TEXTURE_STEP),
-            used.1.next_multiple_of(BLUR_TEXTURE_STEP),
-        );
-        Some(BlurGeometry {
-            origin,
-            size,
-            dims,
-            mapping: Mapping::new(origin, size, used, dims),
-        })
-    }
-
-    fn passes(
-        &self,
-        source: &Source,
-        kernel: Kernel,
-        (from, to): (Attachment, Attachment),
-        records: &mut Records,
-        scratch: (u32, u32),
-        out: &mut Vec<BlurPass>,
-    ) -> Range<u32> {
-        let start = out.len() as u32;
-        let offset = (
-            self.origin.0 - source.origin.0,
-            self.origin.1 - source.origin.1,
-        );
-        let valid = source
-            .valid
-            .translate(Point::new(-source.origin.0, -source.origin.1));
-        let mut region = RegionRecord {
-            rect: texels(
-                offset,
-                (self.size.0 as f32, self.size.1 as f32),
-                source.dims,
-            ),
-            bounds: texel_bounds(
-                (valid.origin.x, valid.origin.y),
-                (valid.size.width, valid.size.height),
-                source.dims,
-                0.5,
-            ),
-            options: [
-                kernel.spread,
-                f32::from(u8::from(source.zero_outside)),
-                0.0,
-                0.0,
-            ],
-        };
-        if kernel.levels == 0 {
-            out.push(BlurPass {
-                kind: BlurKind::Copy,
-                record: records.push(&region),
-                size: self.size,
-                source: from,
-                destination: to,
-                kept: None,
-            });
-            return start..start + 1;
-        }
-        let down = (0..kernel.levels).map(|level| (BlurKind::Down, level));
-        let up = (kernel.result_level()..kernel.levels - 1)
-            .rev()
-            .map(|level| (BlurKind::Up, level));
-        let count = kernel.levels + (kernel.levels - 1 - kernel.result_level());
-        let mut source = from;
-        for (index, (kind, level)) in (0..).zip(down.chain(up)) {
-            let size = (
-                (self.size.0 >> (level + 1)).max(1),
-                (self.size.1 >> (level + 1)).max(1),
-            );
-            let destination = if index + 1 < count {
-                Attachment::Scratch(level)
-            } else {
-                to
-            };
-            out.push(BlurPass {
-                kind,
-                record: records.push(&region),
-                size,
-                source,
-                destination,
-                kept: None,
-            });
-            source = destination;
-            let used = (size.0 as f32, size.1 as f32);
-            let dims = scratch_dims(scratch, level);
-            region = RegionRecord {
-                rect: texels((0.0, 0.0), used, dims),
-                bounds: texel_bounds((0.0, 0.0), used, dims, 0.5),
-                options: [kernel.spread, 0.0, 0.0, 0.0],
-            };
-        }
-        start..out.len() as u32
-    }
-}
-
-fn fit(kept: u32, needed: u32, slack: u32) -> u32 {
-    if (needed..=needed + 2 * slack).contains(&kept) {
-        kept
-    } else if kept > 0 && kept < needed {
-        needed + slack
-    } else {
-        needed
-    }
-}
-
-fn scratch_dims(scratch: (u32, u32), level: u32) -> (u32, u32) {
-    (
-        (scratch.0 >> (level + 1)).max(1),
-        (scratch.1 >> (level + 1)).max(1),
-    )
-}
-
-#[derive(Clone, Copy)]
-enum BlurKind {
-    Copy,
-    Down,
-    Up,
-}
-
 #[derive(Clone, Copy)]
 enum Attachment {
     Scene,
@@ -778,27 +491,19 @@ enum Attachment {
     Scratch(u32),
 }
 
-struct BlurPass {
-    kind: BlurKind,
-    record: Record,
-    size: (u32, u32),
-    source: Attachment,
-    destination: Attachment,
-    kept: Option<(f32, f32)>,
-}
-
-#[derive(Clone, Copy)]
-enum Content {
-    None,
-    Group { key: u64, blurred: bool },
-    Surface(SurfaceKey),
-}
-
 #[derive(Clone, Copy)]
 enum Sampled {
     Nothing,
     Atlas(ImageFormat),
     Image(u64),
+    Group { key: u64, blurred: bool },
+    Surface(SurfaceKey),
+}
+
+impl Sampled {
+    fn quad(self) -> bool {
+        matches!(self, Sampled::Group { .. } | Sampled::Surface(_))
+    }
 }
 
 struct DrawBatch {
@@ -815,7 +520,7 @@ enum Step {
     Effect {
         pipeline: u32,
         record: Record,
-        content: Content,
+        content: Sampled,
         backdrop: Option<usize>,
         scissor: Scissor,
     },
@@ -833,9 +538,11 @@ struct Plan {
     pending: Vec<Step>,
     steps: Vec<Step>,
     passes: Vec<Pass>,
+    reads: Vec<Read>,
     snapshots: Vec<BlurPass>,
     blurs: Vec<BlurPass>,
     batches: Vec<DrawBatch>,
+    quads: Vec<Instance>,
     since: Vec<Rect>,
     fold: Option<[f32; 4]>,
     scale: f32,
@@ -849,9 +556,11 @@ impl Plan {
         self.pending.clear();
         self.steps.clear();
         self.passes.clear();
+        self.reads.clear();
         self.snapshots.clear();
         self.blurs.clear();
         self.batches.clear();
+        self.quads.clear();
         self.since.clear();
         self.fold = None;
         self.scale = scale;
@@ -870,12 +579,25 @@ impl Plan {
         let blurred = |pass: &BlurPass| !matches!(pass.kind, BlurKind::Copy);
         self.snapshots.iter().any(blurred) || self.blurs.iter().any(blurred)
     }
+
+    fn screen(&self) -> Source {
+        Source {
+            origin: (0.0, 0.0),
+            dims: (
+                self.viewport.size.width as u32,
+                self.viewport.size.height as u32,
+            ),
+            valid: self.viewport,
+            zero_outside: false,
+        }
+    }
 }
 
-struct Children<'a> {
-    scene: Scene<'a>,
-    range: Range<usize>,
-    surfaces: &'a Surfaces,
+struct Read {
+    index: usize,
+    geometry: BlurGeometry,
+    kernel: Kernel,
+    region: Rect,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -895,7 +617,7 @@ struct Behind {
 #[derive(Clone, Copy)]
 struct Drawn {
     fingerprint: u64,
-    extent: Option<Rect>,
+    extent: Rect,
     reads: Option<Reads>,
 }
 
@@ -904,36 +626,35 @@ struct Placed<'a> {
     transform: Affine,
     opacity: f32,
     scissor: Scissor,
-    content: Content,
+    content: Sampled,
     quad: Rect,
     mapping: Mapping,
     margin: f32,
 }
 
-struct GroupTarget {
-    target: Option<Target>,
-    blurred: Option<Target>,
-    blur: (u32, u32),
-    area: Area,
-    signature: u64,
-    used: Stamp,
-}
-
-struct BackdropTarget {
-    target: Option<Target>,
-    clean: Option<Target>,
-    signature: u64,
-}
-
 struct Destination<'a> {
     view: &'a TextureView,
     clear: Clear<'a>,
-    scene: Option<&'a Target>,
 }
 
 enum Clear<'a> {
     All(ClearColor),
     Within(&'a [Scissor], Record),
+}
+
+enum Canvas {
+    Empty,
+    Direct,
+    Retained { scene: Target, large: bool },
+}
+
+impl Canvas {
+    fn scene(&self) -> Option<&Target> {
+        match self {
+            Canvas::Empty | Canvas::Direct => None,
+            Canvas::Retained { scene, .. } => Some(scene),
+        }
+    }
 }
 
 enum Redraw {
@@ -951,251 +672,20 @@ impl Redraw {
             Redraw::Partial(clips) => clips.iter().map(|clip| pixels((clip[2], clip[3]))).sum(),
         }
     }
-}
 
-struct Target {
-    texture: Texture,
-    view: TextureView,
-    bind_group: BindGroup,
-}
-
-impl Target {
-    fn dims(&self) -> (u32, u32) {
-        (self.texture.width(), self.texture.height())
-    }
-
-    fn bytes(&self) -> u64 {
-        let texel = self.texture.format().block_copy_size(None).unwrap_or(4);
-        u64::from(self.texture.width()) * u64::from(self.texture.height()) * u64::from(texel)
-    }
-}
-
-struct Textures {
-    layout: BindGroupLayout,
-    sampler: Sampler,
-    format: TextureFormat,
-}
-
-impl Textures {
-    fn bind(&self, device: &Device, label: &str, view: &TextureView) -> BindGroup {
-        device.create_bind_group(&BindGroupDescriptor {
-            label: Some(label),
-            layout: &self.layout,
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(view),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        })
-    }
-
-    fn target(
-        &self,
-        device: &Device,
-        label: &str,
-        size: (u32, u32),
-        format: TextureFormat,
-        usage: TextureUsages,
-    ) -> Target {
-        let usage = usage | TextureUsages::TEXTURE_BINDING;
-        let texture = create_texture(device, label, size, format, usage);
-        let view = texture.create_view(&TextureViewDescriptor::default());
-        let bind_group = self.bind(device, label, &view);
-        Target {
-            texture,
-            view,
-            bind_group,
-        }
-    }
-
-    fn offscreen(&self, device: &Device, label: &str, size: (u32, u32)) -> Target {
-        self.target(
-            device,
-            label,
-            size,
-            self.format,
-            TextureUsages::RENDER_ATTACHMENT,
-        )
-    }
-
-    fn ensure(
-        &self,
-        device: &Device,
-        slot: &mut Option<Target>,
-        label: &str,
-        size: (u32, u32),
-    ) -> bool {
-        if slot.as_ref().is_some_and(|target| target.dims() == size) {
-            return false;
-        }
-        *slot = Some(self.offscreen(device, label, size));
-        true
-    }
-}
-
-struct Slot {
-    start: u32,
-    capacity: u32,
-    revision: u64,
-    used: Stamp,
-}
-
-struct Instances {
-    buffer: Buffer,
-    used: u64,
-    slots: FxHashMap<u64, Slot>,
-    free: FxHashMap<u32, Vec<u32>>,
-    seen: FxHashMap<u64, u64>,
-}
-
-impl Instances {
-    fn new(device: &Device) -> Self {
-        Instances {
-            buffer: instance_buffer(device, INSTANCE_MIN_BYTES),
-            used: 0,
-            slots: FxHashMap::default(),
-            free: FxHashMap::default(),
-            seen: FxHashMap::default(),
-        }
-    }
-
-    fn release_removed(&mut self, lists: &DrawLists) {
-        let seen = self.seen.entry(lists.id()).or_default();
-        let (removed, now) = lists.removed_since(*seen);
-        *seen = now;
-        for id in removed {
-            if let Some(slot) = self.slots.remove(id) {
-                self.free.entry(slot.capacity).or_default().push(slot.start);
-            }
-        }
-    }
-
-    fn sync(
-        &mut self,
-        device: &Device,
-        queue: &Queue,
-        list: &DrawList,
-        frame: Stamp,
-    ) -> (u32, u64) {
-        let bytes: &[u8] = cast_slice(list.instances());
-        let uploaded = bytes.len() as u64;
-        let len = list.len() as u32;
-        if let Some(slot) = self.slots.get_mut(&list.id()) {
-            slot.used = frame;
-            if slot.revision == list.revision() {
-                return (slot.start, 0);
-            }
-            if len <= slot.capacity {
-                slot.revision = list.revision();
-                queue.write_buffer(&self.buffer, u64::from(slot.start) * Instance::SIZE, bytes);
-                return (slot.start, uploaded);
-            }
-        }
-        let capacity = len.next_power_of_two();
-        let start = match self.free.get_mut(&capacity).and_then(Vec::pop) {
-            Some(start) => start,
-            None => self.reserve(device, queue, capacity),
-        };
-        let offset = u64::from(start) * Instance::SIZE;
-        queue.write_buffer(&self.buffer, offset, bytes);
-        let slot = Slot {
-            start,
-            capacity,
-            revision: list.revision(),
-            used: frame,
-        };
-        if let Some(outgrown) = self.slots.insert(list.id(), slot) {
-            let free = self.free.entry(outgrown.capacity).or_default();
-            free.push(outgrown.start);
-        }
-        (start, uploaded)
-    }
-
-    fn reserve(&mut self, device: &Device, queue: &Queue, capacity: u32) -> u32 {
-        let offset = self.used;
-        self.used += u64::from(capacity) * Instance::SIZE;
-        if self.used > self.buffer.size() {
-            let buffer = instance_buffer(device, self.used.next_power_of_two());
-            if offset > 0 {
-                let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor {
-                    label: Some("rouge instances grow"),
-                });
-                encoder.copy_buffer_to_buffer(&self.buffer, 0, &buffer, 0, offset);
-                queue.submit([encoder.finish()]);
-            }
-            self.buffer = buffer;
-        }
-        (offset / Instance::SIZE) as u32
-    }
-
-    fn expire(&mut self, stale: impl Fn(Stamp) -> bool) {
-        for (_, slot) in self.slots.extract_if(|_, slot| stale(slot.used)) {
-            self.free.entry(slot.capacity).or_default().push(slot.start);
-        }
-        let capacities = self.slots.values().map(|slot| u64::from(slot.capacity));
-        let live = capacities.sum::<u64>() * Instance::SIZE;
-        if self.used > INSTANCE_MIN_BYTES && self.used > live * 2 {
-            self.slots.clear();
-            self.free.clear();
-            self.used = 0;
-        }
-    }
-
-    fn clear(&mut self, device: &Device) {
-        self.buffer = instance_buffer(device, INSTANCE_MIN_BYTES);
-        self.used = 0;
-        self.slots.clear();
-        self.free.clear();
-    }
-}
-
-struct CachedImage {
-    target: Target,
-    bytes: u64,
-    used: Stamp,
-}
-
-#[derive(Default)]
-struct Images {
-    cached: FxHashMap<u64, CachedImage>,
-    bytes: u64,
-    idle: Vec<(u64, u64)>,
-}
-
-impl Images {
-    fn expire(&mut self, stale: impl Fn(Stamp) -> bool) {
-        let bytes = &mut self.bytes;
-        self.cached.retain(|_, image| {
-            let keep = !stale(image.used);
-            *bytes -= u64::from(!keep) * image.bytes;
-            keep
-        });
-    }
-
-    fn fit(&mut self, frame: u64) {
-        if self.bytes <= IMAGE_BUDGET_BYTES {
-            return;
-        }
-        self.idle.clear();
-        let idle = self
-            .cached
-            .iter()
-            .filter(|(_, image)| image.used.frame < frame);
-        self.idle
-            .extend(idle.map(|(id, image)| (image.used.frame, *id)));
-        self.idle.sort_unstable();
-        for (_, id) in &self.idle {
-            if self.bytes <= IMAGE_BUDGET_BYTES {
-                break;
-            }
-            if let Some(image) = self.cached.remove(id) {
-                self.bytes -= image.bytes;
-            }
+    fn covers(&self, area: Area, region: &Rect) -> bool {
+        match self {
+            Redraw::Unchanged => false,
+            Redraw::Full => true,
+            Redraw::Partial(clips) => area.cover(region).is_some_and(|Area { origin, size }| {
+                let (x, y) = (origin.0 as u32, origin.1 as u32);
+                clips.iter().any(|clip| {
+                    clip[0] <= x
+                        && clip[1] <= y
+                        && clip[0] + clip[2] >= x + size.0
+                        && clip[1] + clip[3] >= y + size.1
+                })
+            }),
         }
     }
 }
@@ -1252,42 +742,98 @@ fn rebind<'a, T>(slot: &mut Option<&'a T>, value: &'a T) -> bool {
     changed
 }
 
-pub struct Renderer {
-    device: Device,
-    queue: Queue,
+/// Everything a renderer needs that depends only on the device and the surface
+/// format: bind group layouts, the sampler, the standard pipelines, and the
+/// shader pipelines compiled for each [`ShaderEffect`](crate::ShaderEffect).
+///
+/// Every window of the same format shares one of these, so opening a second
+/// window costs no shader compilation. The compositor owns the cache and the
+/// windows borrow it, so nothing here needs locking.
+pub struct Pipelines {
     textures: Textures,
     records_layout: BindGroupLayout,
-    records: Buffer,
-    records_group: BindGroup,
+    effect_layout: PipelineLayout,
     primitive: RenderPipeline,
     fullscreen: [RenderPipeline; 3],
     fill: RenderPipeline,
-    effect_layout: PipelineLayout,
-    effects: Vec<(&'static str, RenderPipeline)>,
-    warming: VecDeque<&'static str>,
+    blank: Target,
+    effects: RefCell<Vec<(&'static str, Rc<RenderPipeline>)>>,
+    warming: RefCell<VecDeque<&'static str>>,
+}
+
+impl Pipelines {
+    pub fn format(&self) -> TextureFormat {
+        self.textures.format
+    }
+
+    fn find_effect(&self, wgsl: &str) -> Option<u32> {
+        let effects = self.effects.borrow();
+        let index = effects.iter().position(|(key, _)| same_source(key, wgsl))?;
+        Some(index as u32)
+    }
+
+    fn build_effect(&self, device: &Device, wgsl: &'static str) -> u32 {
+        let source = format!("{EFFECT_WGSL}\n{wgsl}");
+        let module = shader_module(device, "rouge effect", &source);
+        let pipeline = create_pipeline(
+            device,
+            &PipelineDesc {
+                layout: &self.effect_layout,
+                module: &module,
+                vertex: "vs_main",
+                fragment: "fs_main",
+                format: self.textures.format,
+                blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                buffers: &[],
+            },
+        );
+        let mut effects = self.effects.borrow_mut();
+        let index = effects.len() as u32;
+        effects.push((wgsl, Rc::new(pipeline)));
+        index
+    }
+
+    fn warm_next(&self, device: &Device) -> bool {
+        while let Some(wgsl) = self.warming.borrow_mut().pop_front() {
+            if !wgsl.is_empty() && self.find_effect(wgsl).is_none() {
+                self.build_effect(device, wgsl);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_warming(&self) -> bool {
+        !self.warming.borrow().is_empty()
+    }
+}
+
+pub struct Renderer {
+    device: Device,
+    queue: Queue,
+    pipelines: Rc<Pipelines>,
+    records: Buffer,
+    records_group: BindGroup,
     instances: Instances,
     groups: FxHashMap<u64, GroupTarget>,
     backdrops: Vec<BackdropTarget>,
-    scene: Option<Target>,
+    canvas: Canvas,
     scratch: [Option<Target>; MAX_BLUR_LEVELS as usize],
-    blank: Target,
     atlas: PerFormat<Option<Target>>,
     atlas_uploaded: u64,
     images: Images,
     surface_binds: FxHashMap<SurfaceKey, BindGroup>,
     plan: Plan,
     damage: Option<Damage>,
-    stale: bool,
-    large: bool,
     frame: Stamp,
     touched: usize,
     expiry: Option<f64>,
     stats: RenderStats,
 }
 
-impl Renderer {
+impl Pipelines {
     pub fn new(gpu: &Gpu, format: TextureFormat) -> Self {
-        let (device, queue) = (&gpu.device, &gpu.queue);
+        let device = &gpu.device;
         let records_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("rouge records layout"),
             entries: &[BindGroupLayoutEntry {
@@ -1301,7 +847,6 @@ impl Renderer {
                 count: None,
             }],
         });
-        let (records, records_group) = records_buffer(device, &records_layout, PAGE_BYTES as u64);
         let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("rouge texture layout"),
             entries: &[
@@ -1345,6 +890,7 @@ impl Renderer {
             &PipelineDesc {
                 layout: &base_layout,
                 module: &primitive_module,
+                vertex: "vs_main",
                 fragment: "fs_main",
                 format,
                 blend,
@@ -1362,6 +908,7 @@ impl Renderer {
                 &PipelineDesc {
                     layout: &base_layout,
                     module: &fullscreen_module,
+                    vertex: "vs_main",
                     fragment,
                     format,
                     blend: None,
@@ -1375,38 +922,52 @@ impl Renderer {
             format,
         };
         let blank = textures.offscreen(device, "rouge blank", (1, 1));
-
-        Renderer {
-            device: device.clone(),
-            queue: queue.clone(),
+        Pipelines {
+            textures,
             records_layout,
-            records,
-            records_group,
+            effect_layout,
             primitive,
             fill: fullscreen("fs_fill"),
             fullscreen: ["fs_blit", "fs_down", "fs_up"].map(fullscreen),
-            effect_layout,
-            effects: Vec::new(),
-            warming: gpu.warmup.shaders.iter().copied().collect(),
+            blank,
+            effects: RefCell::new(Vec::new()),
+            warming: RefCell::new(gpu.warmup.shaders.iter().copied().collect()),
+        }
+    }
+}
+
+impl Renderer {
+    /// Builds a renderer with pipelines of its own. Prefer
+    /// [`Renderer::sharing`] when a process opens more than one window.
+    pub fn new(gpu: &Gpu, format: TextureFormat) -> Self {
+        Renderer::sharing(gpu, Rc::new(Pipelines::new(gpu, format)))
+    }
+
+    pub fn sharing(gpu: &Gpu, pipelines: Rc<Pipelines>) -> Self {
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let (records, records_group) =
+            records_buffer(device, &pipelines.records_layout, PAGE_BYTES as u64);
+        Renderer {
+            device: device.clone(),
+            queue: queue.clone(),
+            pipelines,
+            records,
+            records_group,
             instances: Instances::new(device),
             groups: FxHashMap::default(),
             backdrops: Vec::new(),
-            scene: None,
+            canvas: Canvas::Empty,
             scratch: Default::default(),
-            blank,
             atlas: PerFormat::default(),
             atlas_uploaded: 0,
             images: Images::default(),
             surface_binds: FxHashMap::default(),
             plan: Plan::default(),
             damage: None,
-            stale: false,
-            large: false,
             frame: Stamp::default(),
             touched: 0,
             expiry: None,
             stats: RenderStats::default(),
-            textures,
         }
     }
 
@@ -1414,12 +975,20 @@ impl Renderer {
         self.stats
     }
 
+    pub fn pipelines(&self) -> &Rc<Pipelines> {
+        &self.pipelines
+    }
+
+    pub fn format(&self) -> TextureFormat {
+        self.pipelines.textures.format
+    }
+
     pub fn memory(&self) -> RenderMemory {
         let sum = |targets: &mut dyn Iterator<Item = &Option<Target>>| -> u64 {
             targets.flatten().map(Target::bytes).sum()
         };
         RenderMemory {
-            scene: sum(&mut [&self.scene].into_iter()),
+            scene: self.canvas.scene().map_or(0, Target::bytes),
             groups: sum(&mut self.groups.values().map(|group| &group.target)),
             group_blurs: sum(&mut self.groups.values().map(|group| &group.blurred)),
             backdrops: sum(&mut (self.backdrops.iter())
@@ -1434,6 +1003,10 @@ impl Renderer {
 
     pub fn next_expiry(&self) -> Option<f64> {
         self.expiry
+    }
+
+    pub fn release_lists(&mut self, lists: &[u64]) {
+        self.instances.release(lists);
     }
 
     pub fn trim(&mut self, trim: Trim) {
@@ -1456,27 +1029,38 @@ impl Renderer {
         self.groups.retain(|_, group| !stale(group.used));
         self.images.expire(stale);
         self.instances.expire(stale);
+        (self.backdrops.iter_mut())
+            .filter(|backdrop| stale(backdrop.copied))
+            .for_each(|backdrop| backdrop.clean = None);
         let groups = self.groups.values().map(|group| group.used);
         let images = self.images.cached.values().map(|image| image.used);
         let slots = self.instances.slots.values().map(|slot| slot.used);
-        let waiting = groups.chain(images).chain(slots);
+        let copies = self.copies().map(|backdrop| backdrop.copied);
+        let waiting = groups.chain(images).chain(slots).chain(copies);
         self.expiry = waiting
             .filter(|used| used.frame < current)
             .map(Stamp::expires)
             .reduce(f64::min);
     }
 
+    fn copies(&self) -> impl Iterator<Item = &BackdropTarget> {
+        (self.backdrops.iter()).filter(|backdrop| backdrop.clean.is_some())
+    }
+
     fn release(&mut self) {
         self.groups.clear();
         self.backdrops.clear();
         self.scratch = Default::default();
-        self.scene = None;
+        self.canvas = Canvas::Empty;
         self.damage = None;
         let current = self.frame.frame;
         self.images.expire(|used| used.frame < current);
         self.instances.clear(&self.device);
-        (self.records, self.records_group) =
-            records_buffer(&self.device, &self.records_layout, PAGE_BYTES as u64);
+        (self.records, self.records_group) = records_buffer(
+            &self.device,
+            &self.pipelines.records_layout,
+            PAGE_BYTES as u64,
+        );
         self.surface_binds.clear();
         self.expiry = None;
     }
@@ -1525,7 +1109,7 @@ impl Renderer {
             ImageFormat::Rgba8 => TextureFormat::Rgba8Unorm,
             ImageFormat::Alpha8 => TextureFormat::R8Unorm,
         };
-        (self.textures).target(&self.device, label, size, format, TextureUsages::COPY_DST)
+        (self.pipelines.textures).target(&self.device, label, size, format, TextureUsages::COPY_DST)
     }
 
     fn sync_list(&mut self, list: &DrawList) -> u32 {
@@ -1538,10 +1122,26 @@ impl Renderer {
         start
     }
 
+    fn sync_quads(&mut self, plan: &mut Plan) {
+        if plan.quads.is_empty() {
+            return;
+        }
+        let slot = self.instances.slots.get(&QUADS);
+        self.touched += usize::from(slot.is_none_or(|slot| slot.used.frame != self.frame.frame));
+        let (start, uploaded) =
+            self.instances
+                .sync_quads(&self.device, &self.queue, &plan.quads, self.frame);
+        self.stats.instance_bytes_uploaded += uploaded;
+        for batch in plan.batches.iter_mut().filter(|batch| batch.texture.quad()) {
+            batch.instances = start + batch.instances.start..start + batch.instances.end;
+        }
+    }
+
     fn sync_scratch(&mut self, scratch: (u32, u32)) {
         for (level, slot) in (0..).zip(&mut self.scratch) {
             let dims = scratch_dims(scratch, level);
-            self.textures
+            self.pipelines
+                .textures
                 .ensure(&self.device, slot, "rouge blur scratch", dims);
         }
     }
@@ -1551,7 +1151,7 @@ impl Renderer {
         if needed > self.records.size() {
             (self.records, self.records_group) = records_buffer(
                 &self.device,
-                &self.records_layout,
+                &self.pipelines.records_layout,
                 needed.next_power_of_two(),
             );
         }
@@ -1559,49 +1159,19 @@ impl Renderer {
     }
 
     pub fn warm_next(&mut self) -> bool {
-        while let Some(wgsl) = self.warming.pop_front() {
-            if self.find_effect(wgsl).is_none() {
-                self.build_effect(wgsl);
-                return true;
-            }
-        }
-        false
+        self.pipelines.warm_next(&self.device)
     }
 
     pub fn is_warming(&self) -> bool {
-        !self.warming.is_empty()
-    }
-
-    fn find_effect(&self, wgsl: &str) -> Option<u32> {
-        let mut effects = self.effects.iter();
-        let index = effects.position(|(key, _)| same_source(key, wgsl))?;
-        Some(index as u32)
+        self.pipelines.is_warming()
     }
 
     fn effect_pipeline(&mut self, wgsl: &'static str) -> u32 {
-        self.find_effect(wgsl).unwrap_or_else(|| {
-            self.stats.pipelines_created += 1;
-            self.build_effect(wgsl)
-        })
-    }
-
-    fn build_effect(&mut self, wgsl: &'static str) -> u32 {
-        let source = format!("{EFFECT_WGSL}\n{wgsl}");
-        let module = shader_module(&self.device, "rouge effect", &source);
-        let pipeline = create_pipeline(
-            &self.device,
-            &PipelineDesc {
-                layout: &self.effect_layout,
-                module: &module,
-                fragment: "fs_main",
-                format: self.textures.format,
-                blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                buffers: &[],
-            },
-        );
-        let index = self.effects.len() as u32;
-        self.effects.push((wgsl, pipeline));
-        index
+        if let Some(index) = self.pipelines.find_effect(wgsl) {
+            return index;
+        }
+        self.stats.pipelines_created += 1;
+        self.pipelines.build_effect(&self.device, wgsl)
     }
 
     fn plan_items(
@@ -1616,39 +1186,31 @@ impl Renderer {
         let mark = plan.pending.len();
         let mut index = range.start;
         while index < range.end {
-            let next = scene.next(index);
+            if scene.direct(index) {
+                index += 1;
+                continue;
+            }
             let shown = match &scene.commands[index] {
                 Command::Draw(draw) => {
-                    self.plan_layer(scene.lists, draw, area, behind.as_deref_mut(), plan)
+                    self.plan_layer(scene, draw, area, behind.as_deref_mut(), plan)
                 }
-                Command::Surface(draw) => {
-                    self.plan_surface(draw, area, plan, surfaces);
-                    true
-                }
-                Command::Group(group) => {
-                    let children = Children {
-                        scene,
-                        range: index + 1..next,
-                        surfaces,
-                    };
-                    self.plan_group(group, children, area, behind.as_deref_mut(), plan)
+                Command::Surface(draw) => self.plan_surface(scene, draw, area, plan, surfaces),
+                Command::Group(_) => {
+                    self.plan_group(scene, index, area, behind.as_deref_mut(), plan, surfaces)
                 }
             };
             if let Some(behind) = behind.as_deref_mut() {
                 let reads = behind.reads.take();
-                if shown {
-                    let mut hasher = FxHasher::default();
-                    scene.fingerprint(index, &mut hasher);
-                    let extent = scene.extent(index, plan.scale);
+                if let Some(summary) = shown {
                     behind.drawn.push(Drawn {
-                        fingerprint: hasher.finish(),
-                        extent,
+                        fingerprint: summary.fingerprint,
+                        extent: summary.extent,
                         reads,
                     });
-                    plan.since.extend(extent);
+                    plan.since.push(summary.extent);
                 }
             }
-            index = next;
+            index = scene.next(index);
         }
         let start = plan.steps.len() as u32;
         let Plan { pending, steps, .. } = plan;
@@ -1658,39 +1220,40 @@ impl Renderer {
 
     fn plan_layer(
         &mut self,
-        lists: &DrawLists,
+        scene: Scene<'_>,
         draw: &LayerDraw,
         area: Area,
         behind: Option<&mut Behind>,
         plan: &mut Plan,
-    ) -> bool {
-        let Some(scissor) = area.scissor(draw.scissor).filter(|_| draw.opacity > 0.0) else {
-            return false;
-        };
-        let list = draw.list.and_then(|key| lists.get(key));
+    ) -> Option<Summary> {
+        let summary = scene.draw_summary(draw, plan.scale)?;
+        let node = scene.node(draw.node)?;
+        let scissor = area.scissor(node.scissor)?;
+        let list = draw.list.and_then(|key| scene.lists.get(key));
+        let backdrop = scene.effect(draw.backdrop);
         let leading = behind
             .as_deref()
             .is_some_and(|behind| behind.drawn.is_empty());
         let fold = list
             .filter(|_| leading && scissor == area.scissor(None).unwrap_or_default())
-            .filter(|_| draw.backdrop.is_none() && opaque_layer(draw))
+            .filter(|_| backdrop.is_none() && opaque_layer(node))
             .and_then(DrawList::opaque_fill)
             .filter(|(rect, _)| {
                 covers(
-                    &device_rect(&draw.transform, rect, plan.scale),
+                    &device_rect(&node.transform, rect, plan.scale),
                     &area.rect(),
                 )
             });
-        if let Some(backdrop) = &draw.backdrop {
+        if let Some(backdrop) = backdrop {
             let margin = backdrop.effect.margin();
             let placed = Placed {
                 draw: backdrop,
-                transform: draw.transform,
-                opacity: draw.opacity,
+                transform: node.transform,
+                opacity: node.opacity,
                 scissor,
-                content: Content::None,
+                content: Sampled::Nothing,
                 quad: device_rect(
-                    &draw.transform,
+                    &node.transform,
                     &backdrop.bounds.inflate(margin),
                     plan.scale,
                 ),
@@ -1701,8 +1264,8 @@ impl Renderer {
         }
         let extent = list
             .and_then(DrawList::extent)
-            .map(|extent| device_rect(&draw.transform, &extent, plan.scale).inflate(1.0));
-        let bounded = match (draw.scissor, extent) {
+            .map(|extent| device_rect(&node.transform, &extent, plan.scale).inflate(1.0));
+        let bounded = match (node.scissor, extent) {
             (Some(scissor), Some(extent)) => Some(scissor.intersect(&extent)),
             (scissor, extent) => scissor.or(extent),
         };
@@ -1716,8 +1279,8 @@ impl Renderer {
                 }
             }
             let record = plan.records.push(&DrawRecord {
-                layer: Layer::new(&draw.transform, draw.opacity, area, plan.scale, draw.radii),
-                fill: draw.fill,
+                layer: Layer::new(&node.transform, node.opacity, area, plan.scale, node.radii),
+                fill: node.fill,
             });
             let first = plan.batches.len() as u32;
             plan.batches
@@ -1744,78 +1307,118 @@ impl Renderer {
                 });
             }
         }
-        true
+        Some(summary)
     }
 
     fn plan_surface(
         &mut self,
+        scene: Scene<'_>,
         draw: &SurfaceDraw,
         area: Area,
         plan: &mut Plan,
         surfaces: &Surfaces,
-    ) {
-        let Some(scissor) = area.scissor(draw.scissor).filter(|_| draw.opacity > 0.0) else {
-            return;
-        };
+    ) -> Option<Summary> {
+        let summary = scene.surface_summary(draw, plan.scale, surfaces)?;
+        let node = scene.node(draw.node)?;
+        let scissor = area.scissor(node.scissor)?;
         let Some(latched) = surfaces.latched(draw.id) else {
-            return;
+            return Some(summary);
         };
         let key = (draw.id, latched.buffer);
         if let Entry::Vacant(entry) = self.surface_binds.entry(key) {
             let view = latched
                 .texture
                 .create_view(&TextureViewDescriptor::default());
-            entry.insert(self.textures.bind(&self.device, "rouge surface", &view));
+            entry.insert(
+                self.pipelines
+                    .textures
+                    .bind(&self.device, "rouge surface", &view),
+            );
         }
         let dims = (latched.texture.width(), latched.texture.height());
         let region = latched.region;
         let origin = (region.origin.x, region.origin.y);
         let size = (region.size.width, region.size.height);
         let [x, y, width, height] = texels(origin, size, dims);
-        let map = match latched.origin {
+        let source = match latched.origin {
             Origin::TopLeft => [x, y, width, height],
             Origin::BottomLeft => [x, y + height, width, -height],
         };
-        let sample = EffectDraw {
-            corner_radii: draw.radii,
-            ..EffectDraw::new(
-                &SurfaceSample {
-                    opaque: latched.alpha == AlphaMode::Opaque,
-                },
-                draw.bounds,
-            )
-        };
-        let placed = Placed {
-            draw: &sample,
-            transform: draw.transform,
-            opacity: draw.opacity,
+        let opaque = latched.alpha == AlphaMode::Opaque;
+        let instance = Instance::texture(draw.bounds, Rect::EVERYTHING, node.radii, source, opaque);
+        let layer = Layer::new(
+            &node.transform,
+            node.opacity,
+            area,
+            plan.scale,
+            Corners::ZERO,
+        );
+        Self::plan_quad(layer, scissor, Sampled::Surface(key), instance, plan);
+        Some(summary)
+    }
+
+    fn plan_group_quad(
+        opacity: f32,
+        scissor: Scissor,
+        content: Sampled,
+        quad: Rect,
+        mapping: Mapping,
+        area: Area,
+        plan: &mut Plan,
+    ) {
+        let [.., width, height] = mapping.bounds;
+        let edge = |v: f32| (v - 0.5).ceil();
+        let max = quad.max();
+        let (left, top) = (edge(quad.origin.x), edge(quad.origin.y));
+        let shown = Rect::new(left, top, edge(max.x) - left, edge(max.y) - top);
+        let source = [0.0, 0.0, width, height];
+        let instance = Instance::texture(mapping.region(), shown, Corners::ZERO, source, false);
+        let layer = Layer::new(&Affine::IDENTITY, opacity, area, 1.0, Corners::ZERO);
+        Self::plan_quad(layer, scissor, content, instance, plan);
+    }
+
+    fn plan_quad(
+        layer: Layer,
+        scissor: Scissor,
+        texture: Sampled,
+        instance: Instance,
+        plan: &mut Plan,
+    ) {
+        let record = plan.records.push(&DrawRecord {
+            layer,
+            fill: [0.0; 4],
+        });
+        let index = plan.quads.len() as u32;
+        plan.quads.push(instance);
+        let batch = plan.batches.len() as u32;
+        plan.batches.push(DrawBatch {
+            texture,
+            instances: index..index + 1,
+        });
+        plan.pending.push(Step::Draw {
+            record,
             scissor,
-            content: Content::Surface(key),
-            quad: device_rect(&draw.transform, &draw.bounds, plan.scale).inflate(1.0),
-            mapping: Mapping {
-                map,
-                bounds: texel_bounds(origin, size, dims, 0.5),
-            },
-            margin: sample.effect.margin(),
-        };
-        self.plan_effect(placed, area, None, plan);
+            batches: batch..batch + 1,
+        });
     }
 
     fn plan_group(
         &mut self,
-        group: &Group,
-        children: Children<'_>,
+        scene: Scene<'_>,
+        index: usize,
         area: Area,
         behind: Option<&mut Behind>,
         plan: &mut Plan,
-    ) -> bool {
-        let local = area.shifted(group.offset);
-        let Some(cover) = local.cover(&group.bounds).filter(|_| group.opacity > 0.0) else {
-            return false;
+        surfaces: &Surfaces,
+    ) -> Option<Summary> {
+        let Command::Group(group) = &scene.commands[index] else {
+            return None;
         };
-        let Some(scissor) = area.scissor(group.scissor) else {
-            return false;
-        };
+        let content = scene.content(index, plan.scale, surfaces)?;
+        let summary = scene.group_summary(group, &content, plan.scale)?;
+        let node = scene.node(group.node)?;
+        let cover = area.shifted(node.offset?).cover(&content.bounds)?;
+        let scissor = area.scissor(node.scissor)?;
         let kept = (self.groups.get(&group.key))
             .and_then(|entry| entry.target.as_ref())
             .map_or((0, 0), Target::dims);
@@ -1832,8 +1435,8 @@ impl Renderer {
                 slack,
             ),
         );
-        let signature = group.signature;
-        let (textures, device) = (&self.textures, &self.device);
+        let signature = content.signature;
+        let (textures, device) = (&self.pipelines.textures, &self.device);
         let entry = self.groups.entry(group.key).or_insert_with(|| GroupTarget {
             target: None,
             blurred: None,
@@ -1849,14 +1452,9 @@ impl Renderer {
         self.touched += usize::from(entry.used.frame != self.frame.frame);
         entry.used = self.frame;
 
-        let passthrough = EffectDraw::new(&Passthrough, Rect::ZERO);
-        let (draw, transform) = group
-            .effect
-            .as_ref()
-            .map_or((&passthrough, Affine::IDENTITY), |effect| {
-                (effect, group.transform)
-            });
-        let kernel = Kernel::new(draw.effect.content_blur() * plan.scale);
+        let effect = scene.effect(group.effect);
+        let content_blur = effect.map_or(0.0, |effect| effect.effect.content_blur());
+        let kernel = Kernel::new(content_blur * plan.scale);
         let source = Source {
             origin: (cover.origin.0 as f32, cover.origin.1 as f32),
             dims: needed,
@@ -1887,11 +1485,7 @@ impl Renderer {
                 origin: cover.origin,
                 size: needed,
             };
-            let Children {
-                scene,
-                range,
-                surfaces,
-            } = children;
+            let range = index + 1..scene.next(index);
             let steps = self.plan_items(scene, range, inner, None, plan, surfaces);
             plan.passes.push(Pass::Raster {
                 key: group.key,
@@ -1913,18 +1507,24 @@ impl Renderer {
             let range = geometry.passes(&source, kernel, slots, records, *scratch, blurs);
             passes.push(Pass::Blur(range));
         }
-        let shift = group.shift();
+        let shift = node.shift();
         mapping.map[0] += shift.x;
         mapping.map[1] += shift.y;
+        let sampled = Sampled::Group {
+            key: group.key,
+            blurred: geometry.is_some(),
+        };
+        let Some(draw) = effect.filter(|effect| !effect.effect.wgsl().is_empty()) else {
+            let quad = cover.rect().translate(shift).inflate(reach);
+            Self::plan_group_quad(node.opacity, scissor, sampled, quad, mapping, area, plan);
+            return Some(summary);
+        };
         let placed = Placed {
             draw,
-            transform,
-            opacity: group.opacity,
+            transform: node.transform,
+            opacity: node.opacity,
             scissor,
-            content: Content::Group {
-                key: group.key,
-                blurred: geometry.is_some(),
-            },
+            content: sampled,
             quad: cover
                 .rect()
                 .translate(shift)
@@ -1933,7 +1533,7 @@ impl Renderer {
             margin: UNBOUNDED_MARGIN,
         };
         self.plan_effect(placed, area, behind, plan);
-        true
+        Some(summary)
     }
 
     fn plan_effect(
@@ -1954,12 +1554,12 @@ impl Renderer {
             margin,
         } = placed;
         let effect = draw.effect;
-        let (mut wgsl, mut inputs) = (effect.wgsl(), effect.inputs());
+        let (wgsl, inputs) = (effect.wgsl(), effect.inputs());
         if inputs.backdrop() && behind.is_none() {
-            if !inputs.content() {
-                return;
+            if inputs.content() && content.quad() {
+                Self::plan_group_quad(opacity, scissor, content, quad, mapping, area, plan);
             }
-            (wgsl, inputs) = (PASSTHROUGH_WGSL, Inputs::CONTENT);
+            return;
         }
         let Some(inverse) = transform.inverse() else {
             return;
@@ -1969,19 +1569,11 @@ impl Renderer {
         let mut backdrop_map = Mapping::default();
         if let Some(behind) = behind.filter(|_| inputs.backdrop()) {
             let kernel = Kernel::new(effect.backdrop_blur() * scale);
-            let viewport = Source {
-                origin: (0.0, 0.0),
-                dims: (
-                    plan.viewport.size.width as u32,
-                    plan.viewport.size.height as u32,
-                ),
-                valid: plan.viewport,
-                zero_outside: false,
-            };
-            let region = quad.inflate(kernel.reach()).intersect(&plan.viewport);
-            let Some(geometry) = BlurGeometry::new(&viewport, region, kernel) else {
+            let reached = quad.inflate(kernel.reach()).intersect(&plan.viewport);
+            let Some(geometry) = BlurGeometry::new(&plan.screen(), reached, kernel) else {
                 return;
             };
+            let region = geometry.rect().intersect(&plan.viewport);
             let stretch = transform
                 .a
                 .hypot(transform.b)
@@ -1998,7 +1590,7 @@ impl Renderer {
             let mut hasher = FxHasher::default();
             behind.base.hash(&mut hasher);
             for drawn in &behind.drawn {
-                if (drawn.extent).is_none_or(|extent| !extent.intersect(&region).is_empty()) {
+                if !drawn.extent.intersect(&region).is_empty() {
                     drawn.fingerprint.hash(&mut hasher);
                 }
             }
@@ -2016,72 +1608,50 @@ impl Renderer {
                 self.backdrops.push(BackdropTarget {
                     target: None,
                     clean: None,
+                    copied: Stamp::default(),
                     signature,
+                    covered: None,
                 });
             }
             let existing = &mut self.backdrops[index];
-            let created = self.textures.ensure(
+            let created = self.pipelines.textures.ensure(
                 &self.device,
                 &mut existing.target,
                 "rouge backdrop",
                 geometry.dims,
-            ) | self.textures.ensure(
-                &self.device,
-                &mut existing.clean,
-                "rouge clean backdrop",
-                geometry.size,
             );
             let cached = !created && existing.signature == signature;
             existing.signature = signature;
+            backdrop = Some(index);
+            backdrop_map = geometry.mapping;
             if cached {
                 self.stats.backdrops_reused += 1;
             } else {
                 let Plan {
-                    records,
-                    snapshots,
-                    scratch,
                     pending,
                     since,
+                    reads,
                     ..
                 } = plan;
-                let start = snapshots.len() as u32;
-                let size = (geometry.size.0 as f32, geometry.size.1 as f32);
-                let copy = RegionRecord {
-                    rect: texels(geometry.origin, size, viewport.dims),
-                    bounds: texel_bounds(geometry.origin, size, viewport.dims, 0.0),
-                    options: [0.0; 4],
-                };
-                snapshots.push(BlurPass {
-                    kind: BlurKind::Copy,
-                    record: records.push(&copy),
-                    size: geometry.size,
-                    source: Attachment::Scene,
-                    destination: Attachment::Clean(index),
-                    kept: Some(geometry.origin),
+                let read = reads.len() as u32;
+                reads.push(Read {
+                    index,
+                    geometry,
+                    kernel,
+                    region,
                 });
-                let copied = Source {
-                    origin: geometry.origin,
-                    dims: geometry.size,
-                    valid: viewport.valid,
-                    zero_outside: false,
-                };
-                let slots = (Attachment::Clean(index), Attachment::Backdrop(index));
-                let range = geometry.passes(&copied, kernel, slots, records, *scratch, snapshots);
-                let range = start..range.end;
                 let clear = !since
                     .iter()
                     .any(|drawn| !drawn.intersect(&region).is_empty());
                 let open = behind.open.filter(|_| clear);
-                if let Some(Step::Snapshot(passes)) = open.and_then(|open| pending.get_mut(open)) {
-                    passes.end = range.end;
+                if let Some(Step::Snapshot(reads)) = open.and_then(|open| pending.get_mut(open)) {
+                    reads.end = read + 1;
                 } else {
                     behind.open = Some(pending.len());
                     since.clear();
-                    pending.push(Step::Snapshot(range));
+                    pending.push(Step::Snapshot(read..read + 1));
                 }
             }
-            backdrop = Some(index);
-            backdrop_map = geometry.mapping;
         }
 
         let record = plan.records.push(&EffectRecord {
@@ -2104,9 +1674,88 @@ impl Renderer {
         });
     }
 
-    fn attachment<'a>(&'a self, slot: Attachment, scene: Option<&'a Target>) -> Option<&'a Target> {
+    fn plan_snapshots(
+        &mut self,
+        plan: &mut Plan,
+        main: Range<u32>,
+        area: Area,
+        redraw: Redraw,
+    ) -> Redraw {
+        let widen = plan.reads.iter().any(|read| {
+            self.backdrops[read.index].clean.is_none() && !redraw.covers(area, &read.region)
+        });
+        let screen = plan.screen();
+        let Plan {
+            steps,
+            reads,
+            records,
+            snapshots,
+            scratch,
+            ..
+        } = plan;
+        for step in &mut steps[main.start as usize..main.end as usize] {
+            let Step::Snapshot(range) = step else {
+                continue;
+            };
+            let start = snapshots.len() as u32;
+            for read in &reads[range.start as usize..range.end as usize] {
+                let Read {
+                    index,
+                    ref geometry,
+                    kernel,
+                    region,
+                } = *read;
+                let covered = redraw.covers(area, &region);
+                let backdrop = &mut self.backdrops[index];
+                let last = replace(&mut backdrop.covered, covered.then_some(self.frame.frame));
+                let (from, source) = if covered && last == Some(self.frame.frame - 1) {
+                    backdrop.clean = None;
+                    let within = Source {
+                        valid: region,
+                        ..screen
+                    };
+                    (Attachment::Scene, within)
+                } else {
+                    (self.pipelines.textures).ensure(
+                        &self.device,
+                        &mut backdrop.clean,
+                        "rouge clean backdrop",
+                        geometry.size,
+                    );
+                    backdrop.copied = self.frame;
+                    self.touched += 1;
+                    let size = (geometry.size.0 as f32, geometry.size.1 as f32);
+                    let copy = RegionRecord {
+                        rect: texels(geometry.origin, size, screen.dims),
+                        bounds: texel_bounds(geometry.origin, size, screen.dims, 0.0),
+                        options: [0.0; 4],
+                    };
+                    snapshots.push(BlurPass {
+                        kind: BlurKind::Copy,
+                        record: records.push(&copy),
+                        size: geometry.size,
+                        source: Attachment::Scene,
+                        destination: Attachment::Clean(index),
+                        kept: Some(geometry.origin),
+                    });
+                    let copied = Source {
+                        origin: geometry.origin,
+                        dims: geometry.size,
+                        ..screen
+                    };
+                    (Attachment::Clean(index), copied)
+                };
+                let slots = (from, Attachment::Backdrop(index));
+                geometry.passes(&source, kernel, slots, records, *scratch, snapshots);
+            }
+            *range = start..snapshots.len() as u32;
+        }
+        if widen { Redraw::Full } else { redraw }
+    }
+
+    fn attachment(&self, slot: Attachment) -> Option<&Target> {
         match slot {
-            Attachment::Scene => scene,
+            Attachment::Scene => self.canvas.scene(),
             Attachment::Backdrop(index) => self.backdrops.get(index)?.target.as_ref(),
             Attachment::Clean(index) => self.backdrops.get(index)?.clean.as_ref(),
             Attachment::Group(key) => self.groups.get(&key)?.target.as_ref(),
@@ -2119,15 +1768,14 @@ impl Renderer {
         &self,
         encoder: &mut CommandEncoder,
         passes: &[BlurPass],
-        scene: Option<&Target>,
         clips: Option<&[Scissor]>,
         stats: &mut RenderStats,
     ) {
         for pass in passes {
             stats.backdrop_blurs += u32::from(matches!(pass.source, Attachment::Scene));
             stats.content_blurs += u32::from(matches!(pass.source, Attachment::Group(_)));
-            let source = self.attachment(pass.source, scene);
-            let destination = self.attachment(pass.destination, scene);
+            let source = self.attachment(pass.source);
+            let destination = self.attachment(pass.destination);
             let (Some(source), Some(destination)) = (source, destination) else {
                 continue;
             };
@@ -2139,7 +1787,7 @@ impl Renderer {
             };
             let mut render = begin_pass(encoder, &destination.view, load);
             render.set_viewport(0.0, 0.0, pass.size.0 as f32, pass.size.1 as f32, 0.0, 1.0);
-            render.set_pipeline(&self.fullscreen[pass.kind as usize]);
+            render.set_pipeline(&self.pipelines.fullscreen[pass.kind as usize]);
             render.set_bind_group(0, &source.bind_group, &[]);
             render.set_bind_group(1, &self.records_group, &[pass.record.page]);
             let Some((origin, clips)) = kept else {
@@ -2169,6 +1817,25 @@ impl Renderer {
         }
     }
 
+    fn texture(&self, sampled: Sampled) -> Option<&BindGroup> {
+        let blank = &self.pipelines.blank;
+        let target = match sampled {
+            Sampled::Nothing => Some(blank),
+            Sampled::Atlas(format) => self.atlas.get(format).as_ref(),
+            Sampled::Image(id) => self.images.cached.get(&id).map(|image| &image.target),
+            Sampled::Group { key, blurred } => {
+                let slot = if blurred {
+                    Attachment::GroupBlur(key)
+                } else {
+                    Attachment::Group(key)
+                };
+                Some(self.attachment(slot).unwrap_or(blank))
+            }
+            Sampled::Surface(key) => return self.surface_binds.get(&key),
+        };
+        target.map(|target| &target.bind_group)
+    }
+
     fn encode(
         &self,
         encoder: &mut CommandEncoder,
@@ -2177,8 +1844,9 @@ impl Renderer {
         plan: &Plan,
         stats: &mut RenderStats,
     ) {
-        let Destination { view, clear, scene } = destination;
-        let blank = &self.blank.bind_group;
+        let Destination { view, clear } = destination;
+        let effects = self.pipelines.effects.borrow();
+        let blank = &self.pipelines.blank.bind_group;
         let load = match clear {
             Clear::All(color) => LoadOp::Clear(color),
             Clear::Within(..) => LoadOp::Load,
@@ -2190,7 +1858,7 @@ impl Renderer {
             Clear::Within(clips, fill) => {
                 for clip in clips {
                     bound.scissor(&mut pass, *clip);
-                    bound.pipeline(&mut pass, &self.fill);
+                    bound.pipeline(&mut pass, &self.pipelines.fill);
                     bound.group(&mut pass, 0, blank);
                     bound.page(&mut pass, &self.records_group, fill.page);
                     pass.draw(fill.vertices(), 0..1);
@@ -2203,7 +1871,7 @@ impl Renderer {
                 Step::Snapshot(passes) => {
                     drop(pass);
                     let passes = &plan.snapshots[passes.start as usize..passes.end as usize];
-                    self.encode_blurs(encoder, passes, scene, clips, stats);
+                    self.encode_blurs(encoder, passes, clips, stats);
                     pass = begin_pass(encoder, view, LoadOp::Load);
                     bound = Bound::default();
                     stats.backdrop_passes += 1;
@@ -2213,30 +1881,32 @@ impl Renderer {
                     scissor,
                     batches,
                 } => {
-                    bound.pipeline(&mut pass, &self.primitive);
+                    bound.pipeline(&mut pass, &self.pipelines.primitive);
                     bound.page(&mut pass, &self.records_group, record.page);
                     if !bound.instances {
                         pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
                         bound.instances = true;
                     }
+                    let batches = &plan.batches[batches.start as usize..batches.end as usize];
                     for scissor in clipped(*scissor, clips) {
                         bound.scissor(&mut pass, scissor);
-                        for batch in &plan.batches[batches.start as usize..batches.end as usize] {
-                            let texture = match batch.texture {
-                                Sampled::Nothing => Some(&self.blank),
-                                Sampled::Atlas(format) => self.atlas.get(format).as_ref(),
-                                Sampled::Image(id) => {
-                                    self.images.cached.get(&id).map(|image| &image.target)
-                                }
+                        for batch in batches {
+                            let Some(texture) = self.texture(batch.texture) else {
+                                continue;
                             };
-                            let Some(texture) = texture else { continue };
-                            bound.group(&mut pass, 0, &texture.bind_group);
+                            bound.group(&mut pass, 0, texture);
                             pass.draw(record.vertices(), batch.instances.clone());
                             stats.images += u32::from(matches!(batch.texture, Sampled::Image(_)));
                             stats.draw_calls += 1;
                         }
                     }
-                    stats.layers += 1;
+                    match batches.first().map(|batch| batch.texture) {
+                        Some(Sampled::Group { .. }) => stats.groups += 1,
+                        Some(texture @ Sampled::Surface(_)) => {
+                            stats.surfaces += u32::from(self.texture(texture).is_some());
+                        }
+                        _ => stats.layers += 1,
+                    }
                 }
                 Step::Effect {
                     pipeline,
@@ -2245,26 +1915,13 @@ impl Renderer {
                     backdrop,
                     scissor,
                 } => {
-                    let texture = match content {
-                        Content::None => blank,
-                        Content::Group { key, blurred } => {
-                            let slot = if *blurred {
-                                Attachment::GroupBlur(*key)
-                            } else {
-                                Attachment::Group(*key)
-                            };
-                            self.attachment(slot, None)
-                                .map_or(blank, |target| &target.bind_group)
-                        }
-                        Content::Surface(key) => match self.surface_binds.get(key) {
-                            Some(texture) => texture,
-                            None => continue,
-                        },
+                    let Some(texture) = self.texture(*content) else {
+                        continue;
                     };
                     let backdrop = backdrop
-                        .and_then(|index| self.attachment(Attachment::Backdrop(index), None))
+                        .and_then(|index| self.attachment(Attachment::Backdrop(index)))
                         .map_or(blank, |target| &target.bind_group);
-                    bound.pipeline(&mut pass, &self.effects[*pipeline as usize].1);
+                    bound.pipeline(&mut pass, &effects[*pipeline as usize].1);
                     bound.group(&mut pass, 0, texture);
                     bound.page(&mut pass, &self.records_group, record.page);
                     bound.group(&mut pass, 2, backdrop);
@@ -2273,8 +1930,7 @@ impl Renderer {
                         pass.draw(record.vertices(), 0..1);
                         stats.draw_calls += 1;
                     }
-                    stats.groups += u32::from(matches!(content, Content::Group { .. }));
-                    stats.surfaces += u32::from(matches!(content, Content::Surface(_)));
+                    stats.groups += u32::from(matches!(content, Sampled::Group { .. }));
                 }
             }
         }
@@ -2304,16 +1960,15 @@ impl Renderer {
             origin: (0, 0),
             size: (viewport.width.max(1), viewport.height.max(1)),
         };
-        self.instances.release_removed(scene.lists);
         let mut plan = take(&mut self.plan);
         plan.begin(viewport.scale, area);
+        let key = DamageKey {
+            size: area.size,
+            scale: viewport.scale.to_bits(),
+            clear: clear.to_array().map(f32::to_bits),
+        };
         let mut base = FxHasher::default();
-        (
-            area.size,
-            viewport.scale.to_bits(),
-            clear.to_array().map(f32::to_bits),
-        )
-            .hash(&mut base);
+        key.hash(&mut base);
         let mut behind = Behind {
             base: base.finish(),
             drawn: Vec::new(),
@@ -2344,112 +1999,124 @@ impl Renderer {
             bounds: [0.0, 0.0, 1.0, 1.0],
             options: premultiplied,
         });
+        let damage = Damage {
+            key,
+            drawn: behind.drawn,
+        };
+        let redraw = damage.since(self.damage.as_ref(), area);
+        self.damage = Some(damage);
+        let window = u64::from(area.size.0) * u64::from(area.size.1);
+        let large = redraw.pixels(area) as f64 >= window as f64 * DIRECT_DAMAGE;
+        let changed = !matches!(redraw, Redraw::Unchanged);
+        let (held, keep) = match &self.canvas {
+            Canvas::Empty => (false, true),
+            Canvas::Direct => (false, false),
+            Canvas::Retained { scene, large } => {
+                let held = scene.dims() == area.size;
+                (held, held && !large)
+            }
+        };
+        let redraw = if held { redraw } else { Redraw::Full };
+        let redraw = self.plan_snapshots(&mut plan, main.clone(), area, redraw);
+        let direct = large && !keep && plan.reads.is_empty();
         self.sync_records(&plan.records);
+        self.sync_quads(&mut plan);
         if plan.blurs() {
             self.sync_scratch(plan.scratch);
         }
-        let created = self
-            .textures
-            .ensure(&self.device, &mut self.scene, "rouge scene", area.size);
-        let key = DamageKey {
-            size: area.size,
-            scale: viewport.scale.to_bits(),
-            clear: clear.to_array().map(f32::to_bits),
-        };
-        let damage = Damage::new(key, behind.drawn);
-        let previous = self.damage.take();
-        let redraw = damage.since(previous.as_ref(), area);
-        self.damage = Some(damage);
-        let steps = &plan.steps[main.start as usize..main.end as usize];
-        let reads = steps.iter().any(|step| matches!(step, Step::Snapshot(_)));
-        let window = u64::from(area.size.0) * u64::from(area.size.1);
-        let large = redraw.pixels(area) as f64 >= window as f64 * DIRECT_DAMAGE;
-        let sustained = replace(&mut self.large, large) && large;
-        let stale = self.stale || created;
-        let changed = !matches!(redraw, Redraw::Unchanged);
-        let scene = self.scene.as_ref();
 
         let descriptor = CommandEncoderDescriptor {
             label: Some("rouge frame"),
         };
         let mut encoder = self.device.create_command_encoder(&descriptor);
         let mut stats = self.stats;
+        let mut recorded = !plan.passes.is_empty();
         for pass in &plan.passes {
             match pass {
                 Pass::Raster { key, steps } => {
-                    let Some(target) = self.attachment(Attachment::Group(*key), None) else {
+                    let Some(target) = self.attachment(Attachment::Group(*key)) else {
                         continue;
                     };
                     let destination = Destination {
                         view: &target.view,
                         clear: Clear::All(ClearColor::TRANSPARENT),
-                        scene: None,
                     };
                     self.encode(&mut encoder, destination, steps.clone(), &plan, &mut stats);
                     stats.group_passes += 1;
                 }
                 Pass::Blur(passes) => {
                     let passes = &plan.blurs[passes.start as usize..passes.end as usize];
-                    self.encode_blurs(&mut encoder, passes, None, None, &mut stats);
+                    self.encode_blurs(&mut encoder, passes, None, &mut stats);
                 }
             }
         }
         let [r, g, b, a] = premultiplied.map(f64::from);
         let color = ClearColor { r, g, b, a };
         let target = acquire(changed);
-        let redraw = if stale && (changed || target.is_some()) {
-            Redraw::Full
-        } else {
-            redraw
-        };
-        self.stale = stale;
         match target {
-            Some(target) if sustained && !reads => {
+            Some(target) if direct => {
+                self.canvas = Canvas::Direct;
                 let destination = Destination {
                     view: &target,
                     clear: Clear::All(color),
-                    scene: None,
                 };
                 self.encode(&mut encoder, destination, main, &plan, &mut stats);
-                self.stale = true;
                 stats.damaged = window;
                 stats.presented += 1;
                 stats.direct += 1;
+                recorded = true;
             }
             target => {
                 let clear = match &redraw {
+                    _ if !changed && target.is_none() => None,
                     Redraw::Unchanged => None,
                     Redraw::Full => Some(Clear::All(color)),
                     Redraw::Partial(clips) => Some(Clear::Within(clips, fill)),
                 };
-                if let (Some(scene), Some(clear)) = (scene, clear) {
-                    let destination = Destination {
-                        view: &scene.view,
-                        clear,
-                        scene: Some(scene),
-                    };
-                    self.encode(&mut encoder, destination, main, &plan, &mut stats);
-                    self.stale = false;
+                if let Some(clear) = clear {
+                    recorded = true;
+                    if !held {
+                        let scene = (self.pipelines.textures).offscreen(
+                            &self.device,
+                            "rouge scene",
+                            area.size,
+                        );
+                        self.canvas = Canvas::Retained { scene, large };
+                    }
+                    if let Some(scene) = self.canvas.scene() {
+                        let destination = Destination {
+                            view: &scene.view,
+                            clear,
+                        };
+                        self.encode(&mut encoder, destination, main, &plan, &mut stats);
+                        stats.damaged = redraw.pixels(area);
+                    }
                 }
-                stats.damaged = redraw.pixels(area);
-                if let (Some(scene), Some(target)) = (scene, target) {
-                    let mut pass = begin_pass(
-                        &mut encoder,
-                        &target,
-                        LoadOp::Clear(ClearColor::TRANSPARENT),
-                    );
-                    pass.set_pipeline(&self.fullscreen[BlurKind::Copy as usize]);
-                    pass.set_bind_group(0, &scene.bind_group, &[]);
-                    pass.set_bind_group(1, &self.records_group, &[blit.page]);
-                    pass.draw(blit.vertices(), 0..1);
-                    stats.presented += 1;
+                if let Canvas::Retained { scene, large: last } = &mut self.canvas {
+                    *last = large;
+                    if let Some(target) = target {
+                        let mut pass = begin_pass(
+                            &mut encoder,
+                            &target,
+                            LoadOp::Clear(ClearColor::TRANSPARENT),
+                        );
+                        pass.set_pipeline(&self.pipelines.fullscreen[BlurKind::Copy as usize]);
+                        pass.set_bind_group(0, &scene.bind_group, &[]);
+                        pass.set_bind_group(1, &self.records_group, &[blit.page]);
+                        pass.draw(blit.vertices(), 0..1);
+                        stats.presented += 1;
+                        recorded = true;
+                    }
                 }
             }
         }
-        self.queue.submit([encoder.finish()]);
+        if recorded {
+            self.queue.submit([encoder.finish()]);
+        }
         self.stats = stats;
         self.images.fit(self.frame.frame);
         let held = self.groups.len() + self.images.cached.len() + self.instances.slots.len();
+        let held = held + self.copies().count();
         if held > self.touched {
             let expiry = last.expires();
             self.expiry = Some(self.expiry.map_or(expiry, |at| at.min(expiry)));
@@ -2471,9 +2138,9 @@ pub fn device_rect(transform: &Affine, rect: &Rect, scale: f32) -> Rect {
     )
 }
 
-fn opaque_layer(draw: &LayerDraw) -> bool {
-    let Affine { a, b, c, d, .. } = draw.transform;
-    draw.opacity >= 1.0 && draw.radii == Corners::ZERO && b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0
+fn opaque_layer(node: &Node) -> bool {
+    let Affine { a, b, c, d, .. } = node.transform;
+    node.opacity >= 1.0 && node.radii == Corners::ZERO && b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0
 }
 
 fn covers(outer: &Rect, inner: &Rect) -> bool {
@@ -2484,7 +2151,7 @@ fn covers(outer: &Rect, inner: &Rect) -> bool {
         && outer_max.y >= inner_max.y
 }
 
-fn matrix(transform: &Affine) -> [f32; 4] {
+pub(super) fn matrix(transform: &Affine) -> [f32; 4] {
     [transform.a, transform.b, transform.c, transform.d]
 }
 
@@ -2493,230 +2160,4 @@ fn shader_module(device: &Device, label: &str, source: &str) -> ShaderModule {
         label: Some(label),
         source: ShaderSource::Wgsl(format!("{COMMON_WGSL}\n{source}").into()),
     })
-}
-
-fn instance_buffer(device: &Device, size: u64) -> Buffer {
-    device.create_buffer(&BufferDescriptor {
-        label: Some("rouge instances"),
-        size,
-        usage: BufferUsages::VERTEX | BufferUsages::COPY_DST | BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    })
-}
-
-fn records_buffer(device: &Device, layout: &BindGroupLayout, size: u64) -> (Buffer, BindGroup) {
-    let buffer = device.create_buffer(&BufferDescriptor {
-        label: Some("rouge records"),
-        size,
-        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: Some("rouge records"),
-        layout,
-        entries: &[BindGroupEntry {
-            binding: 0,
-            resource: BindingResource::Buffer(BufferBinding {
-                buffer: &buffer,
-                offset: 0,
-                size: BufferSize::new(PAGE_BYTES as u64),
-            }),
-        }],
-    });
-    (buffer, bind_group)
-}
-
-fn write_region(queue: &Queue, texture: &Texture, (x, y): (u32, u32), image: &ImageData) {
-    queue.write_texture(
-        TexelCopyTextureInfo {
-            origin: Origin3d { x, y, z: 0 },
-            ..texture.as_image_copy()
-        },
-        image.pixels(),
-        TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(image.width() * image.format().bytes_per_pixel()),
-            rows_per_image: None,
-        },
-        Extent3d {
-            width: image.width(),
-            height: image.height(),
-            depth_or_array_layers: 1,
-        },
-    );
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct DamageKey {
-    size: (u32, u32),
-    scale: u32,
-    clear: [u32; 4],
-}
-
-struct Damage {
-    key: DamageKey,
-    drawn: Vec<Drawn>,
-}
-
-impl Damage {
-    fn new(key: DamageKey, drawn: Vec<Drawn>) -> Self {
-        Damage { key, drawn }
-    }
-
-    fn readers(&self) -> impl Iterator<Item = (usize, Reads)> + '_ {
-        (self.drawn.iter().enumerate()).filter_map(|(index, drawn)| Some((index, drawn.reads?)))
-    }
-
-    fn since(&self, previous: Option<&Damage>, area: Area) -> Redraw {
-        let Some(previous) = previous.filter(|previous| {
-            previous.key == self.key && previous.readers().count() == self.readers().count()
-        }) else {
-            return Redraw::Full;
-        };
-        let Some(rects) = changed(&previous.drawn, &self.drawn) else {
-            return Redraw::Full;
-        };
-        let before: Vec<_> = previous.readers().collect();
-        let after: Vec<_> = self.readers().collect();
-        let clips: Vec<Scissor> = settle(rects, &before, &after, area.rect())
-            .iter()
-            .filter_map(|rect| area.cover(rect))
-            .map(|cover| {
-                [
-                    cover.origin.0 as u32,
-                    cover.origin.1 as u32,
-                    cover.size.0,
-                    cover.size.1,
-                ]
-            })
-            .collect();
-        if clips.is_empty() {
-            Redraw::Unchanged
-        } else if clips == [[0, 0, area.size.0, area.size.1]] {
-            Redraw::Full
-        } else {
-            Redraw::Partial(clips)
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Depth {
-    Under,
-    Was(usize),
-    Is(usize),
-}
-
-impl Depth {
-    fn behind(self, (was, is): (usize, usize)) -> bool {
-        match self {
-            Depth::Under => true,
-            Depth::Was(index) => index < was,
-            Depth::Is(index) => index < is,
-        }
-    }
-}
-
-fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
-    let mut rects = Vec::new();
-    let kept_before = unmatched(before, after, Depth::Was, &mut rects);
-    let kept_after = unmatched(after, before, Depth::Is, &mut rects);
-    (kept_before == kept_after).then_some(rects)
-}
-
-fn unmatched(
-    from: &[Drawn],
-    to: &[Drawn],
-    depth: fn(usize) -> Depth,
-    rects: &mut Vec<(Rect, Depth)>,
-) -> Vec<u64> {
-    let mut counts: FxHashMap<u64, usize> = FxHashMap::default();
-    for drawn in to {
-        *counts.entry(drawn.fingerprint).or_default() += 1;
-    }
-    let mut kept = Vec::new();
-    for (index, drawn) in from.iter().enumerate() {
-        match counts.get_mut(&drawn.fingerprint) {
-            Some(count) if *count > 0 => {
-                *count -= 1;
-                kept.push(drawn.fingerprint);
-            }
-            _ => rects.extend(drawn.extent.map(|extent| (extent, depth(index)))),
-        }
-    }
-    kept
-}
-
-fn settle(
-    mut rects: Vec<(Rect, Depth)>,
-    before: &[(usize, Reads)],
-    after: &[(usize, Reads)],
-    full: Rect,
-) -> Vec<Rect> {
-    let readers: Vec<((usize, usize), Reads)> = (before.iter().zip(after))
-        .map(|((was, _), (is, reads))| ((*was, *is), *reads))
-        .collect();
-    for ((_, was), (_, reads)) in before.iter().zip(after) {
-        if was.region != reads.region {
-            rects.extend([(was.region, Depth::Under), (reads.region, Depth::Under)]);
-        }
-    }
-    let mut owners = vec![None; rects.len()];
-    let mut seen = vec![0; readers.len()];
-    let mut pieces = vec![0; readers.len()];
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for (reader, (at, reads)) in readers.iter().enumerate() {
-            while seen[reader] < rects.len() && pieces[reader] <= MAX_DAMAGE_RECTS {
-                let ((rect, depth), owner) = (rects[seen[reader]], owners[seen[reader]]);
-                seen[reader] += 1;
-                if owner == Some(reader)
-                    || !depth.behind(*at)
-                    || rect.intersect(&reads.region).is_empty()
-                {
-                    continue;
-                }
-                let piece = if reads.reach.is_finite() {
-                    rect.inflate(reads.reach).intersect(&reads.region)
-                } else {
-                    reads.region
-                };
-                let covered = (rects.iter())
-                    .any(|(other, depth)| *depth == Depth::Under && other.union(&piece) == *other);
-                if !covered {
-                    pieces[reader] += 1;
-                    let piece = if pieces[reader] > MAX_DAMAGE_RECTS {
-                        reads.region
-                    } else {
-                        piece
-                    };
-                    rects.push((piece, Depth::Under));
-                    owners.push(Some(reader));
-                    grew = true;
-                }
-            }
-        }
-    }
-    let mut merged: Vec<Rect> = Vec::new();
-    for rect in rects.iter().map(|(rect, _)| rect.intersect(&full)) {
-        if rect.is_empty() {
-            continue;
-        }
-        let mut rect = rect;
-        while let Some(index) = (merged.iter())
-            .position(|other| !other.inflate(DAMAGE_SLACK).intersect(&rect).is_empty())
-        {
-            rect = rect.union(&merged.swap_remove(index));
-        }
-        merged.push(rect);
-    }
-    if merged.len() > MAX_DAMAGE_RECTS {
-        let bounds = merged
-            .iter()
-            .copied()
-            .reduce(|bounds, rect| bounds.union(&rect));
-        merged = bounds.into_iter().collect();
-    }
-    merged
 }

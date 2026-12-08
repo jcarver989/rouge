@@ -1,3 +1,5 @@
+use crate::anchor::{Anchor, anchor};
+use crate::motion::UiContext;
 use crate::path::Path;
 use crate::prop::{IntoProp, Prop};
 use crate::style::{DelegateStyle, Styled};
@@ -6,7 +8,7 @@ use crate::theme::{Fill, Theme};
 use crate::tree::Kind;
 use crate::view::{BuildCx, Div, Patch, View, div};
 use rouge_macros::component;
-use rouge_reactive::{Scope, Signal, effect, run_in, signal, untrack, use_context};
+use rouge_reactive::{Scope, Signal, effect, run_in, untrack, use_context};
 use rouge_render::{Color, ImageData, ImageQuad, Point, Quad, Rect, Size};
 use rouge_theme::Role;
 use std::ops::Range;
@@ -71,7 +73,7 @@ pub struct TextRun {
     pub tag: Option<u32>,
     pub name: Option<String>,
     pub right_aligned: bool,
-    pub track: Option<(Range<usize>, Signal<Rect>)>,
+    pub track: Option<(Range<usize>, Anchor)>,
 }
 
 impl TextRun {
@@ -126,7 +128,10 @@ impl TextRun {
         self
     }
 
-    pub fn track_range(mut self, range: Range<usize>, bounds: Signal<Rect>) -> Self {
+    pub fn track_range(mut self, range: Range<usize>, bounds: Anchor) -> Self {
+        if let Some(context) = use_context::<UiContext>() {
+            bounds.attach(&context);
+        }
         self.track = Some((range, bounds));
         self
     }
@@ -182,7 +187,7 @@ impl ShapedRun {
         }
     }
 
-    pub(crate) fn tracked(&self) -> Option<(Signal<Rect>, Rect)> {
+    pub(crate) fn tracked(&self) -> Option<(Anchor, Rect)> {
         let (range, bounds) = self.run.track.as_ref()?;
         let layout = self.layout.as_ref()?;
         let end = range.end.min(self.run.content.len());
@@ -370,13 +375,13 @@ impl View for Canvas {
             draw,
             data,
         } = self;
-        let size = signal(Size::default());
-        div.spec.extras().size_observer = Some(size);
+        let size = anchor();
+        div = div.anchor(size);
         div.spec.kind = Kind::Canvas(Box::new(data));
         let id = div.mount(cx);
         let queue = cx.queue.clone();
         effect(move || {
-            let size = size.get();
+            let size = size.size();
             if size.width <= 0.0 || size.height <= 0.0 {
                 return;
             }

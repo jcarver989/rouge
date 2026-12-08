@@ -30,6 +30,22 @@ fn stored_values_die_with_their_scope() {
 }
 
 #[test]
+fn values_created_in_a_stored_value_live_as_long_as_it_rather_than_the_caller() {
+    let _entered = Runtime::new().enter();
+    let (owner, caller) = (Scope::root(), Scope::root());
+    let value = owner.run(|| stored(1));
+    let created = caller.run(|| value.try_run(|| signal(2)));
+    assert!(created.is_some_and(|created| created.is_alive()));
+    assert_ne!(value.id(), owner.run(|| stored(1)).id());
+
+    caller.dispose();
+    assert!(created.is_some_and(|created| created.is_alive()));
+    owner.dispose();
+    assert!(!created.is_some_and(|created| created.is_alive()));
+    assert_eq!(value.try_run(|| ()), None);
+}
+
+#[test]
 fn callbacks_are_copy_and_convert_from_closures_with_or_without_an_argument() {
     let _entered = Runtime::new().enter();
     let total = Rc::new(Cell::new(0));

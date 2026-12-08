@@ -1,5 +1,6 @@
 use rouge_core::{
-    CompositorEvent, Frame, Layers, Message, Pacing, Rect, WindowConfig, WindowId, mailbox, spawn,
+    CompositorEvent, Credit, Frame, Layers, Message, Pacing, Rect, WindowConfig, WindowId, mailbox,
+    spawn,
 };
 use rouge_render::Target;
 use rouge_render::headless::headless_gpu;
@@ -27,10 +28,13 @@ fn commits_cross_to_the_compositor_thread_and_are_acknowledged() -> Result<(), B
     let open = Message::Open(WINDOW, Target::offscreen(&gpu, 32, 32), config);
     messages.send(open).map_err(|_| "the thread is gone")?;
     let mut layers = Layers::new();
-    let root = layers.create_layer();
-    layers.set_root(root);
-    layers.set_frame(root, Rect::new(0.0, 0.0, 32.0, 32.0));
-    let commit = Message::Commit(WINDOW, layers.commit());
+    let root = layers.write().create_layer();
+    layers.write().set_root(root);
+    layers
+        .write()
+        .set_frame(root, Rect::new(0.0, 0.0, 32.0, 32.0));
+    let mut credit = Credit::default();
+    let commit = Message::Commit(WINDOW, credit.send(layers.commit()));
     messages.send(commit).map_err(|_| "the thread is gone")?;
 
     wakes.recv_timeout(WAIT)?;
@@ -40,6 +44,7 @@ fn commits_cross_to_the_compositor_thread_and_are_acknowledged() -> Result<(), B
         matches!(
             event,
             CompositorEvent::Presented(Frame {
+                seq: 1,
                 size: (32, 32),
                 composite: Some(_),
             })

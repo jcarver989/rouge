@@ -1,11 +1,11 @@
 use rouge_core::testing::{RED, TestResult, TestUi, TestUiBuilder};
 use rouge_core::view;
 use rouge_core::{
-    COMPACT_WIDTH, Color, Container, Edges, InputKind, Rect, Size, Spring, Styled, View,
-    container_size, div, dynamic, input, is_compact, keyboard_inset, motion, overlay, safe_area,
-    text,
+    COMPACT_WIDTH, Color, Container, Edges, InputKind, Point, Rect, Scrollable, Size, Spring,
+    Styled, View, Wake, anchor, container_size, div, dynamic, input, is_compact, keyboard_inset,
+    motion, overlay, safe_area, scroll, scroll_handle, text,
 };
-use rouge_reactive::{effect, signal};
+use rouge_reactive::{Signal, effect, signal};
 
 #[rouge_core::test]
 fn the_window_is_the_outermost_container_and_input_is_reported_apart_from_it() {
@@ -90,14 +90,14 @@ fn a_container_that_turns_compact_settles_before_the_frame_is_painted() -> TestR
 
 #[rouge_core::test]
 fn a_hidden_element_keeps_its_state_and_reports_no_bounds() -> TestResult {
-    let (hide, built, bounds) = (signal(false), signal(0), signal(Rect::ZERO));
+    let (hide, built, target) = (signal(false), signal(0), anchor());
     let mut ui = TestUi::new(move || {
         view! {
             <div flex size_full>
                 <div test_id="pane" w=80.0 h=40.0 when=(move || hide.get(), Styled::hidden)>
                     {dynamic(move || {
                         built.update(|built| *built += 1);
-                        div().size(10.0).track_bounds(bounds)
+                        div().size(10.0).anchor(target)
                     })}
                 </div>
                 <div test_id="next" w=20.0 h=40.0/>
@@ -105,15 +105,15 @@ fn a_hidden_element_keeps_its_state_and_reports_no_bounds() -> TestResult {
         }
     });
     assert_eq!(ui.rect_of("next")?.origin.x, 80.0);
-    assert_eq!(bounds.get_untracked(), Rect::new(0.0, 0.0, 10.0, 10.0));
+    assert_eq!(target.bounds(), Rect::new(0.0, 0.0, 10.0, 10.0));
     hide.set(true);
     ui.advance(0.0);
     assert_eq!(ui.rect_of("next")?.origin.x, 0.0, "it takes no space");
-    assert_eq!(bounds.get_untracked(), Rect::ZERO);
+    assert_eq!(target.bounds(), Rect::ZERO);
     hide.set(false);
     ui.advance(0.0);
     assert_eq!(ui.rect_of("next")?.origin.x, 80.0);
-    assert_eq!(bounds.get_untracked(), Rect::new(0.0, 0.0, 10.0, 10.0));
+    assert_eq!(target.bounds(), Rect::new(0.0, 0.0, 10.0, 10.0));
     assert_eq!(
         built.get_untracked(),
         1,
@@ -250,6 +250,149 @@ fn an_overlay_leaves_its_container_for_the_window_unless_a_frame_hosts_it() -> T
     Ok(())
 }
 
+#[rouge_core::test]
+fn reading_a_containers_insets_once_does_not_keep_a_fling_around_it_on_the_ui_thread() -> TestResult
+{
+    let (handle, inside) = (scroll_handle(), signal(None));
+    let mut ui = TestUiBuilder::default()
+        .size(200.0, 200.0)
+        .input(InputKind::Touch)
+        .build(move || {
+            let found = dynamic(move || inside.set(Some(Container::current())));
+            let content = view! {
+                <div w_full h=2000.0>
+                    <div w_full h=100.0 contain>{found}</div>
+                </div>
+            };
+            scroll().scroll_handle(handle).size_full().child(content)
+        });
+    ui.run(0.5);
+    let container: Container = inside.get_untracked().ok_or("the container was built")?;
+    assert_eq!(container.safe_area().get_untracked(), Edges::default());
+    ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 50.0), 0.04);
+    let released = handle.offset().y;
+    assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
+    ui.advance(0.5);
+    assert!(
+        handle.offset().y > released + 20.0,
+        "the fling coasted in the compositor: {released} -> {}",
+        handle.offset().y
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_effect_on_a_containers_size_and_compactness_leaves_its_fling_to_the_compositor() -> TestResult
+{
+    let (handle, seen) = (scroll_handle(), signal(Vec::new()));
+    let mut ui = TestUiBuilder::default()
+        .size(200.0, 200.0)
+        .input(InputKind::Touch)
+        .build(move || {
+            let watch = dynamic(move || {
+                let (size, compact) = (container_size(), is_compact());
+                effect(move || seen.update(|seen| seen.push((size.get(), compact.get()))));
+            });
+            let content = view! {
+                <div w_full h=2000.0>
+                    <div w_full h=100.0 contain>{watch}</div>
+                </div>
+            };
+            scroll().scroll_handle(handle).size_full().child(content)
+        });
+    ui.run(0.5);
+    ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 50.0), 0.04);
+    let released = handle.offset().y;
+    assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
+    ui.advance(0.5);
+    assert!(handle.offset().y > released + 20.0);
+    assert_eq!(
+        seen.get_untracked(),
+        [
+            (Size::new(200.0, 200.0), true),
+            (Size::new(200.0, 100.0), true)
+        ],
+        "the window's size until it is measured, then its own, and nothing as it scrolls"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_effect_on_a_containers_insets_follows_its_moves_and_the_windows_insets() {
+    let (top, seen) = (signal(0.0), signal(Vec::new()));
+    let mut ui = TestUiBuilder::default().size(400.0, 400.0).build(move || {
+        view! {
+            <div size_full pt=top>
+                <div w_full h=100.0 contain>{watched_insets(seen)}</div>
+            </div>
+        }
+    });
+    ui.set_safe_area(Edges {
+        top: 40.0,
+        ..Edges::ZERO
+    });
+    assert_eq!(last_seen(&mut ui, seen), Some((40.0, 0.0)));
+    top.set(30.0);
+    assert_eq!(last_seen(&mut ui, seen), Some((10.0, 0.0)));
+    ui.set_keyboard_inset(350.0);
+    assert_eq!(
+        last_seen(&mut ui, seen),
+        Some((10.0, 80.0)),
+        "the keyboard reaches 80 points past the 270 below the container"
+    );
+}
+
+#[rouge_core::test]
+fn an_effect_on_a_containers_insets_follows_its_fling_only_while_it_lives() -> TestResult {
+    let (handle, live, seen) = (scroll_handle(), signal(true), signal(Vec::new()));
+    let mut ui = TestUiBuilder::default()
+        .size(200.0, 200.0)
+        .input(InputKind::Touch)
+        .build(move || {
+            let watch = dynamic(move || live.get().then(|| watched_insets(seen)));
+            let content = view! {
+                <div w_full h=2000.0>
+                    <div w_full h=100.0 mt=60.0 contain>{watch}</div>
+                </div>
+            };
+            scroll().scroll_handle(handle).size_full().child(content)
+        });
+    ui.set_safe_area(Edges {
+        top: 40.0,
+        ..Edges::ZERO
+    });
+    ui.run(0.5);
+    ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 130.0), 0.04);
+    ui.run(0.5);
+    let followed = seen.get_untracked().last().map(|(top, _)| *top);
+    assert!(
+        followed.is_some_and(|top| top > 0.0),
+        "the container scrolled under the inset: {followed:?}"
+    );
+    live.set(false);
+    ui.run(0.5);
+    ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 50.0), 0.04);
+    assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_effect_on_compactness_runs_again_only_when_it_flips() {
+    let (wide, seen) = (signal(700.0), signal(Vec::new()));
+    let mut ui = TestUiBuilder::default().size(1000.0, 400.0).build(move || {
+        let watch = dynamic(move || {
+            let compact = is_compact();
+            effect(move || seen.update(|seen| seen.push(compact.get())));
+        });
+        view! { <div w=wide h_full contain>{watch}</div> }
+    });
+    for width in [650.0, 400.0, 350.0, 700.0, 680.0] {
+        wide.set(width);
+        ui.advance(0.0);
+    }
+    assert_eq!(seen.get_untracked(), [false, true, false]);
+}
+
 fn described(id: &'static str) -> impl View {
     dynamic(move || {
         let (input, compact, size) = (input(), is_compact(), container_size());
@@ -286,4 +429,16 @@ fn floating(id: &'static str) -> impl View {
 fn described_as(ui: &mut TestUi, id: &str) -> String {
     ui.advance(0.0);
     ui.text_of(id).unwrap_or_default()
+}
+
+fn watched_insets(seen: Signal<Vec<(f32, f32)>>) -> impl View {
+    dynamic(move || {
+        let (safe, keyboard) = (safe_area(), keyboard_inset());
+        effect(move || seen.update(|seen| seen.push((safe.get().top, keyboard.get()))));
+    })
+}
+
+fn last_seen(ui: &mut TestUi, seen: Signal<Vec<(f32, f32)>>) -> Option<(f32, f32)> {
+    ui.advance(0.0);
+    seen.get_untracked().last().copied()
 }

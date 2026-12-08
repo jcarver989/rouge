@@ -312,7 +312,7 @@ fn table(status: Signal<String>) -> Cell {
     cell(
         "data_table",
         2.0,
-        "Columns are closures over the row type. Rows come from a keyed list or a count, on virtual_list; sort, selection and widths are signals.",
+        "Columns are closures over the row type. Rows come from any virtual list source with items: a keyed list, a signal of a Vec or virtual_items. Sort, selection and widths are signals.",
         content,
     )
 }

@@ -333,7 +333,7 @@ impl Tree {
         for scroller in self.chain(id).into_iter().rev().skip(1) {
             let Some(state) = self
                 .layer_id(scroller, Slot::Content)
-                .and_then(|layer| self.layers.scroll(layer))
+                .and_then(|layer| self.layers.read().scroll(layer, self.now()))
             else {
                 continue;
             };
@@ -494,7 +494,7 @@ impl Tree {
         }
         if let Some(state) = self
             .layer_id(id, Slot::Content)
-            .and_then(|layer| self.layers.scroll(layer))
+            .and_then(|layer| self.layers.read().scroll(layer, self.now()))
         {
             let reach = |content: f32, viewport: f32| f64::from((content - viewport).max(0.0));
             node.set_scroll_x(f64::from(state.offset.x));

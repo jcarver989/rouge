@@ -1,31 +1,27 @@
 use crate::components::ControlSize;
 use crate::icon::IconName;
-use crate::tokens::{
-    CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, HAIRLINE, Hold, PRESS_SCALE, Pace, Radius,
-};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, HAIRLINE, Hold, Pace, Radius};
 use crate::typography::UiStyles;
 use rouge_core::access::{Decrement, Increment};
 use rouge_core::view;
 use rouge_core::virtual_row_index;
 use rouge_core::{
-    Color, Cursor, Div, Editable, Fill, FocusHandle, LayoutTransition, Prop, Rect, Role, Styled,
-    Theme, Tween, View, div, dynamic, editable, input, motion,
+    Anchor, Color, Cursor, Div, Editable, Fill, FocusHandle, LayoutTransition, Leader, Link, Prop,
+    Rect, Role, Size, Styled, Theme, Tween, View, anchor, div, editable, input, motion,
 };
-use rouge_reactive::{Memo, Signal, effect, memo, signal, spawn, use_context};
+use rouge_reactive::{Memo, Signal, effect, memo, on_cleanup, signal, spawn, use_context};
 use rouge_theme::NoticeTone;
-use std::cell::Cell;
 use std::fmt::Display;
 use std::rc::Rc;
 
-pub(crate) fn fade_when_disabled(root: Div, disabled: &Rc<Prop<bool>>) -> Div {
-    let disabled = disabled.clone();
-    root.opacity(move || {
-        if disabled.get() {
-            crate::tokens::DISABLED_OPACITY
-        } else {
-            1.0
+pub(crate) fn shared(prop: &Rc<Prop<bool>>) -> Prop<bool> {
+    match &**prop {
+        Prop::Static(value) => Prop::Static(*value),
+        Prop::Dynamic(_) => {
+            let prop = prop.clone();
+            Prop::Dynamic(Box::new(move || prop.get()))
         }
-    })
+    }
 }
 
 pub(crate) fn row_height() -> impl Fn() -> f32 + Copy + 'static {
@@ -35,13 +31,6 @@ pub(crate) fn row_height() -> impl Fn() -> f32 + Copy + 'static {
 
 pub(crate) fn is_touch() -> bool {
     input().get_untracked().is_touch()
-}
-
-pub(crate) fn pressable(root: Div) -> Div {
-    let pressed = signal(false);
-    root.on_press(move |down| pressed.set(down))
-        .scale(move || if pressed.get() { PRESS_SCALE } else { 1.0 })
-        .transition(Pace::Press)
 }
 
 pub(crate) fn by_touch<T>(touch: T, pointer: T) -> T {
@@ -149,78 +138,58 @@ pub(crate) fn focus_frame(root: Div) -> Div {
 }
 
 pub(crate) fn follower(
-    container: Signal<Rect>,
-    target: impl Fn() -> Option<Rect> + 'static,
+    target: impl Fn() -> Option<Anchor> + 'static,
+    shape: fn(Size) -> Size,
+    align: Link,
     snap: impl Fn() -> bool + 'static,
     decorate: impl FnOnce(Div) -> Div + 'static,
 ) -> impl View {
     let glide = LayoutTransition::new(Pace::Move).size();
     let still = LayoutTransition::new(Tween::new(0.0)).size();
-    let pace = Rc::new(move || if snap() { still } else { glide });
-    let target = memo(move || target().filter(|at| at.size.width > 0.0));
-    let placed = signal(None::<Rect>);
-    effect(move || {
-        if let Some(at) = target.get() {
-            let origin = container.get().origin;
-            let at = Rect::new(
-                at.origin.x - origin.x,
-                at.origin.y - origin.y,
-                at.size.width,
-                at.size.height,
-            );
-            placed.set_if_changed(Some(at));
-        }
+    let leader = memo(target);
+    let size = memo(move || {
+        let size = shape(leader.get()?.size());
+        (size.width > 0.0).then_some(size)
     });
-    let ready = memo(move || placed.with(Option::is_some));
-    let pending = Cell::new(Some(decorate));
-    view! {
-        <dynamic>
-            {
-                let decorate = ready.get().then(|| pending.take()).flatten()?;
-                let pace = pace.clone();
-                let geometry = move |f: fn(Rect) -> f32| move || placed.get().map_or(0.0, f);
-                let layer = view! {
-                    <div absolute left=geometry(|at| at.origin.x) top=geometry(|at| at.origin.y)
-                         w=geometry(|at| at.size.width) h=geometry(|at| at.size.height)
-                         layout_transition={move || pace()}
-                         when=(move || target.with(Option::is_none), Styled::invisible)/>
-                };
-                Some(decorate(layer))
-            }
-        </dynamic>
-    }
+    let extent = move |read: fn(Size) -> f32| move || size.get().map_or(0.0, read);
+    let layer = view! {
+        <div absolute left=0.0 top=0.0 w=extent(|size| size.width) h=extent(|size| size.height)
+             layout_transition={move || if snap() { still } else { glide }}
+             when=(move || size.with(Option::is_none), Styled::hidden)/>
+    };
+    let leader = move || {
+        leader
+            .get()
+            .map_or(Leader::Rect(Rect::ZERO), Leader::Anchor)
+    };
+    decorate(layer.linked(leader, align))
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Spot {
-    held: Signal<Option<(u64, Rect)>>,
-    container: Signal<Rect>,
+    held: Signal<Option<Anchor>>,
 }
 
 impl Spot {
     pub(crate) fn new() -> Self {
-        Spot {
-            held: signal(None),
-            container: signal(Rect::ZERO),
-        }
-    }
-
-    pub(crate) fn contain(self, container: Div) -> Div {
-        container.track_bounds(self.container)
+        Spot { held: signal(None) }
     }
 
     pub(crate) fn track(self, item: Div, on: impl Fn() -> bool + 'static) -> Div {
-        let bounds = signal(Rect::ZERO);
-        let (held, key) = (self.held, bounds.id());
+        let (bounds, held) = (anchor(), self.held);
         effect(move || {
-            let at = bounds.get();
-            if on() && at.size.width > 0.0 {
-                held.set_if_changed(Some((key, at)));
-            } else if held.with_untracked(|held| held.is_some_and(|(held, _)| held == key)) {
+            if on() {
+                held.set_if_changed(Some(bounds));
+            } else if held.with_untracked(|held| *held == Some(bounds)) {
                 held.set(None);
             }
         });
-        item.track_bounds(bounds)
+        on_cleanup(move || {
+            if held.is_alive() && held.with_untracked(|held| *held == Some(bounds)) {
+                held.set(None);
+            }
+        });
+        item.anchor(bounds)
     }
 
     pub(crate) fn follower(
@@ -229,14 +198,11 @@ impl Spot {
         decorate: impl FnOnce(Div) -> Div + 'static,
     ) -> impl View {
         let held = self.held;
-        follower(
-            self.container,
-            move || held.get().map(|(_, at)| at),
-            snap,
-            decorate,
-        )
+        follower(move || held.get(), |size| size, COVER, snap, decorate)
     }
 }
+
+pub(crate) const COVER: Link = Link::Align { x: 0.0, y: 0.0 };
 
 #[derive(Clone, Copy)]
 pub(crate) struct Invalid(pub(crate) Memo<bool>);

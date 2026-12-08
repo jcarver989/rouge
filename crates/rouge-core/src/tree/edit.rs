@@ -795,7 +795,7 @@ impl Tree {
     fn scroller(&self, leaf: ElementId) -> Option<(ElementId, ScrollState)> {
         self.chain(leaf).into_iter().rev().skip(1).find_map(|id| {
             let layer = self.layer_id(id, Slot::Content)?;
-            Some((id, self.layers.scroll(layer)?))
+            Some((id, self.layers.read().scroll(layer, self.now())?))
         })
     }
 
@@ -888,6 +888,34 @@ impl Tree {
         }
         self.mark_element(leaf, Dirty::Paint);
         if reveal {
+            if self.dirty.needs_layout() {
+                if let Some(scope) = self.scope_mut(id) {
+                    scope.revealing = true;
+                }
+            } else {
+                self.reveal_with(leaf, |tree| tree.caret_rect(id));
+            }
+        }
+    }
+
+    pub(super) fn reveal_edits(&mut self) {
+        let scopes: Vec<ElementId> = self
+            .elements
+            .iter()
+            .filter_map(|(id, element)| {
+                element
+                    .edit_scope()
+                    .filter(|scope| scope.revealing)
+                    .map(|_| id)
+            })
+            .collect();
+        for id in scopes {
+            let Some(leaf) = self.head_leaf(id) else {
+                continue;
+            };
+            if let Some(scope) = self.scope_mut(id) {
+                scope.revealing = false;
+            }
             self.reveal_with(leaf, |tree| tree.caret_rect(id));
         }
     }

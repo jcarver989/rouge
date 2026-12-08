@@ -1,3 +1,4 @@
+use crate::runtime::with_rt;
 use crate::scope::{Scope, run_in};
 use crate::signal::{Signal, signal};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -74,6 +75,16 @@ impl<T: 'static> Stored<T> {
 
     pub fn is_alive(&self) -> bool {
         self.0.is_alive()
+    }
+
+    pub fn id(&self) -> u64 {
+        self.0.id()
+    }
+
+    pub fn try_run<U>(&self, f: impl FnOnce() -> U) -> Option<U> {
+        let node = self.0.node();
+        self.is_alive()
+            .then(|| with_rt(|rt| rt.with_owner(Some(node), f)))
     }
 }
 

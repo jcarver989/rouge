@@ -1,9 +1,9 @@
 use crate::components::ControlSize;
 use crate::icon::{Icon, IconName};
-use crate::tokens::{ICON_SIZE, Pace, Radius, Space, TINT_ALPHA};
+use crate::tokens::{DISABLED_OPACITY, ICON_SIZE, Pace, Radius, Space, TINT_ALPHA};
 use crate::typography::TITLE;
 use crate::typography::UiStyles;
-use crate::util::{by_touch, chrome, fade_when_disabled, focus_ring, hit_box};
+use crate::util::{by_touch, chrome, focus_ring, hit_box};
 use rouge_core::{
     Apply, BuildCx, Color, DelegateStyle, Div, Fill, IntoProp, Prop, Role, StyleDelta, Styled,
     Theme, View, component, div, scroll, show, text, view,
@@ -135,7 +135,8 @@ impl View for Chip {
         })
         .is_selected(on)
         .transition(Pace::Press);
-        let root = fade_when_disabled(focus_ring(hit_box(face)), &disabled)
+        let root = focus_ring(hit_box(face))
+            .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(move || !disabled.get())
             .on_activate(move || on_click.call());
         self.style

@@ -1,7 +1,7 @@
 use super::stage::ALBUMS;
 use super::{Cell, band, cell, column, section};
 use rouge::core::{
-    Div, Role, ScrollState, Scrollable, Styled, View, div, input, is_compact, scroll, text, view,
+    Div, Role, Scrollable, Styled, View, div, input, is_compact, scroll, scroll_handle, text, view,
     window_handle,
 };
 use rouge::reactive::{Signal, effect, signal, sleep, spawn};
@@ -93,7 +93,7 @@ pub(crate) fn inbox(status: Signal<String>) -> impl View {
     let (query, unread, flagged) = (signal(String::new()), signal(false), signal(false));
     let (alerts, storage, confirm) = (signal(true), signal(5.0), signal(false));
     let root = move |_| {
-        let state = signal(ScrollState::default());
+        let scroller = scroll_handle();
         let rows = ALBUMS[..6].iter().map(|album| album.title).map(|title| {
             view! {
                 <list_row chevron detail="Updated today" leading={art()}
@@ -104,11 +104,11 @@ pub(crate) fn inbox(status: Signal<String>) -> impl View {
         });
         view! {
             <div relative flex col size_full>
-                <nav_bar title="Inbox" test_id="inbox-bar" large scroll=state
+                <nav_bar title="Inbox" test_id="inbox-bar" large scroll=scroller
                      trailing={icon_button(IconName::Settings, "Settings".to_owned())
                          .test_id("open-settings")
                          .on_click(move || window.navigate("/settings"))}/>
-                <scroll flex_1 min_h=0.0 scroll_state=state>
+                <scroll flex_1 min_h=0.0 scroll_handle=scroller>
                     <div flex col gap=Space::X3 p=Space::X3 pb=Space::X24>
                         <search_field value=query placeholder="Search"/>
                         <chip_row>

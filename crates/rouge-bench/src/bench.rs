@@ -18,7 +18,7 @@ const WARMUP: u64 = 10;
 pub(crate) struct Bench {
     size: usize,
     ui: Option<TestUi>,
-    work: BTreeMap<&'static str, u64>,
+    work: BTreeMap<String, u64>,
     cpu: Vec<f64>,
     wait: Vec<f64>,
     timings: Vec<FrameTiming>,
@@ -82,7 +82,8 @@ impl Bench {
         let wait = elapsed(submitted);
         let work = ui.stats() - stats;
         let timing = ui.frame_timing();
-        for (name, n) in [
+        let render = (render.counters()).map(|(name, n)| (format!("render.{name}"), n));
+        let counted = [
             ("frame.layouts", work.layouts),
             ("frame.layout_computations", work.layout_computations),
             ("frame.bounds_visited", work.bounds_visited),
@@ -94,17 +95,11 @@ impl Bench {
             ("frame.elements_removed", work.elements_removed),
             ("frame.text.shapes", work.text.shapes),
             ("frame.text.breaks", work.text.breaks),
-            ("render.draw_calls", u64::from(render.draw_calls)),
-            ("render.damaged", render.damaged),
-            ("render.direct", u64::from(render.direct)),
-            (
-                "render.instance_bytes_uploaded",
-                render.instance_bytes_uploaded,
-            ),
-            ("render.atlas_bytes_uploaded", render.atlas_bytes_uploaded),
             ("heap.allocations", heap.0 - allocs),
             ("heap.bytes", heap.1 - bytes),
-        ] {
+        ]
+        .map(|(name, n)| (name.to_owned(), n));
+        for (name, n) in counted.into_iter().chain(render) {
             *self.work.entry(name).or_default() += n;
         }
         self.cpu.push(cpu);
@@ -153,7 +148,7 @@ pub fn play(case: &Case) -> Result<Metrics, BenchError> {
     let mut metrics: Metrics = bench
         .work
         .into_iter()
-        .map(|(k, v)| (k.to_owned(), v as f64 / frames as f64))
+        .map(|(k, v)| (k, v as f64 / frames as f64))
         .collect();
     let budget = FRAME * 1000.0;
     let missed = bench.cpu.iter().filter(|cpu| **cpu > budget).count();
@@ -188,6 +183,10 @@ pub fn play(case: &Case) -> Result<Metrics, BenchError> {
             ("frame.elements", elements as f64),
             ("memory.bytes", memory.total() as f64),
             ("memory.atlas", memory.atlas as f64),
+            ("memory.scene", memory.scene as f64),
+            ("memory.groups", memory.groups as f64),
+            ("memory.backdrops", memory.backdrops as f64),
+            ("memory.scratch", memory.scratch as f64),
         ]
         .map(|(k, v)| (k.to_owned(), v)),
     );

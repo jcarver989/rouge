@@ -6,16 +6,17 @@ use crate::tokens::{CONTROL_HEIGHT_LARGE, Pace, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, chrome};
 use rouge_core::{
-    AnyView, Apply, BuildCx, DelegateStyle, Fill, IntoProp, LayoutTransition, Prop, Role,
-    ScrollState, StyleDelta, Styled, View, auto, component, div, text, view,
+    AnyView, Apply, BuildCx, DelegateStyle, Fill, IntoProp, LayoutTransition, Prop, RectFence,
+    Role, ScrollHandle, SpanFence, StyleDelta, Styled, View, auto, component, div, text, view,
 };
-use rouge_reactive::{Signal, effect, signal, use_context};
+use rouge_reactive::use_context;
+use std::cell::Cell;
 use std::rc::Rc;
 
 pub struct NavBar {
     title: Prop<String>,
     large: bool,
-    scroll: Option<Signal<ScrollState>>,
+    scroll: Option<ScrollHandle>,
     leading: Option<AnyView>,
     trailing: Vec<AnyView>,
     test_id: Option<String>,
@@ -41,7 +42,7 @@ impl NavBar {
         self
     }
 
-    pub fn scroll(mut self, scroll: Signal<ScrollState>) -> Self {
+    pub fn scroll(mut self, scroll: ScrollHandle) -> Self {
         self.scroll = Some(scroll);
         self
     }
@@ -62,18 +63,21 @@ chrome!(NavBar);
 impl View for NavBar {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (title, id, large) = (Rc::new(self.title), self.test_id, self.large);
-        let scrolled = signal(false);
-        if let Some(state) = self.scroll {
-            effect(move || {
-                let offset = state.get().offset.y;
-                if offset > FOLD_AFTER {
-                    scrolled.set_if_changed(true);
-                } else if offset <= 0.0 {
-                    scrolled.set_if_changed(false);
-                }
-            });
-        }
-        let folded = move || !large || scrolled.get();
+        let scrolled = self.scroll.map(|scroll| {
+            let was = Cell::new(false);
+            scroll.fenced_memo(move |offset| {
+                let scrolled = offset.y > if was.get() { 0.0 } else { FOLD_AFTER };
+                was.set(scrolled);
+                let span = if scrolled {
+                    SpanFence::above(0.0_f32.next_up())
+                } else {
+                    SpanFence::below(FOLD_AFTER)
+                };
+                (scrolled, RectFence::vertical(span))
+            })
+        });
+        let scrolled = move || scrolled.is_some_and(|scrolled| scrolled.get());
+        let folded = move || !large || scrolled();
         let back = use_context::<NavBack>().map(|back| {
             icon_button(IconName::ChevronLeft, "Back".to_owned())
                 .color(Role::Accent)
@@ -95,15 +99,15 @@ impl View for NavBar {
         let headline = large.then(|| {
             view! {
                 <div test_id?=id.part("large") flex flex_none items_center px=Space::X4 overflow_hidden
-                     h={move || if scrolled.get() { 0.0 } else { LARGE_HEIGHT }}
-                     opacity={move || if scrolled.get() { 0.0 } else { 1.0 }} transition=Pace::Move
+                     h={move || if scrolled() { 0.0 } else { LARGE_HEIGHT }}
+                     opacity={move || if scrolled() { 0.0 } else { 1.0 }} transition=Pace::Move
                      layout_transition=LayoutTransition::new(Pace::Layout).size()>
                     <text display primary no_wrap>{move || title.get()}</text>
                 </div>
             }
         });
         let edge = move || {
-            Fill::Role(if scrolled.get() {
+            Fill::Role(if scrolled() {
                 Role::BorderSubtle
             } else {
                 Role::Canvas

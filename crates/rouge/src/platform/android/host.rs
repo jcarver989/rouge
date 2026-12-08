@@ -1,7 +1,6 @@
 use super::{AndroidClipboard, Insets, appearance, insets, leave, refresh_rate};
 use crate::app::{App, AppError, RootFn, WindowOptions};
-use crate::compositing::Compositing;
-use crate::driver::{Driver, Setup, connect};
+use crate::driver::{Compositing, Driver, Setup, connect};
 use crate::platform::editing::{Editing, Previous, selected};
 use crate::platform::{PrimaryTouch, default_menus, warn, web_engine, window_root};
 use crate::profile::{ProfileSettings, trace};
@@ -21,8 +20,8 @@ use raw_window_handle::{
 use rouge_core::access::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
 use rouge_core::text::{byte_offset, utf16_offset};
 use rouge_core::{
-    CompositorEvent, ContentType, EditTransaction, EnterKey, Font, InputKind, Key, KeyEvent, Menu,
-    Modifiers, Pacing, TouchPhase, WindowCommand, WindowId,
+    ContentType, EditTransaction, EnterKey, Font, InputKind, Key, KeyEvent, Menu, Modifiers,
+    Pacing, TouchPhase, WindowCommand, WindowId,
 };
 use rouge_reactive::Runtime;
 #[cfg(feature = "tokio-rt")]
@@ -226,11 +225,6 @@ struct Window {
 }
 
 impl Window {
-    fn step(&mut self) {
-        let update = self.driver.step();
-        self.publish(update);
-    }
-
     fn publish(&mut self, update: Option<TreeUpdate>) {
         if let Some(update) = update {
             self.access.update_if_active(|| update);
@@ -472,8 +466,7 @@ impl Host {
         if let (Some(window), Some((instance, gpu))) = (&mut self.window, &self.gpu) {
             let surface = instance.create_surface(SurfaceWindow(native))?;
             window.driver.resize(pixels, scale);
-            let target = window.driver.target(gpu, surface)?;
-            window.driver.reattach(target);
+            window.driver.reattach(gpu, surface)?;
             window.occluded = false;
             window.driver.ui().set_visible(true);
             window.step();
@@ -624,16 +617,12 @@ impl Host {
             return;
         };
         window.sync_environment(&self.android);
-        pump(&mut self.compositor, &mut window.driver);
         let now = Instant::now();
-        if !window.occluded && window.driver.frame_due(now).is_some_and(|due| due <= now) {
-            window.step();
-        }
-        let mut deadline = pump(&mut self.compositor, &mut window.driver);
-        if !window.occluded {
-            let due = window.driver.frame_due(Instant::now());
-            deadline = [deadline, due].into_iter().flatten().min();
-        }
+        let (accessibility, next_wake) = match self.compositor.as_mut() {
+            Some(compositor) => window.driver.turn(compositor, now, now, !window.occluded),
+            None => (None, None),
+        };
+        window.publish(accessibility);
         window.sync_text(&self.android);
         let mut commands = Vec::new();
         window.driver.commands(&mut commands);
@@ -644,19 +633,8 @@ impl Host {
             window.driver.close();
             self.exit.get_or_insert(Ok(Exit::Quit));
         }
-        self.deadline = deadline;
+        self.deadline = next_wake;
     }
-}
-
-fn pump(compositor: &mut Option<Compositing>, driver: &mut Driver) -> Option<Instant> {
-    let compositor = compositor.as_mut()?;
-    let deadline = compositor.turn();
-    for (_, event) in compositor.events.try_iter() {
-        if event != CompositorEvent::Closed {
-            driver.handle(event);
-        }
-    }
-    deadline
 }
 
 fn pixels(native: &NativeWindow) -> (u32, u32) {

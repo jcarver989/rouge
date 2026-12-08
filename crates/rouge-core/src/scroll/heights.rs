@@ -1,181 +1,197 @@
-use rustc_hash::FxHashMap;
-use std::mem::take;
+use std::ops::Range;
+
+const PAGE: usize = 64;
 
 pub(super) struct Heights {
-    base: Base,
-    measured: FxHashMap<usize, f32>,
+    count: usize,
+    base: f32,
+    pages: Vec<Option<Box<Page>>>,
+    sums: Vec<f64>,
 }
 
-enum Base {
-    Uniform {
-        height: f32,
-        count: usize,
-        deltas: FxHashMap<usize, f64>,
-    },
-    Each {
-        estimates: Vec<f32>,
-        sums: Vec<f64>,
-    },
+struct Page {
+    estimates: [f32; PAGE],
+    measured: [Option<f32>; PAGE],
+}
+
+impl Page {
+    fn height(&self, at: usize) -> f32 {
+        self.measured[at].unwrap_or(self.estimates[at])
+    }
+
+    fn excess(&self, rows: Range<usize>, base: f32) -> f64 {
+        rows.map(|at| f64::from(self.height(at)) - f64::from(base))
+            .sum()
+    }
 }
 
 impl Heights {
-    pub(super) fn uniform(height: f32, count: usize, measured: FxHashMap<usize, f32>) -> Self {
+    pub(super) fn new(
+        count: usize,
+        base: f32,
+        mut estimate: impl FnMut(usize) -> Option<f32>,
+    ) -> Self {
         let mut heights = Self {
-            base: Base::Uniform {
-                height,
-                count,
-                deltas: FxHashMap::default(),
-            },
-            measured: FxHashMap::default(),
+            count,
+            base,
+            pages: Vec::new(),
+            sums: Vec::new(),
         };
-        for (index, value) in measured {
-            heights.measure(index, value);
+        for index in 0..count {
+            if let Some(height) = estimate(index).filter(|height| *height != base) {
+                heights.page(index).estimates[index % PAGE] = height;
+            }
         }
+        heights.sum();
         heights
     }
 
-    pub(super) fn each(estimates: Vec<f32>, measured: FxHashMap<usize, f32>) -> Self {
-        let count = estimates.len();
-        let mut sums = vec![0.0; count + 1];
-        for index in 1..=count {
-            sums[index] += f64::from(*measured.get(&(index - 1)).unwrap_or(&estimates[index - 1]));
-            let parent = index + index.isolate_lowest_one();
-            if parent <= count {
-                sums[parent] += sums[index];
-            }
-        }
-        Self {
-            base: Base::Each { estimates, sums },
-            measured,
-        }
-    }
-
     pub(super) fn count(&self) -> usize {
-        match &self.base {
-            Base::Uniform { count, .. } => *count,
-            Base::Each { estimates, .. } => estimates.len(),
-        }
-    }
-
-    pub(super) fn top(&self, index: usize) -> f32 {
-        let mut count = index.min(self.count());
-        if let Base::Uniform { height, deltas, .. } = &self.base
-            && deltas.is_empty()
-        {
-            return (f64::from(*height) * count as f64) as f32;
-        }
-        let mut top = 0.0;
-        while count > 0 {
-            top += self.node(count);
-            count -= count.isolate_lowest_one();
-        }
-        top as f32
+        self.count
     }
 
     pub(super) fn height(&self, index: usize) -> f32 {
-        self.measured
-            .get(&index)
-            .copied()
-            .unwrap_or_else(|| match &self.base {
-                Base::Uniform { height, .. } => *height,
-                Base::Each { estimates, .. } => estimates[index],
-            })
+        self.page_of(index)
+            .map_or(self.base, |page| page.height(index % PAGE))
     }
 
-    pub(super) fn measurements(&self) -> &FxHashMap<usize, f32> {
-        &self.measured
+    pub(super) fn measured(&self, index: usize) -> Option<f32> {
+        self.page_of(index)?.measured[index % PAGE]
     }
 
     pub(super) fn set_estimate(&mut self, index: usize, height: f32) -> bool {
-        let old = self.height(index);
-        let Base::Each { estimates, .. } = &mut self.base else {
-            return false;
-        };
-        estimates[index] = height;
-        self.update(index, old)
+        self.write(index, |page, at| page.estimates[at] = height)
     }
 
     pub(super) fn measure(&mut self, index: usize, height: f32) -> bool {
-        let old = self.height(index);
-        let added = self.measured.insert(index, height).is_none();
-        self.update(index, old) || added
+        let added = self.measured(index).is_none();
+        self.write(index, |page, at| page.measured[at] = Some(height)) || added
     }
 
     pub(super) fn clear_measurements(&mut self) -> bool {
-        let measured = take(&mut self.measured);
-        let changed = !measured.is_empty();
-        for (index, old) in measured {
-            self.update(index, old);
+        let pages = self.pages.iter_mut().flatten();
+        let cleared = pages.map(|page| page.measured.iter_mut().filter_map(Option::take).count());
+        let changed = cleared.sum::<usize>() > 0;
+        if changed {
+            self.sum();
         }
         changed
+    }
+
+    pub(super) fn top(&self, index: usize) -> f32 {
+        let index = index.min(self.count);
+        let mut top = f64::from(self.base) * index as f64;
+        if !self.sums.is_empty() {
+            let mut node = index / PAGE;
+            while node > 0 {
+                top += self.sums[node];
+                node -= node.isolate_lowest_one();
+            }
+            if let Some(page) = self.page_of(index) {
+                top += page.excess(0..index % PAGE, self.base);
+            }
+        }
+        top as f32
     }
 
     pub(super) fn starting_before(&self, y: f32, inclusive: bool) -> usize {
         if y < 0.0 || (!inclusive && y == 0.0) {
             return 0;
         }
-        let count = self.count();
-        let mut step = count.checked_next_power_of_two().unwrap_or(count);
-        let (mut index, mut top) = (0, 0.0);
-        while step > 0 {
-            let next = index + step;
-            if next <= count {
-                let candidate = top + self.node(next);
-                if (candidate as f32) < y || (inclusive && candidate as f32 == y) {
-                    index = next;
-                    top = candidate;
+        let base = f64::from(self.base);
+        let before = |row: usize, excess: f64| {
+            let top = (base * row as f64 + excess) as f32;
+            top < y || (inclusive && top == y)
+        };
+        let (mut row, mut excess) = if !self.sums.is_empty() {
+            let (mut page, mut excess) = (0, 0.0);
+            let mut step = self.pages.len().next_power_of_two();
+            while step > 0 {
+                let next = page + step;
+                if next <= self.pages.len()
+                    && before((next * PAGE).min(self.count), excess + self.sums[next])
+                {
+                    page = next;
+                    excess += self.sums[next];
                 }
+                step /= 2;
             }
-            step /= 2;
-        }
-        (index + 1).min(count)
-    }
-
-    pub(super) fn next_visible(&self, index: usize) -> usize {
-        if index >= self.count() || self.height(index) > 0.0 {
-            return index.min(self.count());
-        }
-        let next = self.item_at(self.top(index));
-        if self.height(next) > 0.0 {
-            next
+            ((page * PAGE).min(self.count), excess)
+        } else if self.base > 0.0 {
+            (
+                ((f64::from(y) / base) as usize)
+                    .saturating_sub(1)
+                    .min(self.count),
+                0.0,
+            )
         } else {
-            self.count()
+            return self.count;
+        };
+        while row < self.count && before(row, excess) {
+            excess += f64::from(self.height(row)) - base;
+            row += 1;
         }
+        row
     }
 
     pub(super) fn item_at(&self, y: f32) -> usize {
         self.starting_before(y, true).saturating_sub(1)
     }
 
-    fn node(&self, node: usize) -> f64 {
-        match &self.base {
-            Base::Each { sums, .. } => sums[node],
-            Base::Uniform { height, deltas, .. } => {
-                f64::from(*height) * node.isolate_lowest_one() as f64
-                    + deltas.get(&node).copied().unwrap_or_default()
-            }
+    pub(super) fn next_visible(&self, index: usize) -> usize {
+        if index >= self.count || self.height(index) > 0.0 {
+            return index.min(self.count);
+        }
+        let next = self.item_at(self.top(index));
+        if self.height(next) > 0.0 {
+            next
+        } else {
+            self.count
         }
     }
 
-    fn update(&mut self, index: usize, old: f32) -> bool {
-        let delta = f64::from(self.height(index)) - f64::from(old);
-        if delta == 0.0 {
+    fn page_of(&self, index: usize) -> Option<&Page> {
+        self.pages.get(index / PAGE)?.as_deref()
+    }
+
+    fn page(&mut self, index: usize) -> &mut Page {
+        if self.pages.is_empty() {
+            self.pages.resize_with(self.count.div_ceil(PAGE), || None);
+            self.sums = vec![0.0; self.pages.len() + 1];
+        }
+        self.pages[index / PAGE].get_or_insert_with(|| {
+            Box::new(Page {
+                estimates: [self.base; PAGE],
+                measured: [None; PAGE],
+            })
+        })
+    }
+
+    fn write(&mut self, index: usize, write: impl FnOnce(&mut Page, usize)) -> bool {
+        if index >= self.count {
             return false;
         }
-        let mut node = index + 1;
-        while node <= self.count() {
-            match &mut self.base {
-                Base::Each { sums, .. } => sums[node] += delta,
-                Base::Uniform { deltas, .. } => {
-                    let value = deltas.entry(node).or_default();
-                    *value += delta;
-                    if *value == 0.0 {
-                        deltas.remove(&node);
-                    }
-                }
-            }
+        let old = self.height(index);
+        write(self.page(index), index % PAGE);
+        let delta = f64::from(self.height(index)) - f64::from(old);
+        let mut node = index / PAGE + 1;
+        while delta != 0.0 && node < self.sums.len() {
+            self.sums[node] += delta;
             node += node.isolate_lowest_one();
         }
-        true
+        delta != 0.0
+    }
+
+    fn sum(&mut self) {
+        self.sums.fill(0.0);
+        for node in 1..self.sums.len() {
+            if let Some(page) = &self.pages[node - 1] {
+                self.sums[node] += page.excess(0..PAGE, self.base);
+            }
+            let parent = node + node.isolate_lowest_one();
+            if parent < self.sums.len() {
+                self.sums[parent] += self.sums[node];
+            }
+        }
     }
 }

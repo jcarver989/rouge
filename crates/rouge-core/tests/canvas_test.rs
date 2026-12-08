@@ -1,8 +1,11 @@
-use rouge_core::testing::{BLUE, GREEN, RED, TestResult, TestUiBuilder, WHITE, assert_near};
-use rouge_core::{
-    Canvas, Color, Path, Point, Rect, Styled, TextHit, TextRun, TextStyle, canvas, div, icon,
+use rouge_core::testing::{
+    BLUE, GREEN, LINEAR, RED, TestResult, TestUiBuilder, WHITE, assert_near,
 };
-use rouge_reactive::{Signal, signal};
+use rouge_core::{
+    Canvas, Color, Path, Point, Rect, Styled, TextHit, TextRun, TextStyle, Wake, anchor, canvas,
+    div, icon, motion,
+};
+use rouge_reactive::{Signal, effect, signal};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -339,8 +342,7 @@ fn wrapped(content: Signal<String>, color: Signal<Color>) -> Canvas {
 
 #[rouge_core::test]
 fn tracked_ranges_report_their_window_bounds() -> TestResult {
-    let word = signal(Rect::ZERO);
-    let whole = signal(Rect::ZERO);
+    let (word, whole) = (anchor(), anchor());
     let mut ui = TestUiBuilder::default().size(300.0, 100.0).build(move || {
         let drawing = canvas(move |painter| {
             let style = TextStyle::default();
@@ -356,7 +358,7 @@ fn tracked_ranges_report_their_window_bounds() -> TestResult {
         div().size_full().p(20.0).child(drawing.w(200.0).h(80.0))
     });
     ui.advance(0.0);
-    let (word, whole) = (word.get_untracked(), whole.get_untracked());
+    let (word, whole) = (word.bounds(), whole.bounds());
     assert!(word.size.width > 0.0 && word.size.height > 0.0, "{word:?}");
     assert!(
         word.origin.x > whole.origin.x,
@@ -376,6 +378,55 @@ fn tracked_ranges_report_their_window_bounds() -> TestResult {
         word.max().x,
         whole.max().x,
         "the last word ends where the line ends",
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_tracked_range_follows_a_moving_parent_only_while_observed() -> TestResult {
+    let (word, watching, seen) = (anchor(), signal(false), signal(Rect::ZERO));
+    let (mut ui, x) = TestUiBuilder::default()
+        .size(300.0, 100.0)
+        .build_with(move || {
+            let x = motion(0.0);
+            effect(move || {
+                if watching.get() {
+                    seen.set(word.bounds());
+                }
+            });
+            let drawing = canvas(move |painter| {
+                let style = TextStyle::default();
+                painter.run(
+                    TextRun::new("hello world", Point::new(10.0, 5.0), &style, Color::BLACK)
+                        .track_range(6..11, word),
+                );
+            });
+            let row = div().size_full().translate_x(x);
+            (row.child(drawing.w(200.0).h(80.0)), x)
+        });
+    ui.advance(0.0);
+    let resting = word.bounds().origin.x;
+    drop(x.animate_to(100.0, LINEAR));
+    ui.run(0.5);
+    assert_eq!(
+        ui.next_frame(),
+        Wake::At(1.0),
+        "an unobserved range wakes the UI only when the move ends"
+    );
+    assert_near_f32(
+        word.bounds().origin.x,
+        resting + 50.0,
+        "but reads its live bounds on demand",
+    );
+
+    watching.set(true);
+    ui.advance(0.0);
+    assert_eq!(ui.next_frame(), Wake::Now, "an observed range follows");
+    ui.run(0.25);
+    assert_near_f32(
+        seen.get_untracked().origin.x,
+        resting + 75.0,
+        "and is published as it moves",
     );
     Ok(())
 }

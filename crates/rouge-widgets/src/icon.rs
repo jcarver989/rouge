@@ -168,10 +168,9 @@ impl Icon {
 
 impl View for Icon {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let color = self.color;
         view! {
             <div flex_none w=self.size h=self.size>
-                <icon path=self.path color={move || color.get()} stroke_round=2.0 size_full/>
+                <icon path=self.path color=self.color stroke_round=2.0 size_full/>
             </div>
         }
         .build(cx);

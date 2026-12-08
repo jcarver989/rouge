@@ -128,6 +128,7 @@ pub(crate) fn begin_pass(
 pub(crate) struct PipelineDesc<'a> {
     pub layout: &'a PipelineLayout,
     pub module: &'a ShaderModule,
+    pub vertex: &'a str,
     pub fragment: &'a str,
     pub format: TextureFormat,
     pub blend: Option<BlendState>,
@@ -140,7 +141,7 @@ pub(crate) fn create_pipeline(device: &Device, desc: &PipelineDesc<'_>) -> Rende
         layout: Some(desc.layout),
         vertex: VertexState {
             module: desc.module,
-            entry_point: Some("vs_main"),
+            entry_point: Some(desc.vertex),
             compilation_options: PipelineCompilationOptions::default(),
             buffers: desc.buffers,
         },

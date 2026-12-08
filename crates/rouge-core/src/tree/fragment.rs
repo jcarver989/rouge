@@ -1,5 +1,4 @@
 use super::layers::Slot;
-use super::paint::CACHED;
 use super::{ElementId, Exit, Kind, Presence, Tree};
 use crate::compositor::SurfaceOp;
 use rustc_hash::FxHashSet;
@@ -298,12 +297,11 @@ impl Tree {
             let layer = self.elements.get(top).and_then(|e| e.layer(Slot::Own));
             let exits = match (exit, layer) {
                 (Some((to, timing)), Some(layer)) => {
-                    self.layers.exit(layer.id, to, timing);
+                    self.layers.write().exit(layer.id, to, timing);
                     true
                 }
                 _ => false,
             };
-            self.pieces.forget(top);
             let mut stack = vec![top];
             while let Some((id, element)) = stack.pop().and_then(|id| {
                 if let Some(access) = &mut self.access {
@@ -312,16 +310,36 @@ impl Tree {
                 self.layouts.remove(id);
                 self.elements.remove(id).map(|element| (id, element))
             }) {
-                if element.children.len() >= CACHED {
-                    self.pieces.release(id, &element.children);
-                }
                 self.stats.elements_removed += 1;
+                if let Some(extras) = element.extras.as_deref() {
+                    for anchor in &extras.anchors {
+                        anchor.unbind(id);
+                    }
+                    if let Some(scroll) = extras.scroll.as_ref() {
+                        let layer = element.layer(Slot::Content).map(|layer| layer.id);
+                        let offset = layer
+                            .and_then(|layer| self.layers.read().scroll(layer, self.now()))
+                            .map(|state| state.offset);
+                        for handle in &scroll.handles {
+                            if let Some(layer) = layer {
+                                handle.unbind(layer, offset);
+                            }
+                            if self.scroll_handles.get(&handle.id()) == Some(&id) {
+                                self.scroll_handles.remove(&handle.id());
+                            }
+                        }
+                    }
+                }
                 if let Kind::Surface(surface) = &element.kind {
                     self.surface_sinks.remove(&surface.id);
                     self.surface_ops.push(SurfaceOp::Detach(surface.id));
                 }
-                for layer in element.layers.into_iter().flatten().filter(|_| !exits) {
-                    self.layers.remove_layer(layer.id);
+                for layer in element.layers.into_iter().flatten() {
+                    if exits {
+                        self.layers.write().freeze_link(layer.id);
+                    } else {
+                        self.layers.write().remove_layer(layer.id);
+                    }
                 }
                 if let Some(fragment) = element.fragment {
                     self.free(fragment);
@@ -336,6 +354,7 @@ impl Tree {
             &mut self.observers,
             &mut self.surfaces,
             &mut self.selection_scopes,
+            &mut self.measured_lists,
         ] {
             list.retain(|e| elements.contains_key(*e));
         }

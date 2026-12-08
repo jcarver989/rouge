@@ -2,7 +2,7 @@
 
 use rouge_core::testing::{TestResult, assert_near, counter};
 use rouge_core::view;
-use rouge_core::{Color, Point, Styled, UiPalette, div, text};
+use rouge_core::{Color, InputKind, Point, Styled, UiPalette, Wake, div, text};
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{keyed_list, signal};
 use rouge_widgets::testing::component_test;
@@ -133,6 +133,75 @@ fn scrolling_away_offers_a_jump_back_that_names_what_arrived() -> TestResult {
     ui.run(0.5);
     assert!(following.get(), "jumping follows the end again");
     assert!(ui.text_bounds("message 199").is_some());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn flinging_back_through_a_long_transcript_leaves_the_ui_thread_asleep() -> TestResult {
+    let thread = keyed_list(|(id, _): &(usize, String)| *id);
+    thread.extend((0..500).map(|id| (id, format!("message {id}"))));
+    let following = signal(true);
+    let mut ui = component_test()
+        .size(400.0, 300.0)
+        .input(InputKind::Touch)
+        .build(move || {
+            view! {
+                <div size_full flex col>
+                    <transcript messages=thread message={|(_, said): &(usize, String)| {
+                        view! { <div p=8.0>{text(said.clone())}</div> }
+                    }}
+                        following=following test_id="feed" flex_1/>
+                </div>
+            }
+        });
+    ui.run(0.5);
+    ui.swipe_over(Point::new(200.0, 60.0), Point::new(200.0, 260.0), 0.04);
+    assert!(!following.get(), "flinging back stops following");
+    assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
+    let before = ui.rect_of("feed-message-499")?.origin.y;
+    ui.advance(0.3);
+    let after = (ui.rect_of("feed-message-499")).map_or(f32::INFINITY, |after| after.origin.y);
+    assert!(after > before + 20.0, "the fling still coasted");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_transcript_with_earlier_history_wakes_for_its_top_edge_and_not_for_each_frame() -> TestResult {
+    let thread = keyed_list(|(id, _): &(usize, String)| *id);
+    thread.extend((0..500).map(|id| (id, format!("message {id}"))));
+    let following = signal(true);
+    let mut ui = component_test()
+        .size(400.0, 300.0)
+        .input(InputKind::Touch)
+        .build(move || {
+            view! {
+                <div size_full flex col>
+                    <transcript messages=thread message={|(_, said): &(usize, String)| {
+                        view! { <div p=8.0>{text(said.clone())}</div> }
+                    }}
+                        following=following earlier=Earlier::More test_id="feed" flex_1/>
+                </div>
+            }
+        });
+    ui.run(0.5);
+    assert!(ui.bounds_of("feed-earlier").is_none(), "far from the top");
+    ui.swipe_over(Point::new(200.0, 60.0), Point::new(200.0, 260.0), 0.04);
+    ui.advance(0.0);
+    let Wake::At(wake) = ui.next_frame() else {
+        return Err(format!("the feed asked for every frame: {:?}", ui.busy()).into());
+    };
+    assert!(wake > ui.time() + 1.0 / 60.0, "{wake} at {}", ui.time());
+    let mut quiet = 0;
+    for _ in 0..30 {
+        let wake = ui.next_frame();
+        assert_ne!(wake, Wake::Now, "{:?}", ui.busy());
+        let (_, work) = ui.measure(|ui| ui.advance(1.0 / 60.0))?;
+        if matches!(wake, Wake::At(at) if at > ui.time()) || wake == Wake::Idle {
+            work.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
+            quiet += 1;
+        }
+    }
+    assert!(quiet >= 20, "{quiet} of 30 frames slept");
     Ok(())
 }
 

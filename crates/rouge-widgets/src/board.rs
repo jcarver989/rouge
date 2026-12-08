@@ -4,8 +4,8 @@ use crate::tokens::{HAIRLINE, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, chrome};
 use rouge_core::{
-    BuildCx, Cursor, DelegateStyle, DragPhase, FocusHandle, IntoProp, Key, PaintRegion, Point,
-    Prop, Rect, Role, Size, StyleDelta, Styled, View, component, div, each, focus_handle,
+    Anchor, BuildCx, Cursor, DelegateStyle, DragPhase, FocusHandle, IntoProp, Key, Point, Prop,
+    Rect, Role, Size, StyleDelta, Styled, View, anchor, component, div, each, focus_handle,
     modifiers, switch, text, view,
 };
 use rouge_reactive::{ReadSignal, Signal, effect, memo, signal};
@@ -19,7 +19,7 @@ pub struct Artboard {
     focus: Option<FocusHandle>,
     awake: Option<ReadSignal<bool>>,
     selected: bool,
-    region: Option<Signal<PaintRegion>>,
+    region: Option<Anchor>,
 }
 
 impl Artboard {
@@ -50,8 +50,8 @@ impl Artboard {
         self
     }
 
-    pub fn track_paint_region(mut self, region: Signal<PaintRegion>) -> Self {
-        self.region = Some(region);
+    pub fn anchor(mut self, anchor: Anchor) -> Self {
+        self.region = Some(anchor);
         self
     }
 }
@@ -162,15 +162,17 @@ impl View for Board {
             })
         });
         let camera = self.camera.unwrap_or_else(|| signal(None));
-        let viewport = signal(Rect::ZERO);
+        let viewport = anchor();
         let fit = move |world| {
-            let size = viewport.get_untracked().size;
+            let size = viewport.size();
             camera.set(Some(Camera::fitting(world, size, MARGIN)));
         };
         let fit_all = move || fit(bounds.get_untracked());
         effect(move || {
+            let size = viewport.size();
             if camera.with(Option::is_none)
-                && !viewport.get().is_empty()
+                && size.width > 0.0
+                && size.height > 0.0
                 && !bounds.get().is_empty()
             {
                 fit_all();
@@ -179,7 +181,7 @@ impl View for Board {
         if let Some(reveal) = self.reveal {
             effect(move || {
                 let Some(key) = reveal.get() else { return };
-                let size = viewport.get().size;
+                let size = viewport.size();
                 if size.width <= 0.0 || size.height <= 0.0 {
                     return;
                 }
@@ -207,10 +209,10 @@ impl View for Board {
         }
         let pan = move |delta| camera.update(|c| *c = Some(c.unwrap_or_default().panned(delta)));
         let zoom = move |factor, point| {
-            let about = point - viewport.get_untracked().origin;
+            let about = point - viewport.bounds().origin;
             camera.update(|c| *c = Some(c.unwrap_or_default().zoomed(factor, about)));
         };
-        let step = move |factor| zoom(factor, viewport.get_untracked().center());
+        let step = move |factor| zoom(factor, viewport.bounds().center());
         let held = modifiers();
         let id = self.test_id;
         let card_id = id.clone();
@@ -232,7 +234,7 @@ impl View for Board {
                 }
                 e.stop_propagation();
             }}>
-                <div relative flex_1 min_h=0.0 overflow_hidden focusable cursor=Cursor::Grab track_bounds=viewport
+                <div relative flex_1 min_h=0.0 overflow_hidden focusable cursor=Cursor::Grab anchor=viewport
                      on_drag={move |e| if e.phase == DragPhase::Move { pan(e.delta); }}
                      on_pinch={move |e| { e.stop_propagation(); zoom(e.scale, e.position); }}
                      on_scroll={move |e| {
@@ -283,7 +285,7 @@ fn card(
     );
     view! {
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
-             w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() track_paint_region?=region>
+             w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=region>
             <div absolute left=0.0 right=0.0 top=-22.0 h=22.0
                  on_activate={move || { fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>

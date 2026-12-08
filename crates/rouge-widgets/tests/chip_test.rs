@@ -1,6 +1,6 @@
 use rouge_core::testing::TestResult;
 use rouge_core::view;
-use rouge_core::{InputKind, Point, ScrollState, Scrollable, Styled, div};
+use rouge_core::{InputKind, Point, Scrollable, Styled, div, scroll_handle};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{chip, chip_row};
@@ -35,11 +35,11 @@ fn a_chip_toggles_its_filter_counts_and_offers_a_touch_target() -> TestResult {
 
 #[rouge_core::test]
 fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
-    let state = signal(ScrollState::default());
-    let mut ui = component_test()
+    let (mut ui, handle) = component_test()
         .size(320.0, 200.0)
         .input(InputKind::Touch)
-        .build(move || {
+        .build_with(|| {
+            let handle = scroll_handle();
             let chips = [
                 "All",
                 "Unread",
@@ -49,11 +49,14 @@ fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
                 "Drafts",
             ]
             .map(|label| chip(label.to_owned()).test_id(label));
-            div().flex().col().size_full().child(
-                chip_row()
-                    .children(chips)
-                    .scroll_state(state)
-                    .test_id("row"),
+            (
+                div().flex().col().size_full().child(
+                    chip_row()
+                        .children(chips)
+                        .scroll_handle(handle)
+                        .test_id("row"),
+                ),
+                handle,
             )
         });
     ui.run(0.5);
@@ -70,6 +73,6 @@ fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
     assert!(ui.rect_of("Unread")?.origin.x - first.max().x >= 8.0);
     ui.swipe_over(Point::new(280.0, 22.0), Point::new(60.0, 22.0), 0.2);
     ui.run(1.0);
-    assert!(state.get().offset.x > 100.0, "a sideways swipe scrolls it");
+    assert!(handle.offset().x > 100.0, "a sideways swipe scrolls it");
     Ok(())
 }

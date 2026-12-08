@@ -166,7 +166,7 @@ fn stepper(
     id: Option<String>,
     nudge: impl Fn() + Copy + 'static,
 ) -> Div {
-    let (pressed, repeated) = (signal(false), Rc::new(Cell::new(false)));
+    let repeated = Rc::new(Cell::new(false));
     let timer = Rc::new(Cell::new(None::<Task>));
     let stop = {
         let timer = timer.clone();
@@ -181,10 +181,8 @@ fn stepper(
     view! {
         <div test_id?=id role=access::Role::Button access_label={name.to_owned()} flex flex_none
              items_center justify_center w=CONTROL_HEIGHT_LARGE h_full preserve_focus
-             scale={move || if pressed.get() { PRESS_SCALE } else { 1.0 }} transition=Pace::Press
-             on_pointer_down=PointerEvent::stop_propagation
+             transition=Pace::Press on_pointer_down=PointerEvent::stop_propagation
              on_press={move |down| {
-                 pressed.set(down);
                  stop();
                  if down {
                      let repeated = repeated.clone();
@@ -207,6 +205,7 @@ fn stepper(
             {Icon::new(icon, Role::TextSecondary)}
         </div>
     }
+    .active(|style| style.scale(PRESS_SCALE))
 }
 
 const REPEAT_DELAY: Duration = Duration::from_millis(400);

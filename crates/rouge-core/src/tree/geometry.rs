@@ -1,48 +1,136 @@
 use super::layers::Slot;
-use super::{Element, ElementId, Tree, Walk};
+use super::{ElementId, Tree, Walk};
+use crate::anchor::{Anchor, Frame};
 use crate::canvas::{PaintOp, TextHit};
+use crate::compositor::LayerModel;
 use crate::event::DragAxis;
+use crate::scroll::ScrollHandle;
 use rouge_reactive::batch;
 use rouge_render::{Affine, Corners, Point, Rect, Size};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::iter::successors;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaintRegion {
     pub frame: Rect,
     pub corners: Corners,
     pub bounds: Rect,
-    pub order: Vec<usize>,
+    pub order: u32,
 }
 
 impl Tree {
-    pub(crate) fn publish(&mut self) {
-        if !self.dirty.needs_layout() {
-            self.settle_scroll_targets();
+    pub(crate) fn publish(&self) {
+        if self.motions.is_empty() && self.observers.is_empty() {
+            return;
         }
         batch(|| {
             self.publish_motions();
-            for index in 0..self.observers.len() {
-                self.publish_observers(self.observers[index]);
+            for &id in &self.observers {
+                self.publish_observers(id);
             }
         });
     }
 
+    pub(crate) fn now(&self) -> f64 {
+        self.clock.get().now()
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(super) fn relaid_out(&mut self) {
+        self.revision += 1;
+    }
+
     pub(crate) fn following(&self) -> bool {
-        self.layers.is_animating()
-            && (self.followed.iter().any(|id| self.layers.is_moving(*id))
+        let layers = self.layers.read();
+        layers.is_animating()
+            && ((self.motions.iter()).any(|(id, motion)| motion.follows() && layers.is_moving(*id))
                 || self.observers.iter().any(|id| self.follows(*id)))
     }
 
     pub(crate) fn publish_motions(&self) {
+        if self.motions.is_empty() {
+            return;
+        }
         batch(|| {
-            for (id, value) in &self.motions {
-                if let Some(current) = self.layers.motion(*id).filter(|_| value.is_alive()) {
-                    value.set_if_changed(current);
+            let (layers, at) = (self.layers.read(), self.now());
+            for motion in self.motions.values() {
+                motion.publish(&layers, at);
+            }
+        });
+    }
+
+    fn with_chain<T>(&self, id: ElementId, f: impl FnOnce(&[ElementId]) -> T) -> T {
+        let mut stack = [id; 64];
+        let mut len = 0;
+        let mut current = Some(id);
+        while let Some(node) = current {
+            if len == stack.len() {
+                let chain = self.chain(id);
+                return f(&chain);
+            }
+            stack[len] = node;
+            len += 1;
+            current = self.elements.get(node).and_then(|element| element.parent);
+        }
+        stack[..len].reverse();
+        f(&stack[..len])
+    }
+
+    pub(crate) fn fill_frame(&self, id: ElementId, frame: &mut Frame) {
+        let window = Rect::new(0.0, 0.0, self.size.width, self.size.height);
+        frame.element = id;
+        frame.revision = self.revision;
+        frame.window = window;
+        frame.hidden = false;
+        frame.occluded = false;
+        frame.steps.clear();
+        frame.clips.clear();
+        let Some(target) = self.elements.get(id) else {
+            frame.bounds = Rect::ZERO;
+            frame.corners = Corners::ZERO;
+            frame.order = 0;
+            return;
+        };
+        frame.bounds = target.bounds;
+        frame.corners = target.effective_style().corner_radii;
+        frame.order = target.order;
+        self.with_chain(id, |chain| {
+            for (index, &node) in chain.iter().enumerate() {
+                let element = &self.elements[node];
+                let last = index + 1 == chain.len();
+                if let Some(layer) = element.layer(Slot::Own) {
+                    frame.steps.push((layer.id, element.bounds));
+                }
+                let depth = frame.steps.len();
+                if !last && let Some(layer) = element.layer(Slot::Content) {
+                    frame.steps.push((layer.id, element.bounds));
+                }
+                frame.hidden |= element.hidden();
+                frame.occluded |= element.unseen();
+                if !last && element.clips_children() {
+                    let (r, b) = (element.bounds, element.border);
+                    frame.clips.push((
+                        depth,
+                        Rect::new(
+                            r.origin.x + b.left,
+                            r.origin.y + b.top,
+                            r.size.width - b.left - b.right,
+                            r.size.height - b.top - b.bottom,
+                        ),
+                    ));
                 }
             }
         });
+    }
+
+    fn with_frame<T>(&self, id: ElementId, read: impl FnOnce(&Frame, &LayerModel, f64) -> T) -> T {
+        let mut frame = Frame::default();
+        self.fill_frame(id, &mut frame);
+        read(&frame, &self.layers.read(), self.now())
     }
 
     pub(crate) fn named_bounds(&self) -> Vec<(String, Rect)> {
@@ -60,7 +148,10 @@ impl Tree {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn visible_bounds_of(&self, name: &str) -> Option<Rect> {
         let (id, rect) = self.named_rects(name).next()?;
-        Some(self.clipped_region(id, self.to_window(id, rect)).bounds)
+        let clipped = |frame: &Frame, layers: &LayerModel, at| {
+            frame.clip(frame.to_window(rect, layers, at), layers, at)
+        };
+        Some(self.with_frame(id, clipped).bounds)
     }
 
     pub(crate) fn test_ids(&self) -> Vec<String> {
@@ -181,12 +272,7 @@ impl Tree {
     }
 
     pub(crate) fn to_local(&self, id: ElementId, point: Point) -> Point {
-        let Some(element) = self.elements.get(id) else {
-            return point;
-        };
-        let transforms = self.transforms(id);
-        let inverses = transforms.iter().filter_map(Affine::inverse);
-        inverses.fold(point, |point, inverse| inverse.apply(point)) - element.bounds.origin
+        self.with_frame(id, |frame, layers, at| frame.to_local(point, layers, at))
     }
 
     pub(crate) fn drag_axis(&self, id: ElementId) -> Option<DragAxis> {
@@ -200,72 +286,19 @@ impl Tree {
     }
 
     pub(crate) fn window_bounds(&self, id: ElementId) -> Rect {
-        let Some(element) = self.elements.get(id) else {
-            return Rect::ZERO;
-        };
-        self.to_window(id, element.bounds)
+        self.with_frame(id, Frame::window_bounds)
     }
 
-    fn shown_bounds(&self, id: ElementId) -> Rect {
-        let hidden = successors(Some(id), |id| self.elements.get(*id)?.parent)
-            .any(|id| self.elements.get(id).is_some_and(Element::hidden));
-        if hidden {
-            Rect::ZERO
-        } else {
-            self.window_bounds(id)
-        }
+    pub(crate) fn shown_bounds(&self, id: ElementId) -> Rect {
+        self.with_frame(id, Frame::shown_bounds)
     }
 
-    pub(super) fn paint_region(&self, id: ElementId) -> PaintRegion {
-        self.clipped_region(id, self.window_bounds(id))
-    }
-
-    fn clipped_region(&self, id: ElementId, rect: Rect) -> PaintRegion {
-        let region = PaintRegion {
-            frame: rect,
-            corners: self.elements[id].effective_style().corner_radii,
-            ..PaintRegion::default()
-        };
-        let chain = self.chain(id);
-        let mut bounds = rect.intersect(&Rect::new(0.0, 0.0, self.size.width, self.size.height));
-        let mut order = Vec::with_capacity(chain.len());
-        for (i, &node) in chain.iter().enumerate() {
-            let element = &self.elements[node];
-            if element.unseen() || bounds.is_empty() {
-                return region;
-            }
-            let Some(child) = chain.get(i + 1) else {
-                break;
-            };
-            let Some(index) = element.children.iter().position(|id| id == child) else {
-                return region;
-            };
-            order.push(index);
-            if element.clips_children() {
-                let r = element.bounds;
-                let b = element.border;
-                let clip = Rect::new(
-                    r.origin.x + b.left,
-                    r.origin.y + b.top,
-                    r.size.width - b.left - b.right,
-                    r.size.height - b.top - b.bottom,
-                );
-                bounds = bounds.intersect(&self.to_window(node, clip));
-            }
-        }
-        PaintRegion {
-            bounds,
-            order,
-            ..region
-        }
+    pub(crate) fn paint_region(&self, id: ElementId) -> PaintRegion {
+        self.with_frame(id, Frame::paint_region)
     }
 
     pub(super) fn to_window(&self, id: ElementId, rect: Rect) -> Rect {
-        let transforms = self.transforms(id);
-        transforms
-            .iter()
-            .rev()
-            .fold(rect, |rect, transform| transform.apply_rect(&rect))
+        self.with_frame(id, |frame, layers, at| frame.to_window(rect, layers, at))
     }
 
     pub(super) fn test_id(&self, id: ElementId) -> Option<Cow<'_, str>> {
@@ -289,20 +322,8 @@ impl Tree {
 
     pub(super) fn enter(&self, id: ElementId, slot: Slot) -> Option<Affine> {
         let element = &self.elements[id];
-        let pose = self.layers.pose(element.layer(slot)?.id)?;
+        let pose = (self.layers.read()).pose(element.layer(slot)?.id, self.now())?;
         Some(pose.transform(element.bounds))
-    }
-
-    fn transforms(&self, id: ElementId) -> Vec<Affine> {
-        let chain = self.chain(id);
-        let steps = chain.iter().enumerate().flat_map(|(index, element)| {
-            let own = self.enter(*element, Slot::Own);
-            let content = self
-                .enter(*element, Slot::Content)
-                .filter(|_| index + 1 < chain.len());
-            [own, content]
-        });
-        steps.flatten().collect()
     }
 
     pub(super) fn nearest<T>(
@@ -342,27 +363,24 @@ impl Tree {
             .take(self.reach(id))
             .filter_map(|id| self.elements.get(id))
             .flat_map(|element| element.layers.iter().flatten())
-            .any(|layer| self.layers.is_layer_moving(layer.id))
+            .any(|layer| self.layers.read().is_layer_moving(layer.id))
     }
 
     fn reach(&self, id: ElementId) -> usize {
         let Some(element) = self.elements.get(id) else {
             return 0;
         };
-        let bounds = element.extras().is_some_and(|extras| {
-            extras.bounds_observer.is_some()
-                || extras.container.is_some()
-                || extras.paint_region.is_some()
-        });
+        let bounds = element
+            .extras()
+            .is_some_and(|extras| extras.anchors.iter().any(Anchor::follows));
         let tracked_text = element.kind.canvas().is_some_and(|canvas| {
-            canvas
-                .ops
-                .iter()
-                .any(|op| matches!(op, PaintOp::Text(shaped) if shaped.run.track.is_some()))
+            canvas.ops.iter().any(|op| {
+                matches!(op, PaintOp::Text(shaped) if shaped.run.track.as_ref().is_some_and(|(_, anchor)| anchor.follows()))
+            })
         });
         let scroll = element
             .scroll()
-            .is_some_and(|scroll| scroll.observer.is_some());
+            .is_some_and(|scroll| scroll.handles.iter().any(ScrollHandle::follows));
         if bounds || tracked_text {
             usize::MAX
         } else {
@@ -370,46 +388,21 @@ impl Tree {
         }
     }
 
-    fn publish_observers(&mut self, id: ElementId) {
+    fn publish_observers(&self, id: ElementId) {
         let Some(element) = self.elements.get(id) else {
             return;
         };
         if let Some(extras) = element.extras() {
-            if let Some(observer) = extras.size_observer.filter(|o| o.is_alive()) {
-                observer.set_if_changed(element.bounds.size);
-            }
-            let placed = extras.bounds_observer.or(extras.container);
-            if placed.is_some() {
-                let bounds = self.shown_bounds(id);
-                if let Some(observer) = extras.bounds_observer.filter(|o| o.is_alive()) {
-                    observer.set_if_changed(bounds);
-                }
-                if let Some(observer) = extras.container.filter(|o| o.is_alive())
-                    && !element.bounds.is_empty()
-                {
-                    observer.set_if_changed(Rect {
-                        origin: bounds.origin,
-                        size: element.bounds.size,
-                    });
-                }
-            }
-            if let Some(observer) = extras.paint_region.filter(|o| o.is_alive()) {
-                observer.set_if_changed(self.paint_region(id));
+            for anchor in &extras.anchors {
+                anchor.publish(self, id, None);
             }
         }
         if let Some(canvas) = element.kind.canvas() {
             for op in &canvas.ops {
                 if let PaintOp::Text(shaped) = op
-                    && let Some((observer, rect)) = shaped.tracked()
-                    && observer.is_alive()
+                    && let Some((anchor, rect)) = shaped.tracked()
                 {
-                    let local = Rect::new(
-                        element.bounds.origin.x + rect.origin.x,
-                        element.bounds.origin.y + rect.origin.y,
-                        rect.size.width,
-                        rect.size.height,
-                    );
-                    observer.set_if_changed(self.to_window(id, local));
+                    anchor.publish(self, id, Some(rect.translate(element.bounds.origin)));
                 }
             }
         }

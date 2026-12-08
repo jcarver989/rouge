@@ -3,7 +3,7 @@
 use rouge_core::access::Role;
 use rouge_core::testing::{LINEAR, TestUi, Work, WorkError};
 use rouge_core::{
-    Animation, Color, Commit, CompositorActor, CompositorEvent, Content, EffectSlot, Frame,
+    Animation, Color, Commit, CompositorActor, CompositorEvent, Content, Credit, EffectSlot, Frame,
     LayerId, LayerProp, Layers, Message, MotionId, Nested, Pacing, Point, Pose, Quad, Rect,
     ShaderEffect, Size, SurfaceOp, SurfaceSource, SurfaceStatus, Timing, Warmup, WindowConfig,
     WindowId,
@@ -13,7 +13,7 @@ use rouge_reactive::{Signal, signal};
 use rouge_render::headless::{Image, headless_gpu};
 use rouge_render::testing::RecordingPresenter;
 use rouge_render::{
-    DrawList, EffectInstance, GpuError, Handoff, Presenting, RenderMemory, RenderStats,
+    Command, DrawList, EffectInstance, GpuError, Handoff, Presenting, RenderMemory, RenderStats,
     SurfaceConfig, Surfaces, Target,
 };
 use std::error::Error;
@@ -133,24 +133,30 @@ impl StageBuilder {
         };
         actor.handle(Message::Open(WINDOW, target, config));
         let mut layers = Layers::new();
-        let (root, child) = (layers.create_layer(), layers.create_layer());
+        let (root, child) = {
+            let mut model = layers.write();
+            (model.create_layer(), model.create_layer())
+        };
         let mut stage = Stage {
             root,
             child,
             layers,
             actor,
+            credit: Credit::default(),
             surfaces: Vec::new(),
             status: SurfaceStatus::Waiting,
             frames: Vec::new(),
             announced: 0,
             handed,
             size: Some(SIZE),
+            scale: None,
             time: 0.0,
             config,
         };
-        stage.layers.set_root(stage.root);
+        stage.layers.write().set_root(stage.root);
         stage
             .layers
+            .write()
             .set_frame(stage.root, Rect::new(0.0, 0.0, 100.0, 100.0));
         let mut nested = Vec::new();
         let surface = self.surface.map(|source| {
@@ -171,8 +177,8 @@ impl StageBuilder {
                 origin: self.origin,
                 size: self.size,
             };
-            stage.layers.set_frame(stage.child, frame);
-            stage.layers.set_surface(stage.child, surface);
+            stage.layers.write().set_frame(stage.child, frame);
+            stage.layers.write().set_surface(stage.child, surface);
             stage.content(stage.child, vec![list], vec![]);
             nested.push(Nested {
                 layer: stage.child,
@@ -192,24 +198,26 @@ pub(crate) struct Stage {
     pub(crate) child: LayerId,
     pub(crate) layers: Layers,
     pub(crate) actor: CompositorActor,
+    pub(crate) credit: Credit,
     surfaces: Vec<SurfaceOp>,
     status: SurfaceStatus,
     frames: Vec<Frame>,
     announced: usize,
     handed: Receiver<Presenting>,
     size: Option<(u32, u32)>,
+    scale: Option<f32>,
     time: f64,
     config: WindowConfig,
 }
 
 impl Stage {
     pub(crate) fn set(&mut self, id: LayerId, prop: LayerProp, value: f32) {
-        self.layers.set_prop(id, prop, value, false);
+        self.layers.write().set_prop(id, prop, value, false);
     }
 
     pub(crate) fn pose(&mut self, id: LayerId, pose: Pose, animate: bool) {
         for (prop, value) in pose.iter() {
-            self.layers.set_prop(id, prop, value, animate);
+            self.layers.write().set_prop(id, prop, value, animate);
         }
     }
 
@@ -221,30 +229,35 @@ impl Stage {
         animate: bool,
     ) {
         let effect = Some(EffectInstance::new(effect));
-        self.layers.set_effect(id, slot, effect, animate);
+        self.layers.write().set_effect(id, slot, effect, animate);
     }
 
     pub(crate) fn effect_off(&mut self, id: LayerId, slot: EffectSlot) {
-        self.layers.set_effect(id, slot, None, false);
+        self.layers.write().set_effect(id, slot, None, false);
     }
 
     pub(crate) fn exit(&mut self, to: Pose) {
-        self.layers.exit(self.child, to, LINEAR.into());
+        self.layers.write().exit(self.child, to, LINEAR.into());
     }
 
     pub(crate) fn scroll_extent(&mut self, height: f32) {
         let (viewport, content) = (Size::new(100.0, 100.0), Size::new(100.0, height));
-        self.layers.set_scroll_extent(self.child, viewport, content);
+        self.layers
+            .write()
+            .set_scroll_extent(self.child, viewport, content);
     }
 
     pub(crate) fn offset(&self) -> Point {
-        let scroll = self.layers.scroll(self.child);
-        scroll.map_or(Point::new(f32::NAN, f32::NAN), |scroll| scroll.offset)
+        let model = self.layers.read();
+        model
+            .scroll_offset(self.child, model.time())
+            .unwrap_or(Point::new(f32::NAN, f32::NAN))
     }
 
     pub(crate) fn bind(&mut self, motion: MotionId, initial: f32) {
-        self.layers.create_motion(motion, initial);
+        self.layers.write().create_motion(motion, initial);
         self.layers
+            .write()
             .bind_prop(self.child, LayerProp::TranslateX, motion);
     }
 
@@ -268,25 +281,31 @@ impl Stage {
     }
 
     pub(crate) fn x(&self, id: LayerId) -> f32 {
-        let x = self
-            .layers
-            .pose(id)
+        let model = self.layers.read();
+        let x = model
+            .pose(id, model.time())
             .map_or(f32::NAN, |pose| pose.translate.x);
         (x * 100.0).round() / 100.0
     }
 
     pub(crate) fn sync(&mut self) {
-        let commit = Commit {
+        let commit = self.credit.send(Commit {
             size: self.size.take(),
+            scale: self.scale.take(),
             surfaces: take(&mut self.surfaces),
             ..self.layers.commit()
-        };
+        });
         self.actor.handle(Message::Commit(WINDOW, commit));
         self.collect();
     }
 
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         self.size = Some((width, height));
+        self.sync();
+    }
+
+    pub(crate) fn rescale(&mut self, scale: f32) {
+        self.scale = Some(scale);
         self.sync();
     }
 
@@ -322,9 +341,31 @@ impl Stage {
         self.collect();
     }
 
+    pub(crate) fn reconnect(&mut self) -> Result<(), GpuError> {
+        self.actor.handle(Message::Reconnect(headless_gpu()?));
+        self.collect();
+        Ok(())
+    }
+
+    pub(crate) fn capture(&mut self, now: f64) -> Result<Image, Box<dyn Error>> {
+        let (reply, captured) = channel();
+        let respond = move |image| {
+            let _ = reply.send(image);
+        };
+        self.actor
+            .handle(Message::Capture(WINDOW, now, Box::new(respond)));
+        self.collect();
+        Ok(captured.try_recv()?.ok_or("the stage window is closed")??)
+    }
+
     pub(crate) fn frame(&mut self, now: f64) {
         self.actor.frame(now);
         self.collect();
+    }
+
+    pub(crate) fn commands(&mut self) -> Vec<Command> {
+        self.sync();
+        self.actor.commands(WINDOW, self.time).unwrap_or_default()
     }
 
     pub(crate) fn draw(&mut self) -> RenderStats {
@@ -337,7 +378,10 @@ impl Stage {
     fn collect(&mut self) {
         for (_, event) in self.actor.events() {
             match event {
-                CompositorEvent::Presented(frame) => self.frames.push(frame),
+                CompositorEvent::Presented(frame) => {
+                    self.credit.acknowledge(&frame);
+                    self.frames.push(frame);
+                }
                 CompositorEvent::Surface(_, status) => self.status = status,
                 CompositorEvent::Handed => self.announced += 1,
                 CompositorEvent::Closed => {}

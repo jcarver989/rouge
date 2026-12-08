@@ -1,12 +1,20 @@
-use crate::common::{Stage, StageBuilder, background, quads, settled, square};
+use crate::common::{Stage, StageBuilder, WINDOW, background, quads, settled, square};
 use rouge_core::Corners;
-use rouge_core::testing::{BLUE, LINEAR, RED, TestResult, WHITE, assert_near};
+use rouge_core::testing::{BLUE, GREEN, LINEAR, RED, TestResult, TestUi, WHITE, assert_near};
 use rouge_core::{
-    Animation, BlendMode, Blur, Color, ColorMatrix, Decay, EffectSlot, Inputs, Keyframes,
-    LayerProp, LayoutTransition, Mask, MotionId, Point, Pose, Quad, Rect, ShaderEffect, Spring,
+    Animation, BlendMode, Blur, Color, ColorMatrix, Decay, EffectSlot, Glass, Inputs, Keyframes,
+    LayerId, LayerProp, LayoutTransition, Lead, Link, Mask, Message, MotionId, Nested, Point, Pose,
+    Quad, Rect, ShaderEffect, Size, Spring, Styled, div, scroll,
 };
+use rouge_reactive::signal;
 use rouge_render::DrawList;
+use rouge_render::headless::headless_gpu;
 use std::error::Error;
+
+const TILES: usize = 16;
+const ROWS: usize = 8;
+
+type Step = fn(&mut Stage, &Page);
 
 #[test]
 fn translucent_layers_with_overlapping_content_fade_as_a_group() -> TestResult {
@@ -65,7 +73,7 @@ fn opaque_layers_are_replayed_directly_unless_asked_to_rasterize() -> TestResult
     assert_eq!(stage.draw().groups, 0);
     let direct = stage.image()?;
 
-    stage.layers.set_rasterize(child, true);
+    stage.layers.write().set_rasterize(child, true);
     stage.set(child, LayerProp::TranslateX, 20.0);
     assert_eq!(stage.draw().groups, 1);
     let rasterized = stage.image()?;
@@ -122,18 +130,21 @@ fn scroll_offset_moves_content_and_is_clamped() -> TestResult {
         .build()?;
     let child = stage.child;
     stage.scroll_extent(200.0);
-    stage.layers.scroll_by(child, Point::new(0.0, 60.0));
+    stage.layers.write().scroll_by(child, Point::new(0.0, 60.0));
     stage.draw();
     assert_eq!(stage.pixel(50, 30)?, RED);
     assert_eq!(stage.pixel(50, 50)?, BLUE);
     assert_eq!(stage.offset(), Point::new(0.0, 60.0));
 
-    stage.layers.scroll_by(child, Point::new(-500.0, 500.0));
+    stage
+        .layers
+        .write()
+        .scroll_by(child, Point::new(-500.0, 500.0));
     assert_eq!(stage.offset(), Point::new(0.0, 100.0));
     stage.scroll_extent(130.0);
     assert_eq!(stage.offset(), Point::new(0.0, 30.0));
     assert!(
-        !stage.layers.is_animating(),
+        !stage.layers.read().is_animating(),
         "scrolling is not an animation"
     );
     Ok(())
@@ -145,11 +156,13 @@ fn layout_transition_animates_from_the_old_frame() -> TestResult {
     let child = stage.child;
     stage
         .layers
+        .write()
         .set_layout_transition(child, Some(LINEAR.into()));
     stage
         .layers
+        .write()
         .set_frame(child, Rect::new(60.0, 0.0, 20.0, 20.0));
-    assert!(stage.layers.is_animating());
+    assert!(stage.layers.read().is_animating());
     stage.draw();
     assert_eq!(stage.pixel(10, 10)?, RED, "still drawn at the old position");
 
@@ -164,6 +177,7 @@ fn layout_transition_animates_from_the_old_frame() -> TestResult {
 
     stage
         .layers
+        .write()
         .set_frame(child, Rect::new(0.0, 0.0, 20.0, 20.0));
     stage.draw();
     assert_eq!(
@@ -174,7 +188,7 @@ fn layout_transition_animates_from_the_old_frame() -> TestResult {
     stage.run(1.1);
     stage.draw();
     assert_eq!(stage.pixel(10, 10)?, RED);
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -186,21 +200,21 @@ fn one_shot_keyframes_hold_their_final_pose_and_looping_ones_repeat() -> TestRes
         .duration(1.0);
     let mut stage = StageBuilder::default().child(square()).build()?;
     let child = stage.child;
-    stage.layers.animate(child, slide.clone());
+    stage.layers.write().animate(child, slide.clone());
     stage.run(0.5);
     assert_eq!(stage.x(child), 30.0);
     stage.run(0.6);
     assert_eq!(stage.x(child), 60.0, "fills forwards");
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
 
-    stage.layers.animate(child, slide.repeat());
+    stage.layers.write().animate(child, slide.repeat());
     stage.run(1.4);
     assert!(
         (stage.x(child) - 30.0).abs() < 0.01,
         "wrapped around, on the clock's phase rather than its start's: {}",
         stage.x(child)
     );
-    assert!(stage.layers.is_animating(), "a loop never settles");
+    assert!(stage.layers.read().is_animating(), "a loop never settles");
     Ok(())
 }
 
@@ -215,9 +229,9 @@ fn loops_started_at_different_times_stay_in_phase() -> TestResult {
         .repeat();
     let mut stage = StageBuilder::default().child(square()).build()?;
     let (first, second) = (stage.root, stage.child);
-    stage.layers.animate(first, steps.clone());
+    stage.layers.write().animate(first, steps.clone());
     stage.run(0.33);
-    stage.layers.animate(second, steps);
+    stage.layers.write().animate(second, steps);
     for frame in 0..40 {
         stage.run(0.01);
         assert_eq!(stage.x(first), stage.x(second), "frame {frame}");
@@ -230,7 +244,7 @@ fn enter_starts_from_a_pose_and_exit_keeps_the_layer_until_it_arrives() -> TestR
     let mut stage = StageBuilder::default().child(square()).build()?;
     let child = stage.child;
     let from = Pose::new().opacity(0.0).translate_x(40.0);
-    stage.layers.enter(child, from, LINEAR.into());
+    stage.layers.write().enter(child, from, LINEAR.into());
     assert_eq!(stage.x(child), 40.0);
     stage.run(0.5);
     assert_eq!(stage.x(child), 20.0);
@@ -240,7 +254,7 @@ fn enter_starts_from_a_pose_and_exit_keeps_the_layer_until_it_arrives() -> TestR
     stage.exit(Pose::new().translate_x(60.0));
     stage.content(stage.root, vec![background()], vec![]);
     assert_eq!(
-        stage.layers.layer_count(),
+        stage.layers.read().layer_count(),
         2,
         "an exiting layer outlives its place in the tree"
     );
@@ -252,10 +266,10 @@ fn enter_starts_from_a_pose_and_exit_keeps_the_layer_until_it_arrives() -> TestR
         "still composited while it leaves"
     );
     stage.run(0.6);
-    assert_eq!(stage.layers.layer_count(), 1, "then it is released");
+    assert_eq!(stage.layers.read().layer_count(), 1, "then it is released");
     stage.draw();
     assert_eq!(stage.pixel(70, 10)?, WHITE);
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -264,8 +278,8 @@ fn removing_a_parent_releases_its_exiting_children() -> TestResult {
     let mut stage = StageBuilder::default().child(square()).build()?;
     stage.exit(Pose::new().opacity(0.0));
     stage.content(stage.root, vec![background()], vec![]);
-    stage.layers.remove_layer(stage.root);
-    assert_eq!(stage.layers.layer_count(), 0);
+    stage.layers.write().remove_layer(stage.root);
+    assert_eq!(stage.layers.read().layer_count(), 0);
     Ok(())
 }
 
@@ -280,18 +294,16 @@ fn motions_drive_bound_props_and_report_completion() -> TestResult {
     let mut sliding = stage.animate(motion, 50.0, LINEAR.into());
     assert_eq!(stage.layers.completion_deadline(), Some(1.0));
     stage.run(0.5);
-    assert!(
-        stage
-            .layers
-            .motion(motion)
-            .is_some_and(|value| (value - 30.0).abs() < 0.01)
-    );
+    let model = stage.layers.read();
+    let value = model.motion(motion, model.time());
+    assert!(value.is_some_and(|value| (value - 30.0).abs() < 0.01));
+    drop(model);
     assert_eq!(stage.x(child), 30.0);
     assert_eq!(settled(&mut sliding), None, "still running");
     stage.run(0.6);
     assert_eq!(settled(&mut sliding), Some(true));
     assert_eq!(stage.layers.completion_deadline(), None);
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
 
     let mut interrupted = stage.animate(motion, 0.0, Spring::smooth().into());
     stage.run(0.1);
@@ -303,7 +315,7 @@ fn motions_drive_bound_props_and_report_completion() -> TestResult {
     );
     assert_eq!(stage.x(child), 5.0);
     stage.run(0.1);
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
 
     let mut at_rest = stage.animate(motion, 5.0, LINEAR.into());
     assert_eq!(settled(&mut at_rest), Some(true), "already there");
@@ -316,9 +328,11 @@ fn layout_transitions_can_animate_size_by_stretching_the_layer() -> TestResult {
     let child = stage.child;
     stage
         .layers
+        .write()
         .set_layout_transition(child, Some(LayoutTransition::new(LINEAR).size()));
     stage
         .layers
+        .write()
         .set_frame(child, Rect::new(0.0, 0.0, 40.0, 20.0));
     let edge = |stage: &mut Stage, inside: u32| {
         stage.draw();
@@ -342,7 +356,7 @@ fn layout_transitions_can_animate_size_by_stretching_the_layer() -> TestResult {
         (RED, WHITE),
         "and settles unstretched"
     );
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -354,12 +368,16 @@ fn fill_and_corner_radius_animate_without_uploading_instances() -> TestResult {
     let child = stage.child;
     stage
         .layers
+        .write()
         .set_frame(child, Rect::new(0.0, 0.0, 40.0, 40.0));
     stage.pose(child, Pose::new().background(Color::RED), false);
     stage.draw();
     assert_eq!((stage.pixel(20, 20)?, stage.pixel(1, 1)?), (RED, RED));
 
-    stage.layers.set_transition(child, Some(LINEAR.into()));
+    stage
+        .layers
+        .write()
+        .set_transition(child, Some(LINEAR.into()));
     stage.pose(
         child,
         Pose::new()
@@ -383,7 +401,7 @@ fn fill_and_corner_radius_animate_without_uploading_instances() -> TestResult {
     stage.draw();
     assert_eq!(stage.pixel(20, 20)?, BLUE);
     assert_eq!(stage.pixel(5, 5)?, WHITE, "a full circle");
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -411,7 +429,7 @@ fn decay_coasts_to_rest_from_a_velocity() -> TestResult {
         stage.x(child)
     );
     assert_eq!(settled(&mut coasting), Some(true));
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -421,19 +439,28 @@ fn dragging_past_the_limit_rubber_bands_and_release_springs_back() -> TestResult
     let child = stage.child;
     let offset = |stage: &Stage| stage.offset().y;
     stage.scroll_extent(200.0);
-    stage.layers.scroll_drag(child, Point::new(-30.0, -40.0));
+    stage
+        .layers
+        .write()
+        .scroll_drag(child, Point::new(-30.0, -40.0));
     assert_eq!(stage.offset().x, 0.0, "nothing to scroll sideways");
     assert_eq!(offset(&stage), -40.0);
-    stage.layers.scroll_drag(child, Point::new(0.0, -40.0));
+    stage
+        .layers
+        .write()
+        .scroll_drag(child, Point::new(0.0, -40.0));
     let pulled = offset(&stage);
     assert!(
         pulled < -40.0 && pulled > -50.0,
         "further pulling meets resistance: {pulled}"
     );
-    assert!(!stage.layers.is_animating(), "held in place while dragging");
+    assert!(
+        !stage.layers.read().is_animating(),
+        "held in place while dragging"
+    );
 
-    stage.layers.scroll_release(child, Point::ZERO);
-    assert!(stage.layers.is_animating());
+    stage.layers.write().scroll_release(child, Point::ZERO);
+    assert!(stage.layers.read().is_animating());
     stage.run(0.1);
     assert!(
         offset(&stage) > pulled && offset(&stage) < 0.0,
@@ -441,9 +468,12 @@ fn dragging_past_the_limit_rubber_bands_and_release_springs_back() -> TestResult
     );
     stage.run(2.0);
     assert!(offset(&stage).abs() < 0.01);
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
 
-    stage.layers.scroll_release(child, Point::new(0.0, 100.0));
+    stage
+        .layers
+        .write()
+        .scroll_release(child, Point::new(0.0, 100.0));
     stage.run(0.1);
     let coasting = offset(&stage);
     assert!(
@@ -453,7 +483,10 @@ fn dragging_past_the_limit_rubber_bands_and_release_springs_back() -> TestResult
     stage.run(5.0);
     assert!((offset(&stage) - 49.5).abs() < 0.1, "and decays to rest");
 
-    stage.layers.scroll_release(child, Point::new(0.0, 3000.0));
+    stage
+        .layers
+        .write()
+        .scroll_release(child, Point::new(0.0, 3000.0));
     let mut peak = 0.0f32;
     for _ in 0..300 {
         stage.run(0.01);
@@ -461,7 +494,7 @@ fn dragging_past_the_limit_rubber_bands_and_release_springs_back() -> TestResult
     }
     assert!(peak > 101.0, "momentum overshoots the end: {peak}");
     assert!((offset(&stage) - 100.0).abs() < 0.01, "then settles on it");
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -518,14 +551,17 @@ fn effect_parameters_animate_with_the_layer_transition() -> TestResult {
         &ColorMatrix::saturate(1.0),
         false,
     );
-    stage.layers.set_transition(child, Some(LINEAR.into()));
+    stage
+        .layers
+        .write()
+        .set_transition(child, Some(LINEAR.into()));
     stage.effect(
         child,
         EffectSlot::Content(0),
         &ColorMatrix::grayscale(),
         true,
     );
-    assert!(stage.layers.is_animating());
+    assert!(stage.layers.read().is_animating());
     stage.draw();
     assert_eq!(stage.pixel(50, 50)?, RED, "starts from the old parameters");
     stage.run(0.5);
@@ -538,7 +574,7 @@ fn effect_parameters_animate_with_the_layer_transition() -> TestResult {
     stage.run(0.6);
     stage.draw();
     assert_near(stage.pixel(50, 50)?, [54, 54, 54, 255], "red at its luma");
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -547,6 +583,7 @@ fn layer_origins_snap_to_device_pixels() -> TestResult {
     let mut stage = StageBuilder::default().child(square()).build()?;
     stage
         .layers
+        .write()
         .set_frame(stage.child, Rect::new(10.4, 0.0, 20.0, 20.0));
     stage.draw();
     let img = stage.image()?;
@@ -571,7 +608,7 @@ fn a_clocked_effect_runs_on_compositor_time_until_it_is_removed() -> TestResult 
         .build()?;
     let child = stage.child;
     stage.effect(child, EffectSlot::Content(0), &Sweep, false);
-    assert!(stage.layers.is_animating(), "a clock never settles");
+    assert!(stage.layers.read().is_animating(), "a clock never settles");
     stage.draw();
     assert_eq!(stage.pixel(42, 50)?, RED, "nothing swept yet");
 
@@ -587,7 +624,7 @@ fn a_clocked_effect_runs_on_compositor_time_until_it_is_removed() -> TestResult 
 
     stage.effect_off(child, EffectSlot::Content(0));
     stage.run(0.1);
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     Ok(())
 }
 
@@ -678,16 +715,23 @@ fn a_translucent_group_slides_and_fades_without_rasterizing_again() -> TestResul
     let child = stage.child;
     stage.set(child, LayerProp::Opacity, 0.5);
     assert_eq!(stage.draw().group_passes, 1);
-    stage.layers.set_transition(child, Some(LINEAR.into()));
     stage
         .layers
+        .write()
+        .set_transition(child, Some(LINEAR.into()));
+    stage
+        .layers
+        .write()
         .set_prop(child, LayerProp::TranslateX, 20.0, true);
-    stage.layers.set_prop(child, LayerProp::Opacity, 0.8, true);
+    stage
+        .layers
+        .write()
+        .set_prop(child, LayerProp::Opacity, 0.8, true);
     for _ in 0..11 {
         stage.run(0.1);
         assert_eq!(stage.draw().group_passes, 0, "moved, not re-rendered");
     }
-    assert!(!stage.layers.is_animating());
+    assert!(!stage.layers.read().is_animating());
     let img = stage.image()?;
     assert_eq!(img.pixel(20, 20), WHITE, "the red half left its old place");
     assert_near(img.pixel(35, 20), [255, 51, 51, 255], "red at 0.8");
@@ -832,6 +876,445 @@ fn custom_effects_supply_their_own_shader_and_uniforms() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn an_animating_layer_and_its_follower_emit_no_commands() -> TestResult {
+    let (mut stage, page) = page()?;
+    let first = stage.draw();
+    let total = stage.commands().len() as u32;
+    assert_eq!(first.emitted, total, "the first frame is built whole");
+    slide(&mut stage, &page);
+    for _ in 0..4 {
+        stage.run(0.1);
+        assert_eq!(stage.draw().emitted, 0, "only the node table moves");
+    }
+    stage.run(1.0);
+    assert_eq!(stage.draw().emitted, 0, "nor once it settles");
+    Ok(())
+}
+
+#[test]
+fn a_flinging_scroller_emits_no_commands_for_its_layers() -> TestResult {
+    let (mut stage, page) = page()?;
+    stage.draw();
+    fling(&mut stage, &page);
+    for _ in 0..6 {
+        stage.run(0.05);
+        assert_eq!(stage.draw().emitted, 0, "the rows only move");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_layer_draws_through_a_group_only_while_it_is_translucent() -> TestResult {
+    let (mut stage, page) = page()?;
+    stage.draw();
+    let total = stage.commands().len();
+    stage.set(page.panel, LayerProp::Opacity, 0.0);
+    let grouped = stage.draw().emitted;
+    assert_eq!(stage.commands().len(), total + 1, "the panel is grouped");
+    assert_eq!(grouped, 2, "only the panel and the root are built again");
+    let hidden = stage.image()?;
+    stage.set(page.panel, LayerProp::Opacity, 0.5);
+    assert_eq!(
+        stage.draw().emitted,
+        0,
+        "fading in from zero builds nothing"
+    );
+    assert!(stage.image()? != hidden, "but shows the panel");
+    stage.set(page.panel, LayerProp::Opacity, 1.0);
+    assert_eq!(stage.draw().emitted, 1, "an opaque panel is drawn directly");
+    assert_eq!(stage.commands().len(), total);
+    assert_eq!(stage.draw().emitted, 0, "and stays so");
+    Ok(())
+}
+
+#[test]
+fn retuning_an_effect_emits_no_commands_but_adding_or_removing_one_rebuilds() -> TestResult {
+    let mut stage = StageBuilder::default()
+        .child(square())
+        .at(40.0, 40.0)
+        .build()?;
+    let child = stage.child;
+    stage.draw();
+    assert_eq!(stage.draw().emitted, 0, "a settled scene emits nothing");
+
+    stage.effect(child, EffectSlot::Content(0), &stripes(Color::BLUE), false);
+    assert!(stage.draw().emitted > 0, "adding an effect rebuilds");
+    assert_eq!(stage.pixel(47, 50)?, BLUE);
+
+    stage.effect(child, EffectSlot::Content(0), &stripes(Color::GREEN), false);
+    assert_eq!(stage.draw().emitted, 0, "new parameters reuse the commands");
+    assert_eq!(stage.pixel(47, 50)?, GREEN, "but reach the pixels");
+
+    stage.effect(child, EffectSlot::Mask, &Mask::shape(), false);
+    assert!(stage.draw().emitted > 0, "another slot rebuilds");
+
+    stage.effect_off(child, EffectSlot::Mask);
+    stage.effect_off(child, EffectSlot::Content(0));
+    assert!(stage.draw().emitted > 0, "removing effects rebuilds");
+    assert_eq!(stage.pixel(47, 50)?, RED);
+    Ok(())
+}
+
+#[test]
+fn an_effect_added_retuned_and_removed_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            let tint = stripes(Color::BLUE);
+            stage.effect(page.tiles[5], EffectSlot::Content(0), &tint, false);
+        },
+        |stage, page| {
+            let tint = stripes(Color::GREEN);
+            stage.effect(page.tiles[5], EffectSlot::Content(0), &tint, false);
+        },
+        |stage, page| {
+            let mode = BlendMode::Multiply;
+            stage.effect(page.tiles[6], EffectSlot::Blend, &mode, false);
+        },
+        |stage, page| {
+            let mode = BlendMode::Screen;
+            stage.effect(page.tiles[6], EffectSlot::Blend, &mode, false);
+        },
+        |stage, page| stage.effect_off(page.tiles[6], EffectSlot::Blend),
+        |stage, page| stage.effect_off(page.tiles[5], EffectSlot::Content(0)),
+    ])
+}
+
+#[test]
+fn an_animating_layer_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[slide, later, later, |stage, _| stage.run(1.0)])
+}
+
+#[test]
+fn a_changed_layer_content_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| stage.content(page.tiles[5], vec![wide()], vec![]),
+        |stage, page| stage.content(page.tiles[5], vec![DrawList::new()], vec![]),
+        |stage, page| stage.content(page.rows[0], vec![wide()], vec![]),
+    ])
+}
+
+#[test]
+fn a_scrolled_ancestor_moves_and_culls_its_rows_like_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| scroll_rows(stage, page, 60.0),
+        |stage, page| scroll_rows(stage, page, 200.0),
+        |stage, page| scroll_rows(stage, page, -260.0),
+        fling,
+        later,
+        later,
+    ])
+}
+
+#[test]
+fn a_follower_tracks_its_moving_leader_like_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| stage.set(page.mover, LayerProp::TranslateY, -30.0),
+        slide,
+        later,
+        |stage, page| stage.set(page.panel, LayerProp::TranslateX, 4.0),
+    ])
+}
+
+#[test]
+fn a_relinked_follower_moves_like_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| relink(stage, page, -12.0),
+        |stage, page| relink(stage, page, 22.0),
+    ])
+}
+
+#[test]
+fn added_removed_and_reordered_layers_match_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            let added = stage.layers.write().create_layer();
+            let frame = Rect::new(36.0, 36.0, 10.0, 10.0);
+            stage.layers.write().set_frame(added, frame);
+            stage.content(added, vec![square()], vec![]);
+            let mut tiles = page.tiles.clone();
+            tiles.push(added);
+            stage.content(page.panel, vec![DrawList::new()], nest(&tiles, None));
+        },
+        |stage, page| {
+            let mut tiles = page.tiles.clone();
+            tiles.reverse();
+            stage.content(page.panel, vec![DrawList::new()], nest(&tiles, None));
+        },
+        |stage, page| {
+            stage.layers.write().remove_layer(page.tiles[3]);
+            let tiles: Vec<_> = (page.tiles.iter().copied())
+                .filter(|tile| *tile != page.tiles[3])
+                .collect();
+            stage.content(page.panel, vec![DrawList::new()], nest(&tiles, None));
+        },
+    ])
+}
+
+#[test]
+fn a_layer_moved_to_another_parent_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            let mut layers = stage.layers.write();
+            layers.set_transition(page.panel, Some(LINEAR.into()));
+            layers.set_prop(page.panel, LayerProp::FillAlpha, 1.0, true);
+            drop(layers);
+            stage.content(page.panel, vec![square()], nest(&page.tiles, None));
+            stage.run(0.1);
+        },
+        |stage, page| {
+            stage.content(page.panel, vec![square()], nest(&page.tiles[1..], None));
+            let mut nested = top(page, Some(Rect::new(50.0, 0.0, 50.0, 100.0)));
+            nested.extend(nest(&page.tiles[..1], None));
+            stage.content(page.root, vec![background()], nested);
+        },
+        |stage, page| {
+            stage.content(page.panel, vec![square()], nest(&page.tiles, None));
+            let clip = Some(Rect::new(50.0, 0.0, 50.0, 100.0));
+            stage.content(page.root, vec![background()], top(page, clip));
+        },
+    ])
+}
+
+#[test]
+fn an_exiting_layer_matches_a_fresh_build_until_it_is_gone() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            let to = Pose::new().opacity(0.0).translate_x(20.0);
+            stage.layers.write().exit(page.tiles[0], to, LINEAR.into());
+            let tiles = &page.tiles[1..];
+            stage.content(page.panel, vec![DrawList::new()], nest(tiles, None));
+        },
+        |stage, _| stage.run(0.5),
+        |stage, _| stage.run(0.6),
+    ])
+}
+
+#[test]
+fn a_follower_outside_a_rebuilt_branch_keeps_following_like_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            let added = stage.layers.write().create_layer();
+            let frame = Rect::new(36.0, 36.0, 10.0, 10.0);
+            stage.layers.write().set_frame(added, frame);
+            stage.content(added, vec![square()], vec![]);
+            let mut tiles = page.tiles.clone();
+            tiles.push(added);
+            stage.content(page.panel, vec![DrawList::new()], nest(&tiles, None));
+        },
+        slide,
+        later,
+        |stage, page| stage.set(page.tiles[2], LayerProp::Opacity, 0.5),
+        later,
+    ])
+}
+
+#[test]
+fn a_resized_or_rescaled_window_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, _| stage.resize(80, 60),
+        |stage, _| stage.rescale(2.0),
+        |stage, _| stage.rescale(1.0),
+    ])
+}
+
+#[test]
+fn opacity_and_clip_on_an_ancestor_match_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| stage.set(page.panel, LayerProp::Opacity, 0.5),
+        |stage, page| stage.set(page.panel, LayerProp::Opacity, 0.0),
+        |stage, page| stage.set(page.panel, LayerProp::Opacity, 1.0),
+        |stage, page| {
+            let clip = Some(Rect::new(50.0, 20.0, 50.0, 40.0));
+            stage.content(page.root, vec![background()], top(page, clip));
+        },
+        |stage, page| stage.layers.write().set_rasterize(page.panel, true),
+    ])
+}
+
+#[test]
+fn a_group_emptied_by_a_clip_and_filled_again_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            stage.set(page.panel, LayerProp::Opacity, 0.5);
+            let corner = Some(Rect::new(60.0, 60.0, 10.0, 10.0));
+            stage.content(page.panel, vec![DrawList::new()], nest(&page.tiles, corner));
+        },
+        |stage, page| {
+            let corner = Some(Rect::new(60.0, 60.0, 10.0, 10.0));
+            let mut nested = nest(&page.tiles, corner);
+            nested.extend(nest(&[page.rows[0]], None));
+            stage.content(page.panel, vec![DrawList::new()], nested);
+        },
+    ])
+}
+
+#[test]
+fn an_offscreen_ambient_animation_scrolled_into_view_matches_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| {
+            let spin = Keyframes::new()
+                .at(0.0, |pose| pose.rotate(0.0))
+                .at(1.0, |pose| pose.rotate(360.0));
+            let row = page.rows[ROWS - 1];
+            stage
+                .layers
+                .write()
+                .animate(row, spin.duration(1.0).repeat());
+        },
+        later,
+        |stage, page| scroll_rows(stage, page, 300.0),
+        later,
+        later,
+    ])
+}
+
+#[test]
+fn small_changes_under_and_beside_glass_match_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        |stage, page| glaze(stage, page, true),
+        |stage, page| stage.content(page.tiles[5], vec![tile(Color::GREEN)], vec![]),
+        |stage, page| stage.content(page.tiles[5], vec![tile(Color::BLUE)], vec![]),
+        |stage, page| scroll_rows(stage, page, 60.0),
+        |stage, page| stage.content(page.tiles[10], vec![tile(Color::BLACK)], vec![]),
+        |stage, page| glaze(stage, page, false),
+        |stage, page| stage.content(page.tiles[5], vec![tile(Color::GREEN)], vec![]),
+        |stage, page| glaze(stage, page, true),
+    ])
+}
+
+#[test]
+fn a_trimmed_or_reconnected_renderer_draws_the_retained_scene_like_a_fresh_build() -> TestResult {
+    retained_matches_fresh(&[
+        slide,
+        |stage, _| {
+            stage.actor.handle(Message::Trim(WINDOW));
+            stage.run(0.1);
+        },
+        |stage, _| {
+            if let Ok(gpu) = headless_gpu() {
+                stage.actor.handle(Message::Reconnect(gpu));
+                stage.attach();
+            }
+            stage.run(0.1);
+        },
+    ])
+}
+
+#[rouge_core::test]
+fn flinging_a_scroller_of_promoted_rows_emits_nothing_and_does_no_layout_or_paint() -> TestResult {
+    let mut ui = TestUi::new(|| {
+        let rows = (0..200).map(|index| {
+            let color = if index % 2 == 0 {
+                Color::RED
+            } else {
+                Color::BLUE
+            };
+            div().h(20.0).flex_shrink(0.0).bg(color).layer()
+        });
+        scroll().size_full().flex().col().children(rows)
+    });
+    ui.draw()?;
+    ui.pointer_moved(Point::new(50.0, 50.0));
+    ui.scroll_drag(Point::new(0.0, -40.0));
+    ui.advance(0.05);
+    ui.scroll_drag(Point::new(0.0, -40.0));
+    ui.scroll_release();
+    ui.draw()?;
+    let before = ui.render()?;
+    for _ in 0..5 {
+        let (_, work) = ui.measure(|ui| ui.advance(0.016))?;
+        work.at_most(&[("layouts", 0), ("paints", 0), ("render.emitted", 0)])?;
+    }
+    assert!(ui.render()? != before, "the rows kept moving");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn fading_a_container_of_promoted_children_copies_their_commands_into_its_group() -> TestResult {
+    let faded = signal(false);
+    let mut ui = TestUi::new(move || {
+        let tiles = (0..50).map(|index| {
+            let x = (index % 10) as f32 * 8.0;
+            let y = (index / 10) as f32 * 8.0;
+            div()
+                .absolute()
+                .left(x)
+                .top(y)
+                .size(12.0)
+                .bg(Color::RED)
+                .layer()
+        });
+        let opacity = move || if faded.get() { 0.2 } else { 1.0 };
+        div()
+            .size_full()
+            .opacity(opacity)
+            .transition(LINEAR)
+            .children(tiles)
+    });
+    let before = ui.commands()?.len();
+    let ((), start) = ui.measure(|ui| {
+        faded.set(true);
+        ui.advance(0.1);
+    })?;
+    assert_eq!(
+        ui.commands()?.len(),
+        before + 1,
+        "the container draws through a group"
+    );
+    start.at_most(&[("render.emitted", 1)])?;
+    let mut images = vec![ui.render()?];
+    for _ in 0..3 {
+        let (_, work) = ui.measure(|ui| ui.advance(0.1))?;
+        work.at_most(&[("layouts", 0), ("paints", 0), ("render.emitted", 0)])?;
+        images.push(ui.render()?);
+    }
+    assert!(images[0] != images[3], "while it fades");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn lifting_one_child_among_many_promoted_rows_builds_only_its_branch() -> TestResult {
+    let lifted = signal(false);
+    let rows = move || {
+        let rows = (0..120).map(move |index| {
+            let mark = div()
+                .size(8.0)
+                .bg(Color::BLACK)
+                .translate_x(move || if lifted.get() && index == 3 { 6.0 } else { 0.0 })
+                .transition(LINEAR);
+            let color = if index % 2 == 0 {
+                Color::RED
+            } else {
+                Color::BLUE
+            };
+            div().h(20.0).flex_shrink(0.0).bg(color).child(mark).layer()
+        });
+        scroll().size_full().flex().col().children(rows)
+    };
+    let mut ui = TestUi::new(rows);
+    let before = ui.commands()?.len();
+    let ((), lift) = ui.measure(|ui| {
+        lifted.set(true);
+        ui.advance(0.05);
+    })?;
+    assert!(ui.commands()?.len() > before, "the mark has its own layer");
+    lift.at_most(&[("render.emitted", 8)])?;
+    ui.advance(1.0);
+    let ((), settle) = ui.measure(|ui| {
+        lifted.set(false);
+        ui.advance(1.0);
+    })?;
+    settle.at_most(&[("render.emitted", 8)])?;
+    assert_eq!(ui.commands()?.len(), before, "and gives it up at rest");
+    let mut fresh = TestUi::new(rows);
+    assert!(
+        ui.render()? == fresh.render()?,
+        "the rows match a fresh frame"
+    );
+    Ok(())
+}
+
 fn overlapping() -> DrawList {
     quads([
         Quad::new(Rect::new(0.0, 0.0, 40.0, 40.0), Color::RED),
@@ -871,4 +1354,166 @@ impl ShaderEffect for Stripes {
         uniforms[0] = self.period;
         uniforms[4..8].copy_from_slice(&self.tint.to_array());
     }
+}
+
+fn stripes(tint: Color) -> Stripes {
+    Stripes { period: 10.0, tint }
+}
+
+struct Page {
+    root: LayerId,
+    panel: LayerId,
+    tiles: Vec<LayerId>,
+    scroller: LayerId,
+    rows: Vec<LayerId>,
+    mover: LayerId,
+    follower: LayerId,
+}
+
+fn page() -> Result<(Stage, Page), Box<dyn Error>> {
+    let mut stage = StageBuilder::default()
+        .child(square())
+        .at(0.0, 60.0)
+        .build()?;
+    let (root, mover) = (stage.root, stage.child);
+    let mut create = |frame: Rect, lists: Vec<DrawList>| {
+        let id = stage.layers.write().create_layer();
+        stage.layers.write().set_frame(id, frame);
+        stage.content(id, lists, Vec::new());
+        id
+    };
+    let tiles: Vec<_> = (0..TILES)
+        .map(|index| {
+            let (x, y) = ((index % 4) as f32 * 12.0, (index / 4) as f32 * 12.0);
+            create(Rect::new(x, y, 10.0, 10.0), vec![tile(Color::BLUE)])
+        })
+        .collect();
+    let rows: Vec<_> = (0..ROWS)
+        .map(|index| {
+            let frame = Rect::new(0.0, index as f32 * 50.0, 50.0, 20.0);
+            let row = Quad::new(Rect::new(0.0, 0.0, 50.0, 20.0), Color::GREEN);
+            create(frame, vec![quads([row])])
+        })
+        .collect();
+    let panel = create(Rect::new(0.0, 0.0, 48.0, 48.0), Vec::new());
+    let scroller = create(Rect::new(50.0, 0.0, 50.0, 100.0), Vec::new());
+    let follower = create(Rect::new(0.0, 0.0, 20.0, 10.0), vec![tile(Color::BLACK)]);
+    let page = Page {
+        root,
+        panel,
+        tiles,
+        scroller,
+        rows,
+        mover,
+        follower,
+    };
+    stage.content(panel, vec![DrawList::new()], nest(&page.tiles, None));
+    stage.content(scroller, vec![DrawList::new()], nest(&page.rows, None));
+    let (viewport, content) = (Size::new(50.0, 100.0), Size::new(50.0, 400.0));
+    (stage.layers.write()).set_scroll_extent(scroller, viewport, content);
+    (stage.layers.write()).set_link(follower, Some(beside(mover, 22.0)), false);
+    let clip = Some(Rect::new(50.0, 0.0, 50.0, 100.0));
+    stage.content(root, vec![background()], top(&page, clip));
+    stage.sync();
+    Ok((stage, page))
+}
+
+fn top(page: &Page, clip: Option<Rect>) -> Vec<Nested> {
+    let mut nested = nest(&[page.panel], None);
+    nested.extend(nest(&[page.scroller], clip));
+    nested.extend(nest(&[page.mover, page.follower], None));
+    nested
+}
+
+fn nest(layers: &[LayerId], clip: Option<Rect>) -> Vec<Nested> {
+    let nested = layers.iter().map(|&layer| Nested {
+        layer,
+        clip,
+        segment: 0,
+    });
+    nested.collect()
+}
+
+fn tile(color: Color) -> DrawList {
+    quads([
+        Quad::new(Rect::new(0.0, 0.0, 10.0, 6.0), color),
+        Quad::new(Rect::new(0.0, 4.0, 10.0, 6.0), Color::RED),
+    ])
+}
+
+fn wide() -> DrawList {
+    quads([Quad::new(Rect::new(-4.0, -4.0, 30.0, 30.0), Color::GREEN)])
+}
+
+fn slide(stage: &mut Stage, page: &Page) {
+    let mut layers = stage.layers.write();
+    layers.set_transition(page.mover, Some(LINEAR.into()));
+    layers.set_prop(page.mover, LayerProp::TranslateX, 30.0, true);
+}
+
+fn glaze(stage: &mut Stage, page: &Page, on: bool) {
+    let mut nested = top(page, Some(Rect::new(50.0, 0.0, 50.0, 100.0)));
+    if on {
+        let glass = stage.layers.write().create_layer();
+        stage
+            .layers
+            .write()
+            .set_frame(glass, Rect::new(2.0, 2.0, 44.0, 44.0));
+        stage.content(glass, vec![DrawList::new()], Vec::new());
+        stage.effect(glass, EffectSlot::Backdrop, &Glass::frosted(2.0), false);
+        nested.extend(nest(&[glass], None));
+    }
+    stage.content(page.root, vec![background()], nested);
+}
+
+fn later(stage: &mut Stage, _: &Page) {
+    stage.run(0.2);
+}
+
+fn scroll_rows(stage: &mut Stage, page: &Page, by: f32) {
+    (stage.layers.write()).scroll_by(page.scroller, Point::new(0.0, by));
+}
+
+fn fling(stage: &mut Stage, page: &Page) {
+    (stage.layers.write()).scroll_release(page.scroller, Point::new(0.0, 900.0));
+}
+
+fn relink(stage: &mut Stage, page: &Page, y: f32) {
+    let link = Some(beside(page.mover, y));
+    (stage.layers.write()).set_link(page.follower, link, false);
+}
+
+fn beside(mover: LayerId, y: f32) -> (Lead, Link) {
+    let link = Link::Offset {
+        x: 0.0,
+        y,
+        within: None,
+    };
+    (Lead::Layer(mover, Rect::new(0.0, 0.0, 20.0, 20.0)), link)
+}
+
+#[track_caller]
+fn retained_matches_fresh(steps: &[Step]) -> TestResult {
+    let (mut retained, layers) = page()?;
+    retained.draw();
+    let mut before = retained.image()?;
+    let mut changed = false;
+    for (index, step) in steps.iter().enumerate() {
+        step(&mut retained, &layers);
+        let kept = retained.commands();
+        retained.draw();
+        let (mut fresh, same) = page()?;
+        for step in &steps[..=index] {
+            step(&mut fresh, &same);
+        }
+        let built = fresh.commands();
+        fresh.draw();
+        assert_eq!(kept, built, "the scene after step {index}");
+        let image = retained.image()?;
+        assert!(image == fresh.image()?, "the pixels after step {index}");
+        changed |= image != before;
+        before = image;
+    }
+    assert!(changed, "the steps changed nothing");
+    Ok(())
 }
