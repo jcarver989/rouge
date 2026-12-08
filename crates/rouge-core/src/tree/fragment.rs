@@ -294,15 +294,9 @@ impl Tree {
             self.detach(*top);
         }
         for top in tops {
-            let layer = self.elements.get(top).and_then(|e| e.layer(Slot::Own));
-            let exits = match (exit, layer) {
-                (Some((to, timing)), Some(layer)) => {
-                    self.layers.write().exit(layer.id, to, timing);
-                    true
-                }
-                _ => false,
-            };
-            let mut stack = vec![top];
+            let own = self.elements.get(top).and_then(|e| e.layer(Slot::Own));
+            let exit = exit.zip(own.map(|layer| layer.id));
+            let (mut stack, mut layers) = (vec![top], Vec::new());
             while let Some((id, element)) = stack.pop().and_then(|id| {
                 if let Some(access) = &mut self.access {
                     access.editors.remove(&id);
@@ -333,17 +327,22 @@ impl Tree {
                     self.surface_sinks.remove(&surface.id);
                     self.surface_ops.push(SurfaceOp::Detach(surface.id));
                 }
-                for layer in element.layers.into_iter().flatten() {
-                    if exits {
-                        self.layers.write().freeze_link(layer.id);
-                    } else {
-                        self.layers.write().remove_layer(layer.id);
-                    }
-                }
+                layers.extend(element.layers.into_iter().flatten().map(|layer| layer.id));
                 if let Some(fragment) = element.fragment {
                     self.free(fragment);
                 }
                 stack.extend(element.children);
+            }
+            let mut model = self.layers.write();
+            if let Some(((to, timing), own)) = exit {
+                model.exit(own, to, timing);
+            }
+            for layer in layers {
+                if exit.is_some() {
+                    model.freeze_link(layer);
+                } else {
+                    model.remove_layer(layer);
+                }
             }
         }
         let elements = &self.elements;

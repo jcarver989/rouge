@@ -1,11 +1,11 @@
 use crate::common::only_composited;
 use rouge_core::Wake;
 use rouge_core::testing::{
-    BLACK, BLUE, GREEN, RED, TestResult, TestUi, TestUiBuilder, WHITE, counter,
+    BLACK, BLUE, GREEN, LINEAR, RED, TestResult, TestUi, TestUiBuilder, WHITE, counter,
 };
 use rouge_core::view;
 use rouge_core::{
-    Align, Color, DragAxis, DragEvent, Link, Point, RectFence, ScrollEvent, ScrollExtent,
+    Align, Color, DragAxis, DragEvent, Link, Point, Pose, RectFence, ScrollEvent, ScrollExtent,
     ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View, VirtualListHandle,
     VirtualSource, div, dynamic, scroll, scroll_handle, show, text, virtual_list,
     virtual_list_handle, virtual_row_index,
@@ -178,6 +178,27 @@ fn hit_testing_follows_scrolled_content() {
     ui.click(Point::new(10.0, 90.0));
     ui.click(Point::new(150.0, 10.0));
     assert_eq!(clicked.get_untracked(), [0, 2, 4]);
+}
+
+#[rouge_core::test]
+fn a_scroller_keeps_its_offset_when_its_parent_leaves_without_animating() {
+    let (shown, inner) = (signal(true), scroll_handle());
+    let mut ui = TestUi::canvas(move || {
+        let panel = move || {
+            let nested = scroll().h(50.0).scroll_handle(inner).child(div().h(200.0));
+            div().size_full().child(nested)
+        };
+        show(move || shown.get(), panel).exit(Pose::new().opacity(1.0), LINEAR)
+    });
+    ui.pointer_moved(Point::new(10.0, 10.0));
+    ui.scroll(Point::new(0.0, -60.0));
+    ui.update();
+    assert_eq!(inner.offset().y, 60.0);
+    shown.set(false);
+    ui.update();
+    shown.set(true);
+    ui.update();
+    assert_eq!(inner.offset().y, 60.0, "the offset is held for the remount");
 }
 
 #[rouge_core::test]
