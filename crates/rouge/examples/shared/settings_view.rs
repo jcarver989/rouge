@@ -62,7 +62,7 @@ fn general(name: Signal<String>, notes: Signal<String>, saved: Signal<u32>) -> i
                 </row>
                 <row label="Volume">
                     <div flex items_center gap=8.0>
-                        <icon path=Path::svg(BELL) stroke=1.8 color=Role::TextMuted size=18.0/>
+                        <icon path=Path::svg(BELL) stroke=1.8 color=Role::TextMuted size=20.0/>
                         <slider value=volume range={(0.0, 100.0)} step=5.0 w=180.0/>
                     </div>
                 </row>
@@ -90,7 +90,7 @@ fn appearance(dark: Signal<bool>) -> impl View {
     };
     let swatch = move |index: usize| {
         view! {
-            <div size=22.0 rounded={Corners::all(11.0)} bg=swatches[index] border=2.0 cursor=Cursor::Pointer
+            <div size=24.0 rounded={Corners::all(11.0)} bg=swatches[index] border=2.0 cursor=Cursor::Pointer
                  border_color={move || if accent.get() == index { theme.get().text } else { Color::TRANSPARENT }}
                  on_click={move |_| accent.set(index)}/>
         }

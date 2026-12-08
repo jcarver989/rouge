@@ -589,7 +589,7 @@ fn between(from: Rect, to: Rect, progress: f32) -> Rect {
     )
 }
 
-const FOOTER_HEIGHT: f32 = 34.0;
+const FOOTER_HEIGHT: f32 = 36.0;
 const PAGE: Size = Size::new(960.0, 600.0);
 const LEAVES: [f32; 2] = [0.0, 0.3];
 const ENTERS: [f32; 2] = [0.3, 0.9];

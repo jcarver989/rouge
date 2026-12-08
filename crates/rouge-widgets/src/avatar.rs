@@ -53,26 +53,24 @@ impl AvatarSize {
 
     const fn dot(self) -> f32 {
         match self {
-            AvatarSize::XSmall => 6.0,
-            AvatarSize::Small | AvatarSize::Medium => 8.0,
-            AvatarSize::Large => 10.0,
-            AvatarSize::XLarge => 14.0,
+            AvatarSize::XSmall | AvatarSize::Small | AvatarSize::Medium => 8.0,
+            AvatarSize::Large => 12.0,
+            AvatarSize::XLarge => 16.0,
         }
     }
 
     const fn gap(self) -> f32 {
         match self {
-            AvatarSize::XLarge => 3.0,
+            AvatarSize::XLarge => 4.0,
             _ => 2.0,
         }
     }
 
     const fn overlap(self) -> f32 {
         match self {
-            AvatarSize::XSmall | AvatarSize::Small => 6.0,
-            AvatarSize::Medium => 8.0,
-            AvatarSize::Large => 10.0,
-            AvatarSize::XLarge => 14.0,
+            AvatarSize::XSmall | AvatarSize::Small | AvatarSize::Medium => 8.0,
+            AvatarSize::Large => 12.0,
+            AvatarSize::XLarge => 16.0,
         }
     }
 

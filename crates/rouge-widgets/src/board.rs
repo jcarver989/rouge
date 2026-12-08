@@ -288,7 +288,7 @@ fn card(
     view! {
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
              w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=anchor>
-            <div absolute left=0.0 right=0.0 top=-22.0 h=22.0
+            <div absolute left=0.0 right=0.0 top=-24.0 h=24.0
                  on_activate={move || { fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>
             </div>
