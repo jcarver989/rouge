@@ -955,8 +955,15 @@ impl LayerModel {
         });
     }
 
-    pub(crate) fn bind_prop(&mut self, id: LayerId, prop: LayerProp, motion: MotionId) {
-        self.bind_mapped(id, prop, motion, MotionMap::IDENTITY);
+    pub(crate) fn binding(&self, id: LayerId, prop: LayerProp) -> Option<(MotionId, MotionMap)> {
+        match self.tracks.get(&Key::Layer(id, Channel::Prop(prop)))? {
+            Track::Bound(motion, map) => Some((*motion, *map)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_bound(&self, id: LayerId) -> bool {
+        tracks_of(&self.tracks, id).any(|(_, track)| matches!(track, Track::Bound(..)))
     }
 
     pub(crate) fn bind_mapped(

@@ -81,9 +81,7 @@ impl Tree {
         geometry.order = target.order;
         geometry.hidden = target.hidden();
         geometry.occluded = target.unseen();
-        let own = target.layer(Slot::Own).map(|layer| layer.id);
-        let outer = own.or_else(|| Some(self.space_of(id)?.1));
-        geometry.lead = outer.map(|layer| Lead(layer, target.painted));
+        geometry.lead = self.lead(id);
         let mut open: Option<Rect> = None;
         let mut clip = |layer: LayerId, rect: Rect| match geometry.clips.last_mut() {
             Some(Lead(last, held)) if *last == layer => *held = held.intersect(&rect),

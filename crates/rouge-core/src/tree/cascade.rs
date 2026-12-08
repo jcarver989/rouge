@@ -1,6 +1,6 @@
 use super::layers::Slot;
 use super::{Element, ElementId, Interaction, Kind, PendingStyle, STATES, Tree, Trigger};
-use crate::animation::LayerProp;
+use crate::motion::MotionProp;
 use crate::style::{Declaration, Dirty, TextProperties};
 use crate::text::TextStyle;
 use crate::theme::Fill;
@@ -25,6 +25,14 @@ impl Tree {
             return;
         };
         element.style.apply(&declaration);
+        if let Declaration::Pose(prop, value) = declaration {
+            let binds = !matches!(value, MotionProp::Value(_));
+            if binds || (element.extras()).is_some_and(|extras| !extras.motions.is_empty()) {
+                let motions = &mut element.extras.get_or_insert_default().motions;
+                motions.retain(|(held, _)| *held != prop);
+                motions.extend(binds.then_some((prop, value)));
+            }
+        }
         if !declaration.is_layout() {
             return;
         }
@@ -205,11 +213,22 @@ impl Tree {
                 relayout = true;
             }
         }
+        let mut bound = [None; 5];
+        if let Some(extras) = extras {
+            let base = extras.motions.iter().map(|(prop, value)| (*prop, *value));
+            let varied = declarations().filter_map(|declaration| match declaration {
+                Declaration::Pose(prop, value) => Some((*prop, *value)),
+                _ => None,
+            });
+            for (prop, value) in base.chain(varied) {
+                bound[prop as usize] = value.binding().or(bound[prop as usize]);
+            }
+        }
         element.resolved = resolved;
         if relayout {
             self.invalidate_layout(id);
         }
-        self.sync_pose(id, old, fresh);
+        self.sync_pose(id, old, fresh, bound);
         if fresh {
             self.sync_backing(id);
             return;
@@ -246,24 +265,6 @@ impl Tree {
                 self.mark_layer(parent, true);
             }
         }
-    }
-
-    pub(super) fn varied_pose(&self, id: ElementId, prop: LayerProp) -> Option<f32> {
-        let extras = self.elements.get(id)?.extras()?;
-        let active = self.active_variants(id);
-        let declared = active
-            .iter()
-            .filter_map(|slot| extras.variant(*slot))
-            .flatten();
-        let mut posed = declared
-            .filter_map(|declaration| match *declaration {
-                Declaration::Pose(prop, value) => Some((prop, value)),
-                _ => None,
-            })
-            .rev();
-        posed
-            .find(|(posed, _)| *posed == prop)
-            .map(|(_, value)| value)
     }
 
     fn active_variants(&self, id: ElementId) -> Vec<usize> {

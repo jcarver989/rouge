@@ -1,6 +1,6 @@
 use super::Area;
 use crate::Rect;
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::FxHashSet;
 
 const MAX_DAMAGE_RECTS: usize = 6;
 pub(super) const DIRECT_DAMAGE: f64 = 0.7;
@@ -168,71 +168,32 @@ impl Depth {
 }
 
 fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
-    let same = |(was, is): &(&Drawn, &Drawn)| was.summary.fingerprint == is.summary.fingerprint;
+    let print = |drawn: &Drawn| drawn.summary.fingerprint;
+    let same = |(was, is): &(&Drawn, &Drawn)| print(was) == print(is);
     let start = before.iter().zip(after).take_while(same).count();
-    let (rest_before, rest_after) = (&before[start..], &after[start..]);
-    let end = (rest_before.iter().rev())
-        .zip(rest_after.iter().rev())
-        .take_while(same)
-        .count();
-    let (mut was, mut is) = (
-        counts(&rest_before[..rest_before.len() - end]),
-        counts(&rest_after[..rest_after.len() - end]),
-    );
-    let tail = &rest_before[rest_before.len() - end..];
-    let (start, end) = if tail
+    let tails = before[start..]
         .iter()
-        .all(|drawn| was.get(&drawn.summary.fingerprint) == is.get(&drawn.summary.fingerprint))
-    {
-        (start, end)
-    } else {
-        (was, is) = (counts(before), counts(after));
-        (0, 0)
-    };
-    let mut rects = Vec::new();
-    let kept_before = unmatched(
+        .rev()
+        .zip(after[start..].iter().rev());
+    let end = tails.take_while(same).count();
+    let (was, is) = (
         &before[start..before.len() - end],
-        is,
-        start,
-        Depth::Was,
-        &mut rects,
-    );
-    let kept_after = unmatched(
         &after[start..after.len() - end],
-        was,
-        start,
-        Depth::Is,
-        &mut rects,
     );
-    (kept_before == kept_after).then_some(rects)
-}
-
-fn counts(drawn: &[Drawn]) -> FxHashMap<u64, usize> {
-    let mut counts = FxHashMap::with_capacity_and_hasher(drawn.len(), FxBuildHasher);
-    for drawn in drawn {
-        *counts.entry(drawn.summary.fingerprint).or_default() += 1;
-    }
-    counts
-}
-
-fn unmatched(
-    from: &[Drawn],
-    mut counts: FxHashMap<u64, usize>,
-    start: usize,
-    depth: fn(usize) -> Depth,
-    rects: &mut Vec<(Rect, Depth)>,
-) -> Vec<u64> {
-    let mut kept = Vec::new();
-    for (index, drawn) in from.iter().enumerate() {
-        match counts.get_mut(&drawn.summary.fingerprint) {
-            Some(count) if *count > 0 => {
-                *count -= 1;
-                kept.push(drawn.summary.fingerprint);
-            }
-            _ => rects.push((drawn.summary.extent, depth(start + index))),
-        }
-    }
-    kept
+    let mut rects = Vec::new();
+    let mut unmatched = |from: &[Drawn], other: &[Drawn], depth: fn(usize) -> Depth| {
+        let other: FxHashSet<u64> = other.iter().map(print).collect();
+        let (kept, gone): (Vec<_>, Vec<_>) =
+            (from.iter().enumerate()).partition(|(_, drawn)| other.contains(&print(drawn)));
+        rects.extend(
+            gone.iter()
+                .map(|(index, drawn)| (drawn.summary.extent, depth(start + index))),
+        );
+        kept.into_iter()
+            .map(|(_, drawn)| print(drawn))
+            .collect::<Vec<_>>()
+    };
+    (unmatched(was, is, Depth::Was) == unmatched(is, was, Depth::Is)).then_some(rects)
 }
 
 fn settle(
@@ -241,48 +202,34 @@ fn settle(
     after: &[(usize, Reads)],
     full: Rect,
 ) -> Vec<Rect> {
-    let readers: Vec<((usize, usize), Reads)> = (before.iter().zip(after))
-        .map(|((was, _), (is, reads))| ((*was, *is), *reads))
-        .collect();
     for ((_, was), (_, reads)) in before.iter().zip(after) {
         if was.region != reads.region {
             rects.extend([(was.region, Depth::Under), (reads.region, Depth::Under)]);
         }
     }
-    let mut owners = vec![None; rects.len()];
-    let mut seen = vec![0; readers.len()];
-    let mut pieces = vec![0; readers.len()];
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for (reader, (at, reads)) in readers.iter().enumerate() {
-            while seen[reader] < rects.len() && pieces[reader] <= MAX_DAMAGE_RECTS {
-                let ((rect, depth), owner) = (rects[seen[reader]], owners[seen[reader]]);
-                seen[reader] += 1;
-                if owner == Some(reader)
-                    || !depth.behind(*at)
-                    || rect.intersect(&reads.region).is_empty()
-                {
-                    continue;
-                }
-                let piece = if reads.reach.is_finite() {
-                    rect.inflate(reads.reach).intersect(&reads.region)
-                } else {
+    for ((was, _), (is, reads)) in before.iter().zip(after) {
+        let (at, own) = ((*was, *is), Depth::Is(*is));
+        let (mut seen, mut pieces) = (0, 0);
+        while seen < rects.len() && pieces <= MAX_DAMAGE_RECTS {
+            let (rect, depth) = rects[seen];
+            seen += 1;
+            if !depth.behind(at) || rect.intersect(&reads.region).is_empty() {
+                continue;
+            }
+            let piece = if reads.reach.is_finite() {
+                rect.inflate(reads.reach).intersect(&reads.region)
+            } else {
+                reads.region
+            };
+            let below = |depth: &Depth| depth.behind(at) || *depth == own;
+            if !(rects.iter()).any(|(other, depth)| below(depth) && other.covers(&piece)) {
+                pieces += 1;
+                let piece = if pieces > MAX_DAMAGE_RECTS {
                     reads.region
+                } else {
+                    piece
                 };
-                let covered = (rects.iter())
-                    .any(|(other, depth)| *depth == Depth::Under && other.covers(&piece));
-                if !covered {
-                    pieces[reader] += 1;
-                    let piece = if pieces[reader] > MAX_DAMAGE_RECTS {
-                        reads.region
-                    } else {
-                        piece
-                    };
-                    rects.push((piece, Depth::Under));
-                    owners.push(Some(reader));
-                    grew = true;
-                }
+                rects.push((piece, own));
             }
         }
     }

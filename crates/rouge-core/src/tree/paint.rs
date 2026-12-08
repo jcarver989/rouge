@@ -18,10 +18,9 @@ use rouge_render::{
 };
 use rouge_theme::Role;
 use rustc_hash::FxHashMap;
-use slotmap::SlotMap;
+use slotmap::{SecondaryMap, SlotMap};
 use std::mem::{replace, take};
 use std::ops::Range;
-use std::vec::IntoIter;
 use tracing::trace_span;
 use zeno::{Cap, Fill, Join, Mask, Stroke, Transform};
 
@@ -153,12 +152,10 @@ struct Row {
     id: ElementId,
     at: Point,
     span: Option<Span>,
-    inner: Vec<Segment>,
 }
 
 #[derive(Default)]
 pub(super) struct Segment {
-    container: ElementId,
     epoch: u64,
     clip: Rect,
     rows: Vec<Row>,
@@ -189,13 +186,13 @@ impl Segment {
     }
 
     fn reuse(
-        &mut self,
+        &self,
         elements: &SlotMap<ElementId, Element>,
         (index, at): (usize, Point),
         clip: Rect,
         scale: f32,
-    ) -> (Option<(Span, Point)>, Vec<Segment>) {
-        let held = &mut self.rows[index];
+    ) -> Option<(Span, Point)> {
+        let held = &self.rows[index];
         let delta = at - held.at;
         let whole = |distance: f32| (distance * scale).fract() == 0.0;
         let clipped = if self.clip == Rect::EVERYTHING {
@@ -206,15 +203,14 @@ impl Segment {
         let fresh = elements[held.id].stamp <= self.epoch;
         let reusable = fresh && clipped == clip && whole(delta.x) && whole(delta.y);
         let span = held.span.filter(|_| reusable);
-        (span.map(|span| (span, delta)), take(&mut held.inner))
+        span.map(|span| (span, delta))
     }
 }
 
 struct PaintCx<'a> {
     cache: &'a mut PaintCache,
     epoch: u64,
-    held: IntoIter<Segment>,
-    kept: Vec<Segment>,
+    segments: &'a mut SecondaryMap<ElementId, Vec<Segment>>,
     text_system: &'a mut TextSystem,
     layer_paints: u64,
     elements_painted: u64,
@@ -286,18 +282,6 @@ impl LayerTarget {
     }
 }
 
-impl PaintCx<'_> {
-    fn held(&mut self, container: ElementId) -> Vec<Segment> {
-        let ahead = self.held.as_slice();
-        let Some(skip) = (ahead.iter()).position(|held| held.container == container) else {
-            return Vec::new();
-        };
-        let count = (ahead[skip..].iter()).take_while(|held| held.container == container);
-        let count = count.count();
-        self.held.by_ref().skip(skip).take(count).collect()
-    }
-}
-
 impl Tree {
     pub(crate) fn paint(&mut self, cache: &mut PaintCache, text_system: &mut TextSystem) -> bool {
         self.sync_themes();
@@ -327,8 +311,7 @@ impl Tree {
         let mut cx = PaintCx {
             cache,
             epoch: self.epoch,
-            held: Vec::new().into_iter(),
-            kept: Vec::new(),
+            segments: &mut self.segments,
             text_system,
             layer_paints: 0,
             elements_painted: 0,
@@ -370,7 +353,6 @@ fn paint_layers(
     };
     let layer_id = state.id;
     if take(&mut state.dirty) {
-        cx.held = take(&mut state.segments).into_iter();
         let (id, slot) = layer;
         cx.palette = theme_at(elements, id).map_or(cx.fallback, |theme| theme.get_untracked());
         let mut target = LayerTarget::new(layer, elements[id].bounds.origin);
@@ -401,7 +383,6 @@ fn paint_layers(
         cx.layer_paints += 1;
         if let Some(state) = layer_mut(elements, layer) {
             state.nested = inner.into_iter().map(|(nested, _, _)| nested).collect();
-            state.segments = take(&mut cx.kept);
         }
     }
     let nested = |elements: &SlotMap<ElementId, Element>, i: usize| {
@@ -559,31 +540,33 @@ fn paint_children(
         return;
     }
     let children = &elements[id].children;
+    let mut held = cx.segments.remove(id).unwrap_or_default();
     if children.len() < 2 * SEGMENT {
         for child in children {
             paint(elements, *child, clip, target, cx);
         }
         return;
     }
-    let mut held = cx.held(id);
+    let mut kept = Vec::with_capacity(children.len().div_ceil(SEGMENT));
     for (index, rows) in children.chunks(SEGMENT).enumerate() {
         let same = (held.get_mut(index))
             .filter(|same| same.unchanged(elements, clip, rows, target.origin));
         let segment = match same {
             Some(same) => take(same),
-            None => repaint(elements, (id, index), clip, rows, &mut held, target, cx),
+            None => repaint(elements, index, clip, rows, &held, target, cx),
         };
         target.share(&segment);
-        cx.kept.push(segment);
+        kept.push(segment);
     }
+    cx.segments.insert(id, kept);
 }
 
 fn repaint(
     elements: &SlotMap<ElementId, Element>,
-    (container, segment): (ElementId, usize),
+    segment: usize,
     clip: Rect,
     rows: &[ElementId],
-    held: &mut [Segment],
+    held: &[Segment],
     target: &LayerTarget,
     cx: &mut PaintCx<'_>,
 ) -> Segment {
@@ -594,33 +577,19 @@ fn repaint(
         let at = elements[*id].bounds.origin - target.origin;
         let (start, nests) = (out.cursor(), out.nested.len());
         let near = [segment, segment.wrapping_sub(1), segment + 1];
-        let found = near
-            .into_iter()
-            .find_map(|near| Some((near, held.get(near)?.find(index, *id)?)));
-        let (moved, inner) = found.map_or((None, Vec::new()), |(near, row)| {
-            let (moved, inner) = held[near].reuse(elements, (row, at), clip, scale);
-            (moved.map(|moved| (near, moved)), inner)
+        let moved = near.into_iter().find_map(|near| {
+            let held = held.get(near)?;
+            let row = held.find(index, *id)?;
+            Some((held, held.reuse(elements, (row, at), clip, scale)?))
         });
-        let inner = if let Some((near, (span, delta))) = moved {
-            out.copy(&held[near].lists, span, delta);
-            inner
-        } else {
-            let outer = replace(&mut cx.held, inner.into_iter());
-            let kept = take(&mut cx.kept);
-            paint(elements, *id, clip, &mut out, cx);
-            cx.held = outer;
-            replace(&mut cx.kept, kept)
-        };
+        match moved {
+            Some((held, (span, delta))) => out.copy(&held.lists, span, delta),
+            None => paint(elements, *id, clip, &mut out, cx),
+        }
         let span = (out.nested.len() == nests).then(|| (start, out.cursor()));
-        painted.push(Row {
-            id: *id,
-            at,
-            span,
-            inner,
-        });
+        painted.push(Row { id: *id, at, span });
     }
     Segment {
-        container,
         epoch: cx.epoch,
         clip,
         rows: painted,

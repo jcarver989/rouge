@@ -1683,7 +1683,7 @@ fn actuated(
     };
     let root = focus_ring(root)
         .active(|style| style.scale(tokens::PRESS_SCALE))
-        .disabled(|style| style.opacity(faded))
+        .disabled(|style| style.opacity(faded.map(MotionProp::Value)))
         .enabled(enabled)
         .transition(Pace::Press);
     match confirm {

@@ -6,7 +6,6 @@ use crate::{Affine, Color, Corners, Edges, Point, Rect, Size};
 use bytemuck::{Pod, Zeroable, cast_slice};
 use slotmap::{SlotMap, new_key_type};
 use std::hash::{Hash, Hasher};
-use std::mem::take;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,7 +20,7 @@ new_key_type! {
 #[derive(Default)]
 pub struct DrawLists {
     lists: SlotMap<ListKey, DrawList>,
-    retired: Vec<u64>,
+    removed: u64,
 }
 
 impl DrawLists {
@@ -42,13 +41,12 @@ impl DrawLists {
     }
 
     pub fn remove(&mut self, key: ListKey) -> Option<DrawList> {
-        let list = self.lists.remove(key)?;
-        self.retired.push(list.id);
-        Some(list)
+        self.removed += 1;
+        self.lists.remove(key)
     }
 
-    pub fn take_retired(&mut self) -> Vec<u64> {
-        take(&mut self.retired)
+    pub fn removed(&self) -> u64 {
+        self.removed
     }
 }
 

@@ -355,6 +355,35 @@ impl LayerProp {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PoseProp {
+    TranslateX,
+    TranslateY,
+    Scale,
+    Rotate,
+    Opacity,
+}
+
+impl PoseProp {
+    pub const ALL: [PoseProp; 5] = [
+        PoseProp::TranslateX,
+        PoseProp::TranslateY,
+        PoseProp::Scale,
+        PoseProp::Rotate,
+        PoseProp::Opacity,
+    ];
+
+    pub const fn layer(self) -> LayerProp {
+        match self {
+            PoseProp::TranslateX => LayerProp::TranslateX,
+            PoseProp::TranslateY => LayerProp::TranslateY,
+            PoseProp::Scale => LayerProp::Scale,
+            PoseProp::Rotate => LayerProp::Rotate,
+            PoseProp::Opacity => LayerProp::Opacity,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
     values: [Option<f32>; LayerProp::ALL.len()],

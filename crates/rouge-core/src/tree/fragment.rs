@@ -302,6 +302,7 @@ impl Tree {
                     access.editors.remove(&id);
                 }
                 self.layouts.remove(id);
+                self.segments.remove(id);
                 self.elements.remove(id).map(|element| (id, element))
             }) {
                 self.stats.elements_removed += 1;

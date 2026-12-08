@@ -1,6 +1,6 @@
 use crate::access::{AccessOp, Live, Role, Semantics};
 use crate::anchor::{Anchor, anchor};
-use crate::animation::{Keyframes, LayerProp, LayoutTransition, Timing};
+use crate::animation::{Keyframes, LayoutTransition, Timing};
 use crate::canvas::{PaintOp, TextHit};
 use crate::clipboard::{ClipboardTarget, Pasted};
 use crate::compositor::{EffectSlot, Leader, Link, MotionId};
@@ -10,10 +10,10 @@ use crate::event::{
     PinchEvent, PointerEvent, ScrollEvent,
 };
 use crate::focus::FocusHandle;
-use crate::motion::{MotionOp, MotionProp, UiContext};
+use crate::motion::{MotionOp, UiContext};
 use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
-use crate::style::{Declaration, DelegateStyle, POSED, StyleDelta, StyleState, Styled};
+use crate::style::{Declaration, DelegateStyle, StyleDelta, StyleState, Styled};
 use crate::text::{SpanStyle, TextAlign, TextStyle, TextSystem, TextWrap, WrapIndent};
 use crate::theme::{Fill, Theme};
 use crate::tree::edit::EditOp;
@@ -47,7 +47,6 @@ pub(crate) enum Op {
     Cursor(Option<Cursor>),
     State(Interaction, bool),
     Condition(usize, bool),
-    LayerProp(LayerProp, MotionProp),
     Effect(EffectSlot, Option<EffectInstance>),
     Link(Leader, Link),
     LayoutTransition(LayoutTransition),
@@ -68,7 +67,6 @@ impl Op {
             Op::Cursor(cursor) => tree.set_cursor(id, cursor),
             Op::State(which, on) => tree.set_state(id, which, on),
             Op::Condition(index, on) => tree.set_condition(id, index, on),
-            Op::LayerProp(prop, value) => tree.set_layer_prop(id, prop, value),
             Op::Effect(slot, effect) => tree.set_layer_effect(id, slot, effect),
             Op::Link(leader, link) => tree.set_link(id, leader, link),
             Op::LayoutTransition(transition) => tree.set_layout_transition(id, transition),
@@ -107,7 +105,6 @@ impl Op {
             Op::Cursor(_) => "cursor",
             Op::State(..) => "state",
             Op::Condition(..) => "condition",
-            Op::LayerProp(..) => "layer property",
             Op::Effect(..) => "layer effect",
             Op::Link(..) => "link",
             Op::LayoutTransition(_) => "layout transition",
@@ -483,20 +480,6 @@ impl Div {
         self
     }
 
-    fn layer_prop<T>(self, prop: LayerProp, value: impl IntoProp<MotionProp, T>) -> Self {
-        let value = match value.into_prop() {
-            Prop::Static(MotionProp::Value(value)) => {
-                return if POSED.contains(&prop) {
-                    self.declare(Prop::Static(Declaration::Pose(prop, value)))
-                } else {
-                    self
-                };
-            }
-            value => value,
-        };
-        self.bind(value, move |value| Op::LayerProp(prop, value))
-    }
-
     fn apply_effect(self, slot: EffectSlot, effect: Prop<Option<EffectInstance>>) -> Self {
         self.layer()
             .bind(effect, move |effect| Op::Effect(slot, effect))
@@ -572,26 +555,6 @@ impl Div {
         };
         self.spec.extras().listeners.push((on, Rc::new(listener)));
         self
-    }
-
-    pub fn translate_x<T>(self, value: impl IntoProp<MotionProp, T>) -> Self {
-        self.layer_prop(LayerProp::TranslateX, value)
-    }
-
-    pub fn translate_y<T>(self, value: impl IntoProp<MotionProp, T>) -> Self {
-        self.layer_prop(LayerProp::TranslateY, value)
-    }
-
-    pub fn scale<T>(self, value: impl IntoProp<MotionProp, T>) -> Self {
-        self.layer_prop(LayerProp::Scale, value)
-    }
-
-    pub fn rotate<T>(self, value: impl IntoProp<MotionProp, T>) -> Self {
-        self.layer_prop(LayerProp::Rotate, value)
-    }
-
-    pub fn opacity<T>(self, value: impl IntoProp<MotionProp, T>) -> Self {
-        self.layer_prop(LayerProp::Opacity, value)
     }
 
     pub fn on_activate(mut self, f: impl Fn() + 'static) -> Self {
@@ -834,7 +797,7 @@ impl Scrollable for Div {
 
 impl Styled for Div {
     fn declare(self, declaration: Prop<Declaration>) -> Self {
-        self.write(declaration, |declaration| Some(Op::Style(declaration)))
+        self.bind(declaration, Op::Style)
     }
 
     fn restyle(mut self, state: StyleState, delta: StyleDelta) -> Self {

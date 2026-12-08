@@ -416,17 +416,11 @@ impl Ui {
     }
 
     fn settle_layout(&mut self) {
-        if !self.timed(|t| &mut t.layout, Ui::layout) {
-            self.tree.clear_pending_scroll();
-            return;
-        }
-        self.timed(|t| &mut t.publish, Ui::publish);
-        self.timed(|t| &mut t.flush, Ui::flush);
-        for pass in 1..=MAX_RELAYOUTS {
+        for pass in 0..=MAX_RELAYOUTS {
             if !self.timed(|t| &mut t.layout, Ui::layout) {
                 break;
             }
-            self.tree.stats.relayouts += 1;
+            self.tree.stats.relayouts += u64::from(pass > 0);
             self.timed(|t| &mut t.publish, Ui::publish);
             self.timed(|t| &mut t.flush, Ui::flush);
             if pass == MAX_RELAYOUTS && self.tree.dirty().needs_layout() {

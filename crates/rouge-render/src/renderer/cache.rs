@@ -1,10 +1,11 @@
 use super::Area;
 use crate::gpu::create_texture;
 use crate::image::{ImageData, ImageFormat};
-use crate::scene::{DrawList, Instance};
+use crate::scene::{DrawList, DrawLists, Instance, ListKey};
 use bytemuck::cast_slice;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::{Hash, Hasher};
+use std::mem::replace;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindingResource, Buffer,
     BufferDescriptor, BufferUsages, CommandEncoderDescriptor, Device, Extent3d, Origin3d, Queue,
@@ -152,6 +153,7 @@ impl Textures {
 }
 
 struct Slot {
+    key: Option<ListKey>,
     start: u32,
     capacity: u32,
     revision: u64,
@@ -163,6 +165,7 @@ pub(super) struct Instances {
     used: u64,
     slots: FxHashMap<u64, Slot>,
     free: FxHashMap<u32, Vec<u32>>,
+    swept: u64,
 }
 
 impl Instances {
@@ -172,6 +175,7 @@ impl Instances {
             used: 0,
             slots: FxHashMap::default(),
             free: FxHashMap::default(),
+            swept: 0,
         }
     }
 
@@ -191,11 +195,15 @@ impl Instances {
         self.slots.values().map(|slot| slot.used)
     }
 
-    pub(super) fn release(&mut self, lists: &[u64]) {
-        for id in lists {
-            if let Some(slot) = self.slots.remove(id) {
-                self.free.entry(slot.capacity).or_default().push(slot.start);
-            }
+    pub(super) fn sweep(&mut self, lists: &DrawLists) {
+        if replace(&mut self.swept, lists.removed()) == lists.removed() {
+            return;
+        }
+        let dead = |id: &u64, slot: &mut Slot| {
+            (slot.key).is_some_and(|key| lists.get(key).is_none_or(|list| list.id() != *id))
+        };
+        for (_, slot) in self.slots.extract_if(dead) {
+            self.free.entry(slot.capacity).or_default().push(slot.start);
         }
     }
 
@@ -203,11 +211,11 @@ impl Instances {
         &mut self,
         device: &Device,
         queue: &Queue,
-        list: &DrawList,
+        (key, list): (ListKey, &DrawList),
         frame: Stamp,
         touched: &mut usize,
     ) -> (u32, u64) {
-        let slot = (list.id(), list.revision());
+        let slot = (Some(key), list.id(), list.revision());
         self.upload(device, queue, slot, list.instances(), frame, touched)
     }
 
@@ -225,7 +233,7 @@ impl Instances {
         self.upload(
             device,
             queue,
-            (QUADS, hasher.finish()),
+            (None, QUADS, hasher.finish()),
             quads,
             frame,
             touched,
@@ -236,7 +244,7 @@ impl Instances {
         &mut self,
         device: &Device,
         queue: &Queue,
-        (id, revision): (u64, u64),
+        (key, id, revision): (Option<ListKey>, u64, u64),
         instances: &[Instance],
         frame: Stamp,
         touched: &mut usize,
@@ -265,6 +273,7 @@ impl Instances {
         let offset = u64::from(start) * Instance::SIZE;
         queue.write_buffer(&self.buffer, offset, bytes);
         let slot = Slot {
+            key,
             start,
             capacity,
             revision,

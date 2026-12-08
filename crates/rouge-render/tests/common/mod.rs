@@ -199,7 +199,6 @@ impl Canvas {
         effects: &[EffectDraw],
         commands: &[Command],
     ) -> RenderStats {
-        self.headless.release_lists(&self.lists.take_retired());
         let scene = Scene {
             nodes,
             effects,

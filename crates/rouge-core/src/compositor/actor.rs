@@ -350,10 +350,6 @@ impl CompositorActor {
             }
         }
         (window.compositor).apply(commit.layers, commit.content, &mut self.surfaces);
-        let retired = window.compositor.retired();
-        if let Some(renderer) = &mut window.renderer {
-            renderer.release_lists(&retired);
-        }
         window.clear = commit.clear.unwrap_or(window.clear);
         let (size, scale) = (
             commit.size.unwrap_or(window.size),

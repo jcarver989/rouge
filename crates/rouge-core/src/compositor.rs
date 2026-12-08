@@ -170,10 +170,6 @@ impl Compositor {
         self.emitted
     }
 
-    pub(crate) fn retired(&mut self) -> Vec<u64> {
-        self.lists.take_retired()
-    }
-
     pub(crate) fn apply(
         &mut self,
         layers: LayerDelta,

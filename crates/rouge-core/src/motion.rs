@@ -310,6 +310,16 @@ pub enum MotionProp {
     Mapped(MappedMotion),
 }
 
+impl MotionProp {
+    pub(crate) fn binding(self) -> Option<(MotionId, MotionMap)> {
+        match self {
+            MotionProp::Value(_) => None,
+            MotionProp::Motion(motion) => Some((motion.id(), MotionMap::IDENTITY)),
+            MotionProp::Mapped(mapped) => Some(mapped.binding()),
+        }
+    }
+}
+
 impl PropFrom<MappedMotion> for MotionProp {
     fn prop_from(value: MappedMotion) -> Self {
         MotionProp::Mapped(value)

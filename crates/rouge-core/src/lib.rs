@@ -38,8 +38,8 @@ mod window;
 
 pub use anchor::{Anchor, anchor};
 pub use animation::{
-    Decay, Ease, Keyframes, LayerProp, LayoutTransition, Pose, RectFence, SpanFence, Spring,
-    Timing, Tween,
+    Decay, Ease, Keyframes, LayerProp, LayoutTransition, Pose, PoseProp, RectFence, SpanFence,
+    Spring, Timing, Tween,
 };
 pub use back::on_back;
 pub use canvas::{Canvas, Continuation, Icon, Measure, Painter, TextHit, TextRun, canvas, icon};

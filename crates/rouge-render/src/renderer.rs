@@ -7,7 +7,7 @@ mod records;
 use crate::effect::{EffectDraw, same_source};
 use crate::gpu::{PipelineDesc, begin_pass, create_pipeline};
 use crate::scene::{
-    BatchTexture, Command, DrawList, Group, Instance, LayerDraw, Node, Scene, SurfaceDraw,
+    BatchTexture, Command, DrawList, Group, Instance, LayerDraw, ListKey, Node, Scene, SurfaceDraw,
 };
 use crate::surface::{AlphaMode, BufferRef, Origin, SurfaceId, Surfaces};
 use crate::{Affine, AtlasUploads, AtlasWrite, Color, Corners, Gpu, ImageFormat, Rect};
@@ -72,6 +72,7 @@ struct Frame<'a> {
     scene: Scene<'a>,
     surfaces: &'a Surfaces,
     scale: f32,
+    contents: &'a RefCell<FxHashMap<usize, Option<Summary>>>,
 }
 
 struct ResolvedLayer<'a> {
@@ -143,6 +144,15 @@ impl<'a> Frame<'a> {
     }
 
     fn content(&self, index: usize) -> Option<Summary> {
+        if let Some(known) = self.contents.borrow().get(&index) {
+            return *known;
+        }
+        let content = self.walk(index);
+        self.contents.borrow_mut().insert(index, content);
+        content
+    }
+
+    fn walk(&self, index: usize) -> Option<Summary> {
         let mut hasher = FxHasher::default();
         self.scale.to_bits().hash(&mut hasher);
         let mut bounds: Option<Rect> = None;
@@ -887,10 +897,6 @@ impl Renderer {
         self.expiry
     }
 
-    pub fn release_lists(&mut self, lists: &[u64]) {
-        self.instances.release(lists);
-    }
-
     pub fn trim(&mut self, trim: Trim) {
         let poll = match trim {
             Trim::Expired(now) => {
@@ -964,7 +970,7 @@ impl Renderer {
         }
     }
 
-    fn sync_list(&mut self, list: &DrawList) -> u32 {
+    fn sync_list(&mut self, list: (ListKey, &DrawList)) -> u32 {
         let (start, uploaded) = self.instances.sync(
             &self.device,
             &self.queue,
@@ -1102,10 +1108,12 @@ impl Renderer {
             (Some(scissor), Some(extent)) => Some(scissor.intersect(&extent)),
             (scissor, extent) => scissor.or(extent),
         };
-        if let (Some(list), Some(scissor)) =
-            (list.filter(|list| !list.is_empty()), area.scissor(bounded))
-        {
-            let start = self.sync_list(list);
+        if let (Some(list), Some(key), Some(scissor)) = (
+            list.filter(|list| !list.is_empty()),
+            draw.list,
+            area.scissor(bounded),
+        ) {
+            let start = self.sync_list((key, list));
             for batch in list.batches() {
                 if let Some(BatchTexture::Image(image)) = &batch.texture {
                     self.stats.image_bytes_uploaded += self.images.sync(
@@ -1728,10 +1736,13 @@ impl Renderer {
             origin: (0, 0),
             size: (viewport.width.max(1), viewport.height.max(1)),
         };
+        self.instances.sweep(scene.lists);
+        let contents = RefCell::default();
         let frame = Frame {
             scene,
             surfaces,
             scale: viewport.scale,
+            contents: &contents,
         };
         let mut plan = take(&mut self.plan);
         plan.begin(area);

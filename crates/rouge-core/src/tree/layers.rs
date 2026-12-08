@@ -1,11 +1,11 @@
-use super::paint::Segment;
 use super::{ElementId, Extras, Tree};
-use crate::animation::{Keyframes, LayerProp, LayoutTransition, Pose, Timing};
+use crate::animation::{Keyframes, LayoutTransition, Pose, PoseProp, Timing};
 use crate::compositor::{EffectSlot, LayerId, Lead, Leader, Link, MotionId};
-use crate::motion::{MotionOp, MotionProp};
+use crate::motion::{MotionMap, MotionOp};
 use crate::scroll::ScrollHandle;
-use crate::style::{Declaration, Dirty, POSED, REST, Style};
+use crate::style::{Dirty, REST, Style};
 use rouge_render::{Color, Corners, EffectInstance, Point, Rect, SurfaceId};
+use std::iter::successors;
 use std::mem::{replace, take};
 
 #[derive(Default)]
@@ -42,19 +42,13 @@ pub(super) struct LayerState {
     pub(super) dirty: bool,
     pub(super) frame: Option<Rect>,
     pub(super) nested: Vec<LayerRef>,
-    pub(super) segments: Vec<Segment>,
     backing: Option<(Color, Corners)>,
     linked: Option<Linked>,
     pinned: bool,
     settling: bool,
-    bound: u8,
 }
 
-impl LayerState {
-    fn held(&self) -> bool {
-        self.pinned || self.bound != 0
-    }
-}
+pub(super) type Bindings = [Option<(MotionId, MotionMap)>; 5];
 
 impl Tree {
     pub(super) fn new_layer(
@@ -80,12 +74,10 @@ impl Tree {
             dirty: true,
             frame: None,
             nested: Vec::new(),
-            segments: Vec::new(),
             backing: None,
             linked: None,
             pinned,
             settling: false,
-            bound: 0,
         }
     }
 
@@ -130,7 +122,11 @@ impl Tree {
         self.mark(Dirty::Composite);
     }
 
-    pub(super) fn sync_pose(&mut self, id: ElementId, old: &Style, fresh: bool) {
+    fn held(&self, layer: &LayerState) -> bool {
+        layer.pinned || self.layers.read().is_bound(layer.id)
+    }
+
+    pub(super) fn sync_pose(&mut self, id: ElementId, old: &Style, fresh: bool, bound: Bindings) {
         let element = &self.elements[id];
         let new = element.effective_style();
         let (pose, was) = (new.pose, if fresh { REST } else { old.pose });
@@ -142,7 +138,8 @@ impl Tree {
                 .is_some_and(|extras| extras.transition.is_some());
         let fades = new.background != old.background || new.corner_radii != old.corner_radii;
         if element.layer(Slot::Own).is_none() {
-            if new.rests() && !(animates && (fades || pose != was)) {
+            let binds = bound.iter().any(Option::is_some);
+            if !binds && new.rests() && !(animates && (fades || pose != was)) {
                 return;
             }
             let seed = self.backing_of(id, old);
@@ -155,25 +152,33 @@ impl Tree {
             );
             if let Some(layer) = self.layer_id(id, Slot::Own) {
                 let mut layers = self.layers.write();
-                for (index, prop) in POSED.into_iter().enumerate() {
+                for (index, prop) in PoseProp::ALL.into_iter().enumerate() {
                     if was[index] != REST[index] {
-                        layers.set_prop(layer, prop, was[index], false);
+                        layers.set_prop(layer, prop.layer(), was[index], false);
                     }
                 }
             }
         }
-        let Some(layer) = self.own_mut(id) else {
+        let Some(layer) = self.layer_id(id, Slot::Own) else {
             return;
         };
-        let (layer_id, bound) = (layer.id, layer.bound);
+        let mut layers = self.layers.write();
         let mut changed = false;
-        for (index, prop) in POSED.into_iter().enumerate() {
-            if pose[index] != was[index] && bound & (1 << index) == 0 {
-                let mut layers = self.layers.write();
-                layers.set_prop(layer_id, prop, pose[index], !fresh);
-                changed = true;
+        for (index, prop) in PoseProp::ALL.into_iter().enumerate() {
+            let prop = prop.layer();
+            let held = layers.binding(layer, prop);
+            match bound[index] {
+                Some(_) if held == bound[index] => continue,
+                Some((motion, map)) => layers.bind_mapped(layer, prop, motion, map),
+                None if held.is_some() => layers.set_prop(layer, prop, pose[index], true),
+                None if pose[index] != was[index] => {
+                    layers.set_prop(layer, prop, pose[index], !fresh);
+                }
+                None => continue,
             }
+            changed = true;
         }
+        drop(layers);
         if changed {
             self.mark(Dirty::Composite);
         }
@@ -181,10 +186,12 @@ impl Tree {
     }
 
     fn release_at_rest(&mut self, id: ElementId) {
-        let rests = self.elements[id].effective_style().rests();
+        let element = &self.elements[id];
+        let rests = element.effective_style().rests();
+        let held = (element.layer(Slot::Own)).is_none_or(|layer| self.held(layer));
         if let Some(layer) = self.own_mut(id)
             && rests
-            && !layer.held()
+            && !held
             && !replace(&mut layer.settling, true)
         {
             self.settling.push(id);
@@ -201,6 +208,15 @@ impl Tree {
             current = element.parent;
         }
         None
+    }
+
+    pub(super) fn lead(&self, id: ElementId) -> Option<Lead> {
+        let element = self.elements.get(id)?;
+        let layer = match element.layer(Slot::Own) {
+            Some(own) => own.id,
+            None => self.space_of(id)?.1,
+        };
+        Some(Lead(layer, element.painted))
     }
 
     fn seat_of(&self, id: ElementId) -> Option<Rect> {
@@ -304,10 +320,11 @@ impl Tree {
             else {
                 continue;
             };
+            let held = (self.elements[id].layer(Slot::Own)).is_none_or(|layer| self.held(layer));
             let Some(layer) = self.own_mut(id) else {
                 continue;
             };
-            if layer.held() || !rests {
+            if held || !rests {
                 layer.settling = false;
             } else {
                 let layer_id = layer.id;
@@ -325,7 +342,8 @@ impl Tree {
         let due = self.settling.iter().filter_map(|id| {
             let element = self.elements.get(*id)?;
             let layer = element.layer(Slot::Own)?;
-            let rests = !layer.held() && element.effective_style().rests();
+            let rests =
+                !layer.pinned && !layers.is_bound(layer.id) && element.effective_style().rests();
             rests.then(|| layers.layer_rest(layer.id).unwrap_or(now))
         });
         due.filter(|at| at.is_finite()).reduce(f64::min)
@@ -333,53 +351,6 @@ impl Tree {
 
     pub(super) fn layer_id(&self, id: ElementId, slot: Slot) -> Option<LayerId> {
         Some(self.elements.get(id)?.layer(slot)?.id)
-    }
-
-    pub(crate) fn set_layer_prop(&mut self, id: ElementId, prop: LayerProp, value: MotionProp) {
-        if !self.elements.contains_key(id) {
-            return;
-        }
-        let bit = 1 << prop as u8;
-        let (motion, map) = match value {
-            MotionProp::Motion(motion) => (motion.id(), None),
-            MotionProp::Mapped(mapped) => {
-                let (motion, map) = mapped.binding();
-                (motion, Some(map))
-            }
-            MotionProp::Value(value) => {
-                let Some(layer) = self.own_mut(id).filter(|layer| layer.bound & bit != 0) else {
-                    if POSED.contains(&prop) {
-                        self.update_style(id, Declaration::Pose(prop, value));
-                    }
-                    return;
-                };
-                layer.bound &= !bit;
-                let layer = layer.id;
-                self.elements[id].style.pose(prop, value);
-                let shown = self.varied_pose(id, prop).unwrap_or(value);
-                if let Some(resolved) = self.elements[id].resolved.as_deref_mut() {
-                    resolved.pose(prop, shown);
-                }
-                self.layers.write().set_prop(layer, prop, shown, true);
-                self.release_at_rest(id);
-                return self.mark(Dirty::Composite);
-            }
-        };
-        if self.elements[id].layer(Slot::Own).is_none() {
-            self.adopt_layer(id, LayerSpec::default(), false, self.seat_of(id), None);
-        }
-        let Some(layer) = self.own_mut(id) else {
-            return;
-        };
-        layer.bound |= bit;
-        let layer_id = layer.id;
-        let mut layers = self.layers.write();
-        match map {
-            Some(map) => layers.bind_mapped(layer_id, prop, motion, map),
-            None => layers.bind_prop(layer_id, prop, motion),
-        }
-        drop(layers);
-        self.mark(Dirty::Composite);
     }
 
     pub(crate) fn set_layer_effect(
@@ -497,29 +468,11 @@ impl Tree {
     }
 
     fn lead_of(&self, leader: ElementId, follower: ElementId) -> Option<Lead> {
-        let bounds = self.elements.get(leader)?.bounds;
-        let mut lead = None;
-        let mut current = Some(leader);
-        let mut top = leader;
-        while let Some(id) = current {
-            let element = self.elements.get(id)?;
-            if id == follower || element.hidden() {
-                return None;
-            }
-            let layer = if id == leader {
-                element.layer(Slot::Own)
-            } else {
-                element.layer(Slot::Content).or(element.layer(Slot::Own))
-            };
-            if lead.is_none()
-                && let Some(layer) = layer
-            {
-                let local = bounds.translate(Point::ZERO - element.bounds.origin);
-                lead = Some(Lead(layer.id, local));
-            }
-            (top, current) = (id, element.parent);
-        }
-        lead.filter(|_| top == self.root)
+        let mut chain = successors(Some(leader), |id| self.elements.get(*id)?.parent);
+        let top = chain.try_fold(leader, |_, id| {
+            (id != follower && !self.elements.get(id)?.hidden()).then_some(id)
+        })?;
+        self.lead(leader).filter(|_| top == self.root)
     }
 
     pub(super) fn promote(&mut self, id: ElementId, presence: Presence) {

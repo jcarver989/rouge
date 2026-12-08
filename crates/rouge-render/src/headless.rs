@@ -306,10 +306,6 @@ impl Headless {
         self.viewport = viewport;
     }
 
-    pub fn release_lists(&mut self, lists: &[u64]) {
-        self.renderer.release_lists(lists);
-    }
-
     pub fn memory(&self) -> RenderMemory {
         self.renderer.memory()
     }

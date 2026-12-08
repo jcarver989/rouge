@@ -1,6 +1,6 @@
 use crate::access::Semantics;
 use crate::anchor::Anchor;
-use crate::animation::{LayoutTransition, Pose, Timing};
+use crate::animation::{LayoutTransition, Pose, PoseProp, Timing};
 use crate::canvas::{CanvasData, HitListener};
 use crate::clipboard::{Clipboard, MemoryClipboard};
 use crate::compositor::{Layers, MotionId, SurfaceOp};
@@ -9,7 +9,7 @@ use crate::event::{Chord, Cursor, DragAxis};
 use crate::focus::FocusHandle;
 use crate::image::ImageSpec;
 use crate::keymap::Keymap;
-use crate::motion::{Clock, Motion};
+use crate::motion::{Clock, Motion, MotionProp};
 use crate::style::{Declaration, Dirty, Style, base_layout};
 use crate::surface::{StatusSink, SurfaceSpec};
 use crate::text::TextStats;
@@ -63,6 +63,7 @@ pub use geometry::PaintRegion;
 pub(crate) use layers::{LayerSpec, Presence};
 pub(crate) use layout::MeasuredRows;
 pub(crate) use paint::PaintCache;
+use paint::Segment;
 pub(crate) use scroll::ScrollSpec;
 use selection::SelectionDrag;
 pub(crate) use selection::{RowSink, RowSource, SelectionScope};
@@ -186,6 +187,7 @@ pub(crate) struct Extras {
     pub access: Option<Box<Semantics>>,
     pub transition: Option<Timing>,
     pub layout_transition: Option<LayoutTransition>,
+    pub motions: Vec<(PoseProp, MotionProp)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -453,6 +455,7 @@ pub(crate) struct Tree {
     surfaces: Vec<ElementId>,
     surface_ops: Vec<SurfaceOp>,
     surface_sinks: FxHashMap<SurfaceId, StatusSink>,
+    segments: SecondaryMap<ElementId, Vec<Segment>>,
     window_visible: bool,
     selection_scopes: Vec<ElementId>,
     revealing_edits: Vec<ElementId>,
@@ -506,6 +509,7 @@ impl Tree {
             surfaces: Vec::new(),
             surface_ops: Vec::new(),
             surface_sinks: FxHashMap::default(),
+            segments: SecondaryMap::new(),
             window_visible: true,
             selection_scopes: Vec::new(),
             revealing_edits: Vec::new(),
@@ -706,9 +710,9 @@ impl Tree {
         for element in self.elements.values_mut() {
             for layer in element.layers.iter_mut().flatten() {
                 layer.dirty = true;
-                layer.segments.clear();
             }
         }
+        self.segments.clear();
     }
 
     pub(crate) fn create_element(&mut self, mut spec: ElementSpec) -> ElementId {
