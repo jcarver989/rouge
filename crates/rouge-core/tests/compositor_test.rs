@@ -12,44 +12,19 @@ use rouge_render::{Command, RenderStats};
 use std::error::Error;
 
 #[rouge_core::test]
-fn translucent_layers_with_overlapping_content_fade_as_a_group() -> TestResult {
-    let (opacity, overlap) = (signal(0.5_f32), signal(true));
-    let mut ui = stage(move || {
-        let content = show(
-            move || overlap.get(),
-            || {
-                div()
-                    .size_full()
-                    .child(
-                        div()
-                            .absolute()
-                            .left(0.0)
-                            .top(0.0)
-                            .size(40.0)
-                            .bg(Color::RED),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(20.0)
-                            .top(0.0)
-                            .size(40.0)
-                            .bg(Color::BLUE),
-                    )
-            },
-        );
-        let card = div()
-            .absolute()
-            .left(0.0)
-            .top(0.0)
-            .w(60.0)
-            .h(40.0)
-            .layer()
-            .opacity(move || opacity.get())
-            .when(move || !overlap.get(), |style| style.bg(Color::RED))
-            .child(content);
-        div().size_full().bg(Color::WHITE).child(card)
+fn a_translucent_group_rasterizes_once_and_reuses_its_texture_as_it_fades_and_slides() -> TestResult
+{
+    let (x, opacity, overlap) = (signal(0.0), signal(1.0), signal(true));
+    let mut ui = layer_at(10.0, 10.0, move |it| {
+        let it = it.w(60.0).h(40.0).transition(LINEAR);
+        let it = it
+            .translate_x(move || x.get())
+            .opacity(move || opacity.get());
+        it.when(move || !overlap.get(), |style| style.bg(Color::RED))
+            .child(show(move || overlap.get(), overlapping))
     });
+    opacity.set(0.5);
+    ui.run(1.1);
     let stats = ui.draw()?;
     assert_eq!(
         (stats.groups, stats.group_passes),
@@ -58,32 +33,58 @@ fn translucent_layers_with_overlapping_content_fade_as_a_group() -> TestResult {
     );
     let img = ui.render()?;
     assert_near(
-        img.pixel(10, 10),
+        img.pixel(20, 20),
         [255, 127, 127, 255],
         "red at half opacity",
     );
     assert_near(
-        img.pixel(30, 10),
+        img.pixel(40, 20),
         [127, 127, 255, 255],
         "blue hides the red beneath it",
     );
-    assert_eq!(img.pixel(70, 10), WHITE);
-
+    assert_eq!(img.pixel(80, 20), WHITE);
     assert_eq!(
         ui.draw()?.group_passes,
         0,
         "an unchanged group reuses its texture"
     );
+
     opacity.set(0.25);
+    ui.run(1.1);
     assert_eq!(
-        drawn(&mut ui)?.group_passes,
+        ui.draw()?.group_passes,
         0,
         "opacity alone does not re-rasterize"
     );
-    assert_near(ui.pixel(30, 10)?, [191, 191, 255, 255], "faded further");
+    assert_near(ui.pixel(40, 20)?, [191, 191, 255, 255], "faded further");
+
+    x.set(20.0);
+    opacity.set(0.8);
+    for _ in 0..11 {
+        ui.run(0.1);
+        assert_eq!(ui.draw()?.group_passes, 0, "moved, not re-rendered");
+    }
+    assert!(!ui.is_animating());
+    let img = ui.render()?;
+    assert_eq!(img.pixel(20, 20), WHITE, "the red half left its old place");
+    assert_near(img.pixel(35, 20), [255, 51, 51, 255], "red at 0.8");
+    assert_near(img.pixel(70, 20), [51, 51, 255, 255], "blue on top");
+
+    opacity.set(0.0);
+    ui.run(1.1);
+    assert_eq!(ui.draw()?.groups, 0, "hidden");
+    opacity.set(0.5);
+    ui.run(1.1);
+    let stats = ui.draw()?;
+    assert_eq!(
+        (stats.groups, stats.group_passes),
+        (1, 0),
+        "shown again from the cache"
+    );
 
     overlap.set(false);
-    let stats = drawn(&mut ui)?;
+    ui.run(1.1);
+    let stats = ui.draw()?;
     assert_eq!(stats.groups, 0, "a single primitive cannot overlap itself");
     Ok(())
 }
@@ -555,44 +556,6 @@ fn a_fresh_outer_stage_keeps_its_inner_stage_cached() -> TestResult {
 }
 
 #[rouge_core::test]
-fn a_translucent_group_slides_fades_and_reuses_its_texture() -> TestResult {
-    let (x, opacity) = (signal(0.0), signal(1.0));
-    let mut ui = layer_at(10.0, 10.0, move |it| {
-        let it = it.w(60.0).h(40.0).transition(LINEAR).child(overlapping());
-        it.translate_x(move || x.get())
-            .opacity(move || opacity.get())
-    });
-    opacity.set(0.5);
-    ui.run(1.1);
-    assert_eq!(ui.draw()?.group_passes, 1);
-
-    x.set(20.0);
-    opacity.set(0.8);
-    for _ in 0..11 {
-        ui.run(0.1);
-        assert_eq!(ui.draw()?.group_passes, 0, "moved, not re-rendered");
-    }
-    assert!(!ui.is_animating());
-    let img = ui.render()?;
-    assert_eq!(img.pixel(20, 20), WHITE, "the red half left its old place");
-    assert_near(img.pixel(35, 20), [255, 51, 51, 255], "red at 0.8");
-    assert_near(img.pixel(70, 20), [51, 51, 255, 255], "blue on top");
-
-    opacity.set(0.0);
-    ui.run(1.1);
-    assert_eq!(ui.draw()?.groups, 0, "hidden");
-    opacity.set(0.5);
-    ui.run(1.1);
-    let stats = ui.draw()?;
-    assert_eq!(
-        (stats.groups, stats.group_passes),
-        (1, 0),
-        "shown again from the cache"
-    );
-    Ok(())
-}
-
-#[rouge_core::test]
 fn masks_can_clip_to_the_rounded_shape_or_fade_radially() -> TestResult {
     let (radii, mask) = (signal(Corners::all(10.0)), signal(Some(Mask::shape())));
     let mut ui = square(move |it| it.rounded(move || radii.get()).mask(mask));
@@ -672,15 +635,15 @@ fn blend_modes_mix_with_what_is_behind() -> TestResult {
 }
 
 #[rouge_core::test]
-fn custom_effects_supply_their_own_shader_and_uniforms() -> TestResult {
-    let x = signal(0.0);
-    let mut ui = square(move |it| {
-        let it = it.translate_x(move || x.get());
-        it.effect(Stripes {
-            period: 10.0,
-            tint: Color::BLUE,
-        })
-    });
+fn a_custom_effect_reaches_its_uniforms_and_rebuilds_commands_only_when_a_slot_changes()
+-> TestResult {
+    let (x, effect, mask) = (signal(0.0), signal(AnyEffect::none()), signal(None));
+    let mut ui = square(move |it| it.translate_x(move || x.get()).effect(effect).mask(mask));
+    ui.draw()?;
+    assert_eq!(ui.draw()?.emitted, 0, "a settled scene emits nothing");
+
+    effect.set(AnyEffect::new(stripes(Color::BLUE)));
+    assert!(drawn(&mut ui)?.emitted > 0, "adding an effect rebuilds");
     let img = ui.render()?;
     assert_eq!(img.pixel(42, 50), RED, "the first stripe keeps the content");
     assert_eq!(
@@ -691,67 +654,6 @@ fn custom_effects_supply_their_own_shader_and_uniforms() -> TestResult {
     assert_eq!(img.pixel(52, 50), RED);
     assert_eq!(img.pixel(47, 30), WHITE, "nothing outside the content");
 
-    x.set(5.0);
-    ui.advance(0.0);
-    assert_eq!(ui.pixel(47, 50)?, RED, "local coordinates follow the layer");
-    Ok(())
-}
-
-#[rouge_core::test]
-fn an_animating_layer_and_its_follower_emit_no_commands() -> TestResult {
-    let (mut ui, page) = page();
-    let first = ui.draw()?;
-    let total = ui.commands()?.len() as u32;
-    assert_eq!(first.emitted, total, "the first frame is built whole");
-    slide(&mut ui, &page)?;
-    for _ in 0..4 {
-        ui.run(0.1);
-        assert_eq!(ui.draw()?.emitted, 0, "only the node table moves");
-    }
-    ui.run(1.0);
-    assert_eq!(ui.draw()?.emitted, 0, "nor once it settles");
-    Ok(())
-}
-
-#[rouge_core::test]
-fn a_layer_draws_through_a_group_only_while_it_is_translucent() -> TestResult {
-    let (mut ui, page) = page();
-    ui.draw()?;
-    let total = ui.commands()?.len();
-    page.panel_opacity.set(0.0);
-    let grouped = drawn(&mut ui)?.emitted;
-    assert_eq!(ui.commands()?.len(), total + 1, "the panel is grouped");
-    assert_eq!(grouped, 2, "only the panel and the root are built again");
-    let hidden = ui.render()?;
-    page.panel_opacity.set(0.5);
-    assert_eq!(
-        drawn(&mut ui)?.emitted,
-        0,
-        "fading in from zero builds nothing"
-    );
-    assert!(ui.render()? != hidden, "but shows the panel");
-    page.panel_opacity.set(1.0);
-    assert_eq!(
-        drawn(&mut ui)?.emitted,
-        1,
-        "an opaque panel is drawn directly"
-    );
-    assert_eq!(ui.commands()?.len(), total);
-    assert_eq!(ui.draw()?.emitted, 0, "and stays so");
-    Ok(())
-}
-
-#[rouge_core::test]
-fn retuning_an_effect_emits_no_commands_but_adding_or_removing_one_rebuilds() -> TestResult {
-    let (effect, mask) = (signal(AnyEffect::none()), signal(None));
-    let mut ui = square(move |it| it.effect(effect).mask(mask));
-    ui.draw()?;
-    assert_eq!(ui.draw()?.emitted, 0, "a settled scene emits nothing");
-
-    effect.set(AnyEffect::new(stripes(Color::BLUE)));
-    assert!(drawn(&mut ui)?.emitted > 0, "adding an effect rebuilds");
-    assert_eq!(ui.pixel(47, 50)?, BLUE);
-
     effect.set(AnyEffect::new(stripes(Color::GREEN)));
     assert_eq!(
         drawn(&mut ui)?.emitted,
@@ -760,242 +662,217 @@ fn retuning_an_effect_emits_no_commands_but_adding_or_removing_one_rebuilds() ->
     );
     assert_eq!(ui.pixel(47, 50)?, GREEN, "but reach the pixels");
 
+    x.set(5.0);
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(47, 50)?, RED, "local coordinates follow the layer");
+
     mask.set(Some(Mask::shape()));
     assert!(drawn(&mut ui)?.emitted > 0, "another slot rebuilds");
 
     mask.set(None);
     effect.set(AnyEffect::none());
     assert!(drawn(&mut ui)?.emitted > 0, "removing effects rebuilds");
-    assert_eq!(ui.pixel(47, 50)?, RED);
+    assert_eq!(ui.pixel(52, 50)?, RED);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_page_emits_commands_only_when_a_layer_enters_or_leaves_a_group() -> TestResult {
+    let mut page = Page::mount(PageState::default());
+    let first = page.ui.draw()?;
+    let total = page.ui.commands()?.len();
+    assert_eq!(
+        first.emitted as usize, total,
+        "the first frame is built whole"
+    );
+    page.apply(SLIDE)?;
+    for _ in 0..4 {
+        page.ui.run(0.1);
+        assert_eq!(page.ui.draw()?.emitted, 0, "only the node table moves");
+    }
+    page.ui.run(1.0);
+    assert_eq!(page.ui.draw()?.emitted, 0, "nor once it settles");
+
+    page.apply(Step::Set(|s| s.panel.opacity = 0.0))?;
+    let grouped = page.ui.draw()?.emitted;
+    assert_eq!(page.ui.commands()?.len(), total + 1, "the panel is grouped");
+    assert_eq!(grouped, 2, "only the panel and the root are built again");
+    let hidden = page.ui.render()?;
+    page.apply(Step::Set(|s| s.panel.opacity = 0.5))?;
+    assert_eq!(
+        page.ui.draw()?.emitted,
+        0,
+        "fading in from zero builds nothing"
+    );
+    assert!(page.ui.render()? != hidden, "but shows the panel");
+    page.apply(Step::Set(|s| s.panel.opacity = 1.0))?;
+    assert_eq!(
+        page.ui.draw()?.emitted,
+        1,
+        "an opaque panel is drawn directly"
+    );
+    assert_eq!(page.ui.commands()?.len(), total);
+    assert_eq!(page.ui.draw()?.emitted, 0, "and stays so");
     Ok(())
 }
 
 #[rouge_core::test]
 fn effects_and_glass_mutations_match_a_fresh_build() -> TestResult {
     retained_matches_fresh(&[
-        ("add content effect on tile 5", |_, page| {
-            page.tile5_effect.set(AnyEffect::new(stripes(Color::BLUE)));
-            Ok(())
-        }),
-        ("retune content effect on tile 5", |_, page| {
-            page.tile5_effect.set(AnyEffect::new(stripes(Color::GREEN)));
-            Ok(())
-        }),
-        ("add blend mode on tile 6", |_, page| {
-            page.tile6_blend.set(Some(BlendMode::Multiply));
-            Ok(())
-        }),
-        ("retune blend mode on tile 6", |_, page| {
-            page.tile6_blend.set(Some(BlendMode::Screen));
-            Ok(())
-        }),
-        ("remove blend mode on tile 6", |_, page| {
-            page.tile6_blend.set(None);
-            Ok(())
-        }),
-        ("remove content effect on tile 5", |_, page| {
-            page.tile5_effect.set(AnyEffect::none());
-            Ok(())
-        }),
-        ("show glass over panel", |_, page| {
-            page.glass.set(true);
-            Ok(())
-        }),
-        ("recolor tile 5 under glass to green", |_, page| {
-            page.tile5_color.set(Color::GREEN);
-            Ok(())
-        }),
-        ("recolor tile 5 under glass to blue", |_, page| {
-            page.tile5_color.set(Color::BLUE);
-            Ok(())
-        }),
-        ("scroll rows beside glass", |_, page| {
-            page.scroll.scroll_to(Point::new(0.0, 60.0));
-            Ok(())
-        }),
-        ("recolor tile 10 under glass to black", |_, page| {
-            page.tile10_color.set(Color::BLACK);
-            Ok(())
-        }),
-        ("hide glass", |_, page| {
-            page.glass.set(false);
-            Ok(())
-        }),
-        ("recolor tile 5 without glass", |_, page| {
-            page.tile5_color.set(Color::GREEN);
-            Ok(())
-        }),
-        ("show glass again", |_, page| {
-            page.glass.set(true);
-            Ok(())
-        }),
+        (
+            "add content effect on tile 5",
+            Step::Set(|s| s.tile5_effect = AnyEffect::new(stripes(Color::BLUE))),
+        ),
+        (
+            "retune content effect on tile 5",
+            Step::Set(|s| s.tile5_effect = AnyEffect::new(stripes(Color::GREEN))),
+        ),
+        (
+            "add blend mode on tile 6",
+            Step::Set(|s| s.tile6_blend = Some(BlendMode::Multiply)),
+        ),
+        (
+            "retune blend mode on tile 6",
+            Step::Set(|s| s.tile6_blend = Some(BlendMode::Screen)),
+        ),
+        (
+            "remove blend mode on tile 6",
+            Step::Set(|s| s.tile6_blend = None),
+        ),
+        (
+            "remove content effect on tile 5",
+            Step::Set(|s| s.tile5_effect = AnyEffect::none()),
+        ),
+        ("show glass over panel", Step::Set(|s| s.glass = true)),
+        (
+            "recolor tile 5 under glass to green",
+            Step::Set(|s| s.tile5_color = Color::GREEN),
+        ),
+        (
+            "recolor tile 5 under glass to blue",
+            Step::Set(|s| s.tile5_color = Color::BLUE),
+        ),
+        ("scroll rows beside glass", Step::Scroll(60.0)),
+        (
+            "recolor tile 10 under glass to black",
+            Step::Set(|s| s.tile10_color = Color::BLACK),
+        ),
+        ("hide glass", Step::Set(|s| s.glass = false)),
+        (
+            "recolor tile 5 without glass",
+            Step::Set(|s| s.tile5_color = Color::GREEN),
+        ),
+        ("show glass again", Step::Set(|s| s.glass = true)),
     ])
 }
 
 #[rouge_core::test]
 fn motion_scroll_and_follower_mutations_match_a_fresh_build() -> TestResult {
     retained_matches_fresh(&[
-        ("move leader up", |_, page| {
-            page.mover_y.set(-30.0);
-            Ok(())
-        }),
-        ("slide leader", slide),
-        ("advance mid-slide", later),
-        ("nudge panel", |_, page| {
-            page.panel_x.set(4.0);
-            Ok(())
-        }),
-        ("settle slide", |ui, _| {
-            ui.run(1.0);
-            Ok(())
-        }),
-        ("relink follower above", |_, page| {
-            page.follower_y.set(-12.0);
-            Ok(())
-        }),
-        ("relink follower below", |_, page| {
-            page.follower_y.set(22.0);
-            Ok(())
-        }),
-        ("scroll rows to 60", |_, page| {
-            page.scroll.scroll_to(Point::new(0.0, 60.0));
-            Ok(())
-        }),
-        ("scroll rows to 260", |_, page| {
-            page.scroll.scroll_to(Point::new(0.0, 260.0));
-            Ok(())
-        }),
-        ("scroll rows back to 0", |_, page| {
-            page.scroll.scroll_to(Point::ZERO);
-            Ok(())
-        }),
-        ("fling scroller", fling),
-        ("advance mid-fling 1", later),
-        ("advance mid-fling 2", later),
-        ("start offscreen spin on last row", |_, page| {
-            page.spin_last_row.set(true);
-            Ok(())
-        }),
-        ("advance while spinner offscreen", later),
-        ("scroll spinner into view", |_, page| {
-            page.scroll.scroll_to(Point::new(0.0, 300.0));
-            Ok(())
-        }),
-        ("advance while spinner visible", later),
+        ("move leader up", Step::Set(|s| s.mover.y = -30.0)),
+        ("slide leader", SLIDE),
+        ("advance mid-slide", LATER),
+        ("nudge panel", Step::Set(|s| s.panel.x = 4.0)),
+        ("settle slide", Step::Run(1.0)),
+        ("relink follower above", Step::Set(|s| s.follower_y = -12.0)),
+        ("relink follower below", Step::Set(|s| s.follower_y = 22.0)),
+        ("scroll rows to 60", Step::Scroll(60.0)),
+        ("scroll rows to 260", Step::Scroll(260.0)),
+        ("scroll rows back to 0", Step::Scroll(0.0)),
+        ("fling scroller", Step::Fling),
+        ("advance mid-fling 1", LATER),
+        ("advance mid-fling 2", LATER),
+        (
+            "start offscreen spin on last row",
+            Step::Set(|s| s.rows.last_spinning = true),
+        ),
+        ("advance while spinner offscreen", LATER),
+        ("scroll spinner into view", Step::Scroll(300.0)),
+        ("advance while spinner visible", LATER),
     ])
 }
 
 #[rouge_core::test]
 fn tree_structure_and_exit_mutations_match_a_fresh_build() -> TestResult {
     retained_matches_fresh(&[
-        ("widen tile 5 content", |_, page| {
-            page.tile5_mode.set(TileMode::Wide);
-            Ok(())
-        }),
-        ("empty tile 5 content", |_, page| {
-            page.tile5_mode.set(TileMode::Empty);
-            Ok(())
-        }),
-        ("widen row 0 content", |_, page| {
-            page.row0_wide.set(true);
-            Ok(())
-        }),
-        ("add tile to panel", add_tile),
-        ("reverse panel tiles", |_, page| {
-            page.tiles.update(|tiles| tiles.reverse());
-            Ok(())
-        }),
-        ("remove tile 3", |_, page| {
-            page.tiles.update(|tiles| tiles.retain(|id| *id != 3));
-            Ok(())
-        }),
-        ("reparent tile 0 to root", |_, page| {
-            page.tile0_on_root.set(true);
-            page.tiles.update(|tiles| tiles.retain(|id| *id != 0));
-            Ok(())
-        }),
-        ("reparent tile 0 back to panel", |_, page| {
-            page.tile0_on_root.set(false);
-            page.tiles.update(|tiles| tiles.insert(0, 0));
-            Ok(())
-        }),
-        ("exit tile 0", |_, page| {
-            page.tiles.update(|tiles| tiles.retain(|id| *id != 0));
-            Ok(())
-        }),
-        ("advance mid-exit", |ui, _| {
-            ui.run(0.5);
-            Ok(())
-        }),
-        ("advance past exit", |ui, _| {
-            ui.run(0.6);
-            Ok(())
-        }),
-        ("add tile while follower tracks slide", add_tile),
-        ("slide leader after panel rebuild", slide),
-        ("advance mid-slide with follower", later),
-        ("fade tile 2 mid-slide", |_, page| {
-            page.tile2_opacity.set(0.5);
-            Ok(())
-        }),
-        ("advance after tile 2 fade", later),
+        (
+            "widen tile 5 content",
+            Step::Set(|s| s.tile5_mode = TileMode::Wide),
+        ),
+        (
+            "empty tile 5 content",
+            Step::Set(|s| s.tile5_mode = TileMode::Empty),
+        ),
+        (
+            "widen row 0 content",
+            Step::Set(|s| s.rows.first_wide = true),
+        ),
+        ("add tile to panel", ADD_TILE),
+        ("reverse panel tiles", Step::Set(|s| s.tiles.reverse())),
+        (
+            "remove tile 3",
+            Step::Set(|s| s.tiles.retain(|id| *id != 3)),
+        ),
+        (
+            "reparent tile 0 to root",
+            Step::Set(|s| {
+                s.tile0_on_root = true;
+                s.tiles.retain(|id| *id != 0);
+            }),
+        ),
+        (
+            "reparent tile 0 back to panel",
+            Step::Set(|s| {
+                s.tile0_on_root = false;
+                s.tiles.insert(0, 0);
+            }),
+        ),
+        ("exit tile 0", Step::Set(|s| s.tiles.retain(|id| *id != 0))),
+        ("advance mid-exit", Step::Run(0.5)),
+        ("advance past exit", Step::Run(0.6)),
+        ("add tile while follower tracks slide", ADD_TILE),
+        ("slide leader after panel rebuild", SLIDE),
+        ("advance mid-slide with follower", LATER),
+        (
+            "fade tile 2 mid-slide",
+            Step::Set(|s| s.tile2_opacity = 0.5),
+        ),
+        ("advance after tile 2 fade", LATER),
     ])
 }
 
 #[rouge_core::test]
 fn viewport_clip_and_recovery_mutations_match_a_fresh_build() -> TestResult {
     retained_matches_fresh(&[
-        ("fade panel to 0.5", |_, page| {
-            page.panel_opacity.set(0.5);
-            Ok(())
-        }),
-        ("fade panel to 0.0", |_, page| {
-            page.panel_opacity.set(0.0);
-            Ok(())
-        }),
-        ("restore panel opacity", |_, page| {
-            page.panel_opacity.set(1.0);
-            Ok(())
-        }),
-        ("clip scroller tightly", |_, page| {
-            page.tight_scroll_clip.set(true);
-            Ok(())
-        }),
-        ("clip grouped panel to empty corner", |_, page| {
-            page.panel_opacity.set(0.5);
-            page.panel_clipped.set(true);
-            Ok(())
-        }),
-        ("refill clipped panel", |_, page| {
-            page.panel_clipped.set(false);
-            Ok(())
-        }),
-        ("resize window to 80x60", |ui, _| {
-            let scale = ui.scale();
-            ui.resize((80, 60), scale);
-            Ok(())
-        }),
-        ("rescale window to 2x", |ui, _| {
-            let size = ui.pixel_size();
-            ui.resize(size, 2.0);
-            Ok(())
-        }),
-        ("rescale window to 1x", |ui, _| {
-            let size = ui.pixel_size();
-            ui.resize(size, 1.0);
-            Ok(())
-        }),
-        ("slide before trim", slide),
-        ("trim renderer caches", |ui, _| {
-            ui.trim_memory()?;
-            ui.run(0.1);
-            Ok(())
-        }),
-        ("reconnect gpu", |ui, _| {
-            ui.reconnect_gpu()?;
-            ui.run(0.1);
-            Ok(())
-        }),
+        ("fade panel to 0.5", Step::Set(|s| s.panel.opacity = 0.5)),
+        ("fade panel to 0.0", Step::Set(|s| s.panel.opacity = 0.0)),
+        (
+            "restore panel opacity",
+            Step::Set(|s| s.panel.opacity = 1.0),
+        ),
+        (
+            "clip scroller tightly",
+            Step::Set(|s| s.rows.clipped = true),
+        ),
+        (
+            "clip grouped panel to empty corner",
+            Step::Set(|s| {
+                s.panel.opacity = 0.5;
+                s.panel.clipped = true;
+            }),
+        ),
+        (
+            "refill clipped panel",
+            Step::Set(|s| s.panel.clipped = false),
+        ),
+        ("resize window to 80x60", Step::Resize(80, 60)),
+        ("rescale window to 2x", Step::Rescale(2.0)),
+        ("rescale window to 1x", Step::Rescale(1.0)),
+        ("slide before trim", SLIDE),
+        ("trim renderer caches", Step::Trim),
+        ("advance after trim", Step::Run(0.1)),
+        ("reconnect gpu", Step::Reconnect),
+        ("advance after reconnect", Step::Run(0.1)),
     ])
 }
 
@@ -1171,8 +1048,24 @@ fn stripes(tint: Color) -> Stripes {
 
 const TILES: usize = 16;
 const ROWS: usize = 8;
+const SLIDE: Step = Step::Set(|s| s.mover.x = 30.0);
+const LATER: Step = Step::Run(0.2);
+const ADD_TILE: Step = Step::Set(|s| {
+    let next = s.tiles.iter().max().map_or(TILES, |id| (id + 1).max(TILES));
+    s.tiles.push(next);
+});
 
-type Step = (&'static str, fn(&mut TestUi, &Page) -> TestResult);
+#[derive(Clone, Copy)]
+enum Step {
+    Set(fn(&mut PageState)),
+    Scroll(f32),
+    Run(f64),
+    Fling,
+    Resize(u32, u32),
+    Rescale(f32),
+    Trim,
+    Reconnect,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum TileMode {
@@ -1181,316 +1074,283 @@ enum TileMode {
     Empty,
 }
 
+#[derive(Clone)]
+struct PageState {
+    tiles: Vec<usize>,
+    tile0_on_root: bool,
+    tile2_opacity: f32,
+    tile5_effect: AnyEffect,
+    tile5_color: Color,
+    tile5_mode: TileMode,
+    tile6_blend: Option<BlendMode>,
+    tile10_color: Color,
+    rows: Rows,
+    mover: Point,
+    follower_y: f32,
+    panel: Panel,
+    glass: bool,
+    scroll: Point,
+    window: (u32, u32),
+    scale: f32,
+    clock: f64,
+}
+
 #[derive(Clone, Copy)]
-struct Page {
-    scroll: ScrollHandle,
-    tiles: Signal<Vec<usize>>,
-    next_tile: Signal<usize>,
-    tile5_effect: Signal<AnyEffect>,
-    tile6_blend: Signal<Option<BlendMode>>,
-    tile5_color: Signal<Color>,
-    tile10_color: Signal<Color>,
-    tile5_mode: Signal<TileMode>,
-    tile2_opacity: Signal<f32>,
-    tile0_on_root: Signal<bool>,
-    row0_wide: Signal<bool>,
-    spin_last_row: Signal<bool>,
-    mover_x: Signal<f32>,
-    mover_y: Signal<f32>,
-    follower_y: Signal<f32>,
-    panel_x: Signal<f32>,
-    panel_opacity: Signal<f32>,
-    panel_clipped: Signal<bool>,
-    tight_scroll_clip: Signal<bool>,
-    glass: Signal<bool>,
+struct Panel {
+    x: f32,
+    opacity: f32,
+    clipped: bool,
 }
 
-fn page() -> (TestUi, Page) {
-    let page = Page {
-        scroll: scroll_handle(),
-        tiles: signal((0..TILES).collect()),
-        next_tile: signal(TILES),
-        tile5_effect: signal(AnyEffect::none()),
-        tile6_blend: signal(None),
-        tile5_color: signal(Color::BLUE),
-        tile10_color: signal(Color::BLUE),
-        tile5_mode: signal(TileMode::Normal),
-        tile2_opacity: signal(1.0),
-        tile0_on_root: signal(false),
-        row0_wide: signal(false),
-        spin_last_row: signal(false),
-        mover_x: signal(0.0),
-        mover_y: signal(0.0),
-        follower_y: signal(22.0),
-        panel_x: signal(0.0),
-        panel_opacity: signal(1.0),
-        panel_clipped: signal(false),
-        tight_scroll_clip: signal(false),
-        glass: signal(false),
-    };
-    let leader = anchor();
-    let ui = stage(move || {
-        let tile_view = move |item: ReadSignal<usize>| {
-            let id = item.get_untracked();
-            let (x, y) = if id < TILES {
-                ((id % 4) as f32 * 12.0, (id / 4) as f32 * 12.0)
-            } else {
-                (36.0, 36.0)
-            };
-            let body = move || {
-                let top_color = match id {
-                    5 => page.tile5_color.get(),
-                    10 => page.tile10_color.get(),
-                    _ => Color::BLUE,
-                };
-                let mode = if id == 5 {
-                    page.tile5_mode.get()
-                } else {
-                    TileMode::Normal
-                };
-                match mode {
-                    TileMode::Normal => div()
-                        .size_full()
-                        .child(div().w(10.0).h(6.0).bg(top_color))
-                        .child(
-                            div()
-                                .absolute()
-                                .left(0.0)
-                                .top(4.0)
-                                .w(10.0)
-                                .h(6.0)
-                                .bg(Color::RED),
-                        ),
-                    TileMode::Wide => div().size(30.0).bg(Color::GREEN),
-                    TileMode::Empty => div(),
-                }
-            };
-            let mut node = div()
-                .absolute()
-                .left(x)
-                .top(y)
-                .size(10.0)
-                .layer()
-                .child(show(
-                    move || id != 5 || page.tile5_mode.get() != TileMode::Empty,
-                    body,
-                ));
-            if id == 5 {
-                node = node.effect(page.tile5_effect);
-            }
-            if id == 6 {
-                node = node.blend(page.tile6_blend);
-            }
-            if id == 2 {
-                node = node.opacity(move || page.tile2_opacity.get());
-            }
-            node
-        };
-        let tiles = each(move || page.tiles.get(), |id| *id, tile_view)
-            .exit(Pose::new().opacity(0.0).translate_x(20.0), LINEAR);
-        let panel = div()
-            .absolute()
-            .left(0.0)
-            .top(0.0)
-            .size(48.0)
-            .layer()
-            .translate_x(move || page.panel_x.get())
-            .opacity(move || page.panel_opacity.get())
-            .when(
-                move || page.panel_clipped.get(),
-                |style| style.left(60.0).top(60.0).size(10.0).overflow_hidden(),
-            )
-            .child(tiles);
+#[derive(Clone, Copy, Default)]
+struct Rows {
+    first_wide: bool,
+    last_spinning: bool,
+    clipped: bool,
+}
 
-        let rows = (0..ROWS).map(move |index| {
-            let is_last = index == ROWS - 1;
-            let spin = spin().duration(1.0).repeat();
-            let base = div()
-                .absolute()
-                .left(0.0)
-                .top(index as f32 * 50.0)
-                .w(move || {
-                    if index == 0 && page.row0_wide.get() {
-                        60.0
-                    } else {
-                        50.0
-                    }
-                })
-                .h(move || {
-                    if index == 0 && page.row0_wide.get() {
-                        30.0
-                    } else {
-                        20.0
-                    }
-                })
-                .bg(Color::GREEN)
-                .layer();
-            if is_last {
-                div()
-                    .size_full()
-                    .child(show(
-                        move || !page.spin_last_row.get(),
-                        move || {
-                            div()
-                                .absolute()
-                                .left(0.0)
-                                .top(index as f32 * 50.0)
-                                .w(50.0)
-                                .h(20.0)
-                                .bg(Color::GREEN)
-                                .layer()
-                        },
-                    ))
-                    .child(show(
-                        move || page.spin_last_row.get(),
-                        move || {
-                            div()
-                                .absolute()
-                                .left(0.0)
-                                .top(index as f32 * 50.0)
-                                .w(50.0)
-                                .h(20.0)
-                                .bg(Color::GREEN)
-                                .animate(spin.clone())
-                        },
-                    ))
-            } else {
-                base
-            }
-        });
-        let scroller = scroll()
-            .absolute()
-            .left(50.0)
-            .top(move || {
-                if page.tight_scroll_clip.get() {
-                    20.0
-                } else {
-                    0.0
-                }
-            })
-            .w(50.0)
-            .h(move || {
-                if page.tight_scroll_clip.get() {
-                    40.0
-                } else {
-                    100.0
-                }
-            })
-            .scroll_handle(page.scroll)
-            .child(div().w(50.0).h(400.0).children(rows));
-
-        let mover = div()
-            .absolute()
-            .left(0.0)
-            .top(60.0)
-            .size(20.0)
-            .bg(Color::RED)
-            .layer()
-            .anchor(leader)
-            .translate_x(move || page.mover_x.get())
-            .translate_y(move || page.mover_y.get())
-            .transition(LINEAR);
-
-        let follower = div()
-            .absolute()
-            .left(0.0)
-            .top(0.0)
-            .w(20.0)
-            .h(10.0)
-            .bg(Color::BLACK)
-            .linked(leader, move || Link::Offset {
+impl Default for PageState {
+    fn default() -> Self {
+        PageState {
+            tiles: (0..TILES).collect(),
+            tile0_on_root: false,
+            tile2_opacity: 1.0,
+            tile5_effect: AnyEffect::none(),
+            tile5_color: Color::BLUE,
+            tile5_mode: TileMode::Normal,
+            tile6_blend: None,
+            tile10_color: Color::BLUE,
+            rows: Rows::default(),
+            mover: Point::ZERO,
+            follower_y: 22.0,
+            panel: Panel {
                 x: 0.0,
-                y: page.follower_y.get(),
-                within: None,
-            });
-
-        let reparented = show(
-            move || page.tile0_on_root.get(),
-            || {
-                div()
-                    .absolute()
-                    .left(0.0)
-                    .top(0.0)
-                    .size(10.0)
-                    .bg(Color::BLUE)
-                    .layer()
+                opacity: 1.0,
+                clipped: false,
             },
-        );
+            glass: false,
+            scroll: Point::ZERO,
+            window: (100, 100),
+            scale: 1.0,
+            clock: 0.0,
+        }
+    }
+}
 
-        let glass = show(
-            move || page.glass.get(),
-            || {
-                div()
-                    .absolute()
-                    .left(2.0)
-                    .top(2.0)
-                    .size(44.0)
-                    .backdrop(Glass::frosted(2.0))
-            },
-        );
+struct Page {
+    ui: TestUi,
+    state: Signal<PageState>,
+    handle: ScrollHandle,
+}
 
-        div()
-            .size_full()
-            .bg(Color::WHITE)
-            .child(panel)
-            .child(scroller)
-            .child(mover)
-            .child(follower)
-            .child(reparented)
-            .child(glass)
+impl Page {
+    fn mount(at: PageState) -> Page {
+        let (width, height) = at.window;
+        let (scroll, scale, clock) = (at.scroll, at.scale, at.clock);
+        let (state, handle) = (signal(at), scroll_handle());
+        let mut ui = TestUiBuilder::default()
+            .size(width as f32 / scale, height as f32 / scale)
+            .scale(scale)
+            .build(move || page_view(state, handle));
+        handle.scroll_to(scroll);
+        ui.advance(clock);
+        Page { ui, state, handle }
+    }
+
+    fn snapshot(&self) -> PageState {
+        PageState {
+            scroll: self.handle.offset(),
+            window: self.ui.pixel_size(),
+            scale: self.ui.scale(),
+            clock: self.ui.time(),
+            ..self.state.get_untracked()
+        }
+    }
+
+    fn apply(&mut self, step: Step) -> TestResult {
+        match step {
+            Step::Set(change) => self.state.update(change),
+            Step::Scroll(y) => self.handle.scroll_to(Point::new(0.0, y)),
+            Step::Run(seconds) => self.ui.run(seconds),
+            Step::Fling => {
+                self.ui.pointer_moved(Point::new(75.0, 50.0));
+                self.ui.scroll_drag(Point::new(0.0, -30.0));
+                self.ui.advance(0.02);
+                self.ui.scroll_drag(Point::new(0.0, -30.0));
+                self.ui.scroll_release();
+            }
+            Step::Resize(width, height) => {
+                let scale = self.ui.scale();
+                self.ui.resize((width, height), scale);
+            }
+            Step::Rescale(scale) => {
+                let pixels = self.ui.pixel_size();
+                self.ui.resize(pixels, scale);
+            }
+            Step::Trim => self.ui.trim_memory()?,
+            Step::Reconnect => self.ui.reconnect_gpu()?,
+        }
+        self.ui.advance(0.0);
+        Ok(())
+    }
+}
+
+fn page_view(state: Signal<PageState>, handle: ScrollHandle) -> Div {
+    let leader = anchor();
+    let tile_view = move |item: ReadSignal<usize>| {
+        let id = item.get_untracked();
+        let (x, y) = if id < TILES {
+            ((id % 4) as f32 * 12.0, (id / 4) as f32 * 12.0)
+        } else {
+            (36.0, 36.0)
+        };
+        let color = state.select(move |state| match id {
+            5 => state.tile5_color,
+            10 => state.tile10_color,
+            _ => Color::BLUE,
+        });
+        let mode = state.select(move |state| match id {
+            5 => state.tile5_mode,
+            _ => TileMode::Normal,
+        });
+        let normal = move || {
+            let top = div().w(10.0).h(6.0).bg(color);
+            let bottom = div().absolute().top(4.0).w(10.0).h(6.0).bg(Color::RED);
+            div().size_full().child(top).child(bottom)
+        };
+        let wide = || div().size(30.0).bg(Color::GREEN);
+        let body = move || show(move || mode.get() == TileMode::Wide, wide).otherwise(normal);
+        let tile = div().absolute().left(x).top(y).size(10.0).layer();
+        let tile = tile.child(show(move || mode.get() != TileMode::Empty, body));
+        match id {
+            2 => tile.opacity(state.select(|state| state.tile2_opacity)),
+            5 => tile.effect(state.select(|state| state.tile5_effect)),
+            6 => tile.blend(state.select(|state| state.tile6_blend)),
+            _ => tile,
+        }
+    };
+    let tiles = state.select(|state| state.tiles.clone());
+    let tiles = each(move || tiles.get(), |id| *id, tile_view)
+        .exit(Pose::new().opacity(0.0).translate_x(20.0), LINEAR);
+    let panel = div()
+        .absolute()
+        .size(48.0)
+        .layer()
+        .translate_x(state.select(|state| state.panel.x))
+        .opacity(state.select(|state| state.panel.opacity))
+        .when(state.select(|state| state.panel.clipped), |style| {
+            style.left(60.0).top(60.0).size(10.0).overflow_hidden()
+        })
+        .child(tiles);
+
+    let row = |index: usize| {
+        let top = index as f32 * 50.0;
+        div().absolute().top(top).w(50.0).h(20.0).bg(Color::GREEN)
+    };
+    let wide = state.select(|state| state.rows.first_wide);
+    let rows = (0..ROWS - 1).map(move |index| {
+        let grown = move |grown, size| {
+            if index == 0 && wide.get() {
+                grown
+            } else {
+                size
+            }
+        };
+        row(index)
+            .w(move || grown(60.0, 50.0))
+            .h(move || grown(30.0, 20.0))
+            .layer()
     });
-    (ui, page)
-}
+    let spinning = state.select(|state| state.rows.last_spinning);
+    let last = div()
+        .size_full()
+        .child(show(move || !spinning.get(), move || row(ROWS - 1).layer()))
+        .child(show(
+            move || spinning.get(),
+            move || row(ROWS - 1).animate(spin().duration(1.0).repeat()),
+        ));
+    let tight = state.select(|state| state.rows.clipped);
+    let scroller = scroll()
+        .absolute()
+        .left(50.0)
+        .top(move || if tight.get() { 20.0 } else { 0.0 })
+        .w(50.0)
+        .h(move || if tight.get() { 40.0 } else { 100.0 })
+        .scroll_handle(handle)
+        .child(div().w(50.0).h(400.0).children(rows).child(last));
 
-fn slide(_: &mut TestUi, page: &Page) -> TestResult {
-    page.mover_x.set(30.0);
-    Ok(())
-}
-
-fn add_tile(_: &mut TestUi, page: &Page) -> TestResult {
-    let id = page.next_tile.get_untracked();
-    page.next_tile.set(id + 1);
-    page.tiles.update(|tiles| tiles.push(id));
-    Ok(())
-}
-
-fn later(ui: &mut TestUi, _: &Page) -> TestResult {
-    ui.run(0.2);
-    Ok(())
-}
-
-fn fling(ui: &mut TestUi, _: &Page) -> TestResult {
-    ui.pointer_moved(Point::new(75.0, 50.0));
-    ui.scroll_drag(Point::new(0.0, -30.0));
-    ui.advance(0.02);
-    ui.scroll_drag(Point::new(0.0, -30.0));
-    ui.scroll_release();
-    Ok(())
+    let mover = div()
+        .absolute()
+        .top(60.0)
+        .size(20.0)
+        .bg(Color::RED)
+        .layer()
+        .anchor(leader)
+        .translate_x(state.select(|state| state.mover.x))
+        .translate_y(state.select(|state| state.mover.y))
+        .transition(LINEAR);
+    let follower_y = state.select(|state| state.follower_y);
+    let follower = div()
+        .absolute()
+        .w(20.0)
+        .h(10.0)
+        .bg(Color::BLACK)
+        .linked(leader, move || Link::Offset {
+            x: 0.0,
+            y: follower_y.get(),
+            within: None,
+        });
+    let on_root = state.select(|state| state.tile0_on_root);
+    let reparented = show(
+        move || on_root.get(),
+        || div().absolute().size(10.0).bg(Color::BLUE).layer(),
+    );
+    let glass = state.select(|state| state.glass);
+    let glass = show(
+        move || glass.get(),
+        || {
+            let glass = div().absolute().left(2.0).top(2.0).size(44.0);
+            glass.backdrop(Glass::frosted(2.0))
+        },
+    );
+    div()
+        .size_full()
+        .bg(Color::WHITE)
+        .child(panel)
+        .child(scroller)
+        .child(mover)
+        .child(follower)
+        .child(reparented)
+        .child(glass)
 }
 
 #[track_caller]
-fn retained_matches_fresh(steps: &[Step]) -> TestResult {
-    let (mut retained, state) = page();
-    let mut before = retained.render()?;
+fn retained_matches_fresh(steps: &[(&str, Step)]) -> TestResult {
+    let mut retained = Page::mount(PageState::default());
+    let (mut settled, mut since) = (retained.snapshot(), Vec::new());
+    let mut before = retained.ui.render()?;
     let mut changed = false;
     for (index, &(name, step)) in steps.iter().enumerate() {
-        step(&mut retained, &state)?;
-        retained.advance(0.0);
-        let kept = retained.commands()?;
-        let (mut fresh, same) = page();
-        for &(_, replay) in &steps[..=index] {
-            replay(&mut fresh, &same)?;
-            fresh.advance(0.0);
+        retained.apply(step)?;
+        since.push(step);
+        if !retained.ui.is_animating() {
+            (settled, since) = (retained.snapshot(), Vec::new());
         }
-        let built = fresh.commands()?;
+        let mut fresh = Page::mount(settled.clone());
+        let replayed = since
+            .iter()
+            .filter(|step| !matches!(step, Step::Trim | Step::Reconnect));
+        for &step in replayed {
+            fresh.apply(step)?;
+        }
         assert_eq!(
-            shape(&kept),
-            shape(&built),
+            shape(retained.ui.commands()?),
+            shape(fresh.ui.commands()?),
             "the scene after step {index} ({name})"
         );
-        let image = retained.render()?;
+        let image = retained.ui.render()?;
         assert!(
-            image == fresh.render()?,
+            image == fresh.ui.render()?,
             "the pixels after step {index} ({name})"
         );
         changed |= image != before;
@@ -1500,40 +1360,18 @@ fn retained_matches_fresh(steps: &[Step]) -> TestResult {
     Ok(())
 }
 
-#[derive(Debug, PartialEq)]
-enum CommandShape {
-    Draw {
-        node: u32,
-        list: bool,
-        backdrop: Option<u32>,
-    },
-    Group {
-        node: u32,
-        effect: Option<u32>,
-        len: u32,
-    },
-    Surface {
-        node: u32,
-    },
-}
-
-fn shape(commands: &[Command]) -> Vec<CommandShape> {
-    commands
-        .iter()
-        .map(|command| match command {
-            Command::Draw(draw) => CommandShape::Draw {
-                node: draw.node,
-                list: draw.list.is_some(),
-                backdrop: draw.backdrop,
-            },
-            Command::Group(group) => CommandShape::Group {
-                node: group.node,
-                effect: group.effect,
-                len: group.len,
-            },
-            Command::Surface(surface) => CommandShape::Surface { node: surface.node },
-        })
-        .collect()
+fn shape(commands: Vec<Command>) -> Vec<(char, u32, Option<u32>, u32)> {
+    let shape = |command| match command {
+        Command::Draw(draw) => (
+            'd',
+            draw.node,
+            draw.backdrop,
+            u32::from(draw.list.is_some()),
+        ),
+        Command::Group(group) => ('g', group.node, group.effect, group.len),
+        Command::Surface(surface) => ('s', surface.node, None, 0),
+    };
+    commands.into_iter().map(shape).collect()
 }
 
 fn stage<T: View>(view: impl FnOnce() -> T) -> TestUi {
