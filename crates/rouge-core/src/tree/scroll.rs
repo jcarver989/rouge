@@ -89,7 +89,7 @@ impl Tree {
             return None;
         }
         let state = self.layers.read().scroll(layer, self.now())?;
-        let delta = state.clamp(state.offset + Point::new(0.0, travel)).y - state.offset.y;
+        let delta = state.extent.clamp(state.offset + Point::new(0.0, travel)).y - state.offset.y;
         (delta != 0.0).then_some((layer, delta))
     }
 

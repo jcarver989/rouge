@@ -4,6 +4,7 @@ use crate::anchor::Leader;
 use crate::animation::{Keyframes, LayerProp, LayoutTransition, Pose, Timing};
 use crate::compositor::{EffectSlot, LayerId, Lead, Link, MotionId};
 use crate::motion::{MotionOp, MotionProp};
+use crate::scroll::ScrollHandle;
 use crate::style::{Declaration, Dirty, POSED, REST, Style};
 use rouge_render::{Color, Corners, EffectInstance, Point, Rect, SurfaceId};
 use std::mem::{replace, take};
@@ -111,17 +112,21 @@ impl Tree {
         )
     }
 
+    fn own_mut(&mut self, id: ElementId) -> Option<&mut LayerState> {
+        self.elements.get_mut(id)?.layers[Slot::Own as usize].as_deref_mut()
+    }
+
     fn set_backing(&mut self, id: ElementId, backing: (Color, Corners)) {
-        let Some(layer) = &mut self.elements[id].layers[Slot::Own as usize] else {
+        let Some(layer) = self.own_mut(id) else {
             return;
         };
         let previous = layer.backing.replace(backing);
         if previous == Some(backing) {
             return;
         }
-        let animate = previous.is_some() && layer.frame.is_some();
+        let (layer_id, animate) = (layer.id, previous.is_some() && layer.frame.is_some());
         for (prop, value) in Pose::new().background(backing.0).rounded(backing.1).iter() {
-            self.layers.write().set_prop(layer.id, prop, value, animate);
+            self.layers.write().set_prop(layer_id, prop, value, animate);
         }
         self.mark(Dirty::Composite);
     }
@@ -158,14 +163,15 @@ impl Tree {
                 }
             }
         }
-        let Some(layer) = self.elements[id].layers[Slot::Own as usize].as_deref_mut() else {
+        let Some(layer) = self.own_mut(id) else {
             return;
         };
+        let (layer_id, bound) = (layer.id, layer.bound);
         let mut changed = false;
         for (index, prop) in POSED.into_iter().enumerate() {
-            if pose[index] != was[index] && layer.bound & (1 << index) == 0 {
+            if pose[index] != was[index] && bound & (1 << index) == 0 {
                 let mut layers = self.layers.write();
-                layers.set_prop(layer.id, prop, pose[index], !fresh);
+                layers.set_prop(layer_id, prop, pose[index], !fresh);
                 changed = true;
             }
         }
@@ -176,9 +182,8 @@ impl Tree {
     }
 
     fn release_at_rest(&mut self, id: ElementId) {
-        let element = &mut self.elements[id];
-        let rests = element.effective_style().rests();
-        if let Some(layer) = element.layers[Slot::Own as usize].as_deref_mut()
+        let rests = self.elements[id].effective_style().rests();
+        if let Some(layer) = self.own_mut(id)
             && rests
             && !layer.held()
             && !replace(&mut layer.settling, true)
@@ -289,19 +294,25 @@ impl Tree {
 
     pub(crate) fn demote_settled(&mut self) {
         for id in take(&mut self.settling) {
-            let Some(element) = self.elements.get_mut(id) else {
+            let Some(rests) = self
+                .elements
+                .get(id)
+                .map(|element| element.effective_style().rests())
+            else {
                 continue;
             };
-            let rests = element.effective_style().rests();
-            let Some(layer) = element.layers[Slot::Own as usize].as_deref_mut() else {
+            let Some(layer) = self.own_mut(id) else {
                 continue;
             };
             if layer.held() || !rests {
                 layer.settling = false;
-            } else if self.layers.read().layer_rest(layer.id).is_some() {
-                self.settling.push(id);
             } else {
-                self.demote(id);
+                let layer_id = layer.id;
+                if self.layers.read().layer_rest(layer_id).is_some() {
+                    self.settling.push(id);
+                } else {
+                    self.demote(id);
+                }
             }
         }
     }
@@ -322,11 +333,10 @@ impl Tree {
     }
 
     pub(crate) fn set_layer_prop(&mut self, id: ElementId, prop: LayerProp, value: MotionProp) {
-        let Some(element) = self.elements.get_mut(id) else {
+        if !self.elements.contains_key(id) {
             return;
-        };
+        }
         let bit = 1 << prop as u8;
-        let own = element.layers[Slot::Own as usize].as_deref_mut();
         let (motion, map) = match value {
             MotionProp::Motion(motion) => (motion.id(), None),
             MotionProp::Mapped(mapped) => {
@@ -334,13 +344,15 @@ impl Tree {
                 (motion, Some(map))
             }
             MotionProp::Value(value) => {
-                let Some(layer) = own.filter(|layer| layer.bound & bit != 0) else {
-                    let declared = Declaration::pose(prop, value);
-                    return declared.map_or((), |declared| self.update_style(id, declared));
+                let Some(layer) = self.own_mut(id).filter(|layer| layer.bound & bit != 0) else {
+                    if POSED.contains(&prop) {
+                        self.update_style(id, Declaration::Pose(prop, value));
+                    }
+                    return;
                 };
                 layer.bound &= !bit;
                 let layer = layer.id;
-                element.style.pose[prop as usize] = value;
+                self.elements[id].style.pose[prop as usize] = value;
                 let shown = self.varied_pose(id, prop).unwrap_or(value);
                 if let Some(resolved) = self.elements[id].resolved.as_deref_mut() {
                     resolved.pose[prop as usize] = shown;
@@ -350,17 +362,18 @@ impl Tree {
                 return self.mark(Dirty::Composite);
             }
         };
-        if own.is_none() {
+        if self.elements[id].layer(Slot::Own).is_none() {
             self.adopt_layer(id, LayerSpec::default(), false, self.seat_of(id), None);
         }
-        let Some(layer) = self.elements[id].layers[Slot::Own as usize].as_deref_mut() else {
+        let Some(layer) = self.own_mut(id) else {
             return;
         };
         layer.bound |= bit;
+        let layer_id = layer.id;
         let mut layers = self.layers.write();
         match map {
-            Some(map) => layers.bind_mapped(layer.id, prop, motion, map),
-            None => layers.bind_prop(layer.id, prop, motion),
+            Some(map) => layers.bind_mapped(layer_id, prop, motion, map),
+            None => layers.bind_prop(layer_id, prop, motion),
         }
         drop(layers);
         self.mark(Dirty::Composite);
@@ -393,9 +406,7 @@ impl Tree {
     }
 
     pub(crate) fn set_link(&mut self, id: ElementId, leader: Leader, link: Link) {
-        let Some(layer) = (self.elements.get_mut(id))
-            .and_then(|element| element.layers[Slot::Own as usize].as_deref_mut())
-        else {
+        let Some(layer) = self.own_mut(id) else {
             return;
         };
         let (committed, shown) = layer
@@ -446,31 +457,42 @@ impl Tree {
         };
         let shown = !element.bounds.is_empty();
         let lead = match linked.leader {
-            Leader::Scroll(handle) => Some(Lead::Scroll(handle.id())),
+            Leader::Scroll(handle) => self.scroll_lead(handle),
             Leader::Rect(rect) => self.window_lead(rect),
             Leader::Anchor(anchor) => (anchor.element())
                 .and_then(|leader| self.lead_of(leader, id))
                 .or_else(|| self.window_lead(Rect::ZERO)),
         };
-        let Some(next) = lead.map(|lead| (lead, linked.link)) else {
-            return;
-        };
-        if linked.committed != Some(next) {
-            let animate = linked.committed.is_some() && linked.shown && shown;
-            self.layers.write().set_link(layer, Some(next), animate);
+        let next = lead.map(|lead| (lead, linked.link));
+        if linked.committed != next {
+            let animate = linked.committed.is_some() && next.is_some() && linked.shown && shown;
+            self.layers.write().set_link(layer, next, animate);
             self.mark(Dirty::Composite);
         }
-        if let Some(state) = self.elements[id].layers[Slot::Own as usize].as_deref_mut() {
+        if let Some(state) = self.own_mut(id) {
             state.linked = Some(Linked {
-                committed: Some(next),
+                committed: next,
                 shown,
                 ..linked
             });
         }
     }
 
+    fn scroll_lead(&self, handle: ScrollHandle) -> Option<Lead> {
+        let &id = self.scroll_handles.get(&handle.id())?;
+        let layer = self.elements.get(id)?.layer(Slot::Content)?;
+        let size = layer.frame.unwrap_or_default().size;
+        Some(Lead(
+            layer.id,
+            Rect {
+                origin: Point::ZERO,
+                size,
+            },
+        ))
+    }
+
     fn window_lead(&self, rect: Rect) -> Option<Lead> {
-        Some(Lead::Layer(self.layer_id(self.root, Slot::Own)?, rect))
+        Some(Lead(self.layer_id(self.root, Slot::Own)?, rect))
     }
 
     fn lead_of(&self, leader: ElementId, follower: ElementId) -> Option<Lead> {
@@ -492,7 +514,7 @@ impl Tree {
                 && let Some(layer) = layer
             {
                 let local = bounds.translate(Point::ZERO - element.bounds.origin);
-                lead = Some(Lead::Layer(layer.id, local));
+                lead = Some(Lead(layer.id, local));
             }
             (top, current) = (id, element.parent);
         }
@@ -506,7 +528,7 @@ impl Tree {
         if element.layer(Slot::Own).is_none() {
             self.adopt_layer(id, LayerSpec::default(), true, self.seat_of(id), None);
         }
-        if let Some(layer) = self.elements[id].layers[Slot::Own as usize].as_deref_mut() {
+        if let Some(layer) = self.own_mut(id) {
             layer.pinned = true;
         }
         if let (Some((from, timing)), Some(layer)) = (presence.enter, self.layer_id(id, Slot::Own))

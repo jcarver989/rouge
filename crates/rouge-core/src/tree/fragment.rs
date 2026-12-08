@@ -325,6 +325,7 @@ impl Tree {
                         }
                         if self.scroll_handles.get(&handle.id()) == Some(&id) {
                             self.scroll_handles.remove(&handle.id());
+                            self.relink();
                         }
                     }
                 }

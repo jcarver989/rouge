@@ -1,49 +1,32 @@
 use crate::animation::RectFence;
 use crate::compositor::LayerModel;
-use crate::motion::{Clock, UiContext};
-use crate::view::{Patch, Queue};
+use crate::motion::UiContext;
+use crate::view::Patch;
 use rouge_reactive::{Signal, Stored, observer, on_cleanup, signal};
 use rouge_render::{Rect, Size};
 use std::cell::{Cell, RefCell};
-use std::rc::{Rc, Weak};
-
-pub(crate) struct Host {
-    layers: Weak<RefCell<LayerModel>>,
-    clock: Rc<Cell<Clock>>,
-    pub(crate) queue: Queue,
-}
-
-impl Host {
-    fn of(context: &UiContext) -> Self {
-        Host {
-            layers: context.layers(),
-            clock: context.clock(),
-            queue: context.queue(),
-        }
-    }
-}
 
 #[derive(Default)]
-pub(crate) struct Bound(RefCell<Option<Host>>);
+pub(crate) struct Bound(RefCell<Option<UiContext>>);
 
 impl Bound {
     pub(crate) fn attach(&self, context: &UiContext) {
-        *self.0.borrow_mut() = Some(Host::of(context));
+        *self.0.borrow_mut() = Some(context.clone());
     }
 
     pub(crate) fn of(context: Option<&UiContext>) -> Self {
-        Bound(RefCell::new(context.map(Host::of)))
+        Bound(RefCell::new(context.cloned()))
     }
 
-    pub(crate) fn with<T>(&self, f: impl FnOnce(&Host) -> T) -> Option<T> {
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&UiContext) -> T) -> Option<T> {
         self.0.borrow().as_ref().map(f)
     }
 
     pub(crate) fn sample<T>(&self, read: impl FnOnce(&LayerModel, f64) -> T) -> Option<T> {
-        self.with(|host| {
+        self.with(|context| {
             Some(read(
-                &host.layers.upgrade()?.borrow(),
-                host.clock.get().now(),
+                &context.layers.upgrade()?.borrow(),
+                context.clock.get().now(),
             ))
         })?
     }

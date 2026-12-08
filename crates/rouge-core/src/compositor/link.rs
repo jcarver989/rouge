@@ -76,7 +76,4 @@ impl Link {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Lead {
-    Scroll(u64),
-    Layer(LayerId, Rect),
-}
+pub struct Lead(pub LayerId, pub Rect);

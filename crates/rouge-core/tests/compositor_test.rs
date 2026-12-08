@@ -1487,7 +1487,7 @@ fn beside(mover: LayerId, y: f32) -> (Lead, Link) {
         y,
         within: None,
     };
-    (Lead::Layer(mover, Rect::new(0.0, 0.0, 20.0, 20.0)), link)
+    (Lead(mover, Rect::new(0.0, 0.0, 20.0, 20.0)), link)
 }
 
 #[track_caller]

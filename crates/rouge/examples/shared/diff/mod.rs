@@ -370,21 +370,12 @@ fn sticky_header(review: Review) -> Div {
             .with(|p| p.file_rows(review.active_file.get()));
         review.list.row_top(rows.end) - HEADER_HEIGHT
     });
-    let pushed = review.scroll.fenced_memo(move |offset| {
-        let near = edge.get() - 1.0;
-        let pushed = offset.y >= near;
-        let span = if pushed {
-            SpanFence::above(near)
-        } else {
-            SpanFence::below(near.next_down())
-        };
-        (pushed, RectFence::vertical(span))
-    });
+    let clear = review.scroll.y_below(move || edge.get() - 1.0);
     let push = memo(move || {
-        if pushed.get() {
-            (edge.get() - review.scroll.offset().y.round()).min(0.0)
-        } else {
+        if clear.get() {
             0.0
+        } else {
+            (edge.get() - review.scroll.offset().y.round()).min(0.0)
         }
     });
     let bar = move || {

@@ -36,9 +36,9 @@ impl Clock {
 
 #[derive(Clone)]
 pub(crate) struct UiContext {
-    queue: Queue,
-    layers: Weak<RefCell<LayerModel>>,
-    clock: Rc<Cell<Clock>>,
+    pub(crate) queue: Queue,
+    pub(crate) layers: Weak<RefCell<LayerModel>>,
+    pub(crate) clock: Rc<Cell<Clock>>,
 }
 
 impl UiContext {
@@ -52,18 +52,6 @@ impl UiContext {
             layers,
             clock,
         }
-    }
-
-    pub(crate) fn queue(&self) -> Queue {
-        self.queue.clone()
-    }
-
-    pub(crate) fn layers(&self) -> Weak<RefCell<LayerModel>> {
-        self.layers.clone()
-    }
-
-    pub(crate) fn clock(&self) -> Rc<Cell<Clock>> {
-        self.clock.clone()
     }
 }
 
@@ -114,7 +102,7 @@ pub fn motion(initial: f32) -> Motion {
             ..Shared::default()
         }),
     };
-    let (id, queue) = (handle.id(), context.queue());
+    let (id, queue) = (handle.id(), context.queue.clone());
     queue.push(Patch::Motion(id, MotionOp::Create(handle)));
     on_cleanup(move || queue.push(Patch::Motion(id, MotionOp::Remove)));
     handle

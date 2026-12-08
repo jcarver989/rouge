@@ -773,7 +773,7 @@ fn results(
     let rows = view! {
         <virtual_list rows={(move || entries.with(Vec::len)).keyed(move |position| (entries.with(|rows| rows[position]), revision.get()))}
              row_height=tokens::ROW_HEIGHT let:position
-             measure_rows={|| 0} underlay=spotlight(spot, snap) handle=list max_h=list_height>
+             measure_rows underlay=spotlight(spot, snap) handle=list max_h=list_height>
             {
                 let row = entries.with_untracked(|rows| rows[position]);
                 let index = row.index();

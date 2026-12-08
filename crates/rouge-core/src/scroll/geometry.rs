@@ -137,7 +137,7 @@ impl<T: VirtualSource> Source<T> {
             })
         });
         if resized || news {
-            self.apply(resized, &[], reported);
+            self.apply(resized, reported);
         }
     }
 
@@ -192,26 +192,54 @@ impl<T: VirtualSource> Source<T> {
         );
     }
 
-    fn apply(&self, forget: bool, estimates: &[(usize, f32)], reported: &[(usize, f32)]) {
+    fn prune_live(items: &[(usize, Entry<T>)], live: &mut FxHashMap<Entry<T>, f32>) {
+        if live.is_empty() {
+            return;
+        }
+        let mut kept = FxHashMap::default();
+        for (_, key) in items {
+            kept.extend(live.remove_entry(key));
+        }
+        *live = kept;
+    }
+
+    fn estimate(&self, estimates: &[(usize, f32)]) {
+        self.items
+            .with_untracked(|items| Self::prune_live(items, &mut self.live.borrow_mut()));
+        if estimates.is_empty() {
+            return;
+        }
+        self.rows.update(
+            self.scroll,
+            |_| None,
+            |heights| {
+                let mut changed = false;
+                for &(index, height) in estimates {
+                    if index < heights.count() {
+                        changed |= heights.set_estimate(index, fit(height, self.minimum));
+                    }
+                }
+                changed
+            },
+        );
+    }
+
+    fn apply(&self, forget: bool, reported: &[(usize, f32)]) {
         let mut fresh = false;
         let mounted: Vec<(usize, Entry<T>, f32)> = self.items.with_untracked(|items| {
             let mut live = self.live.borrow_mut();
-            let mut kept = FxHashMap::default();
-            for (_, key) in items {
-                kept.extend(live.remove_entry(key));
-            }
+            Self::prune_live(items, &mut live);
             for &(index, height) in reported.iter().filter(|(_, height)| *height >= 1.0) {
                 if let Ok(at) = items.binary_search_by_key(&index, |(at, _)| *at) {
-                    fresh |= kept.insert(items[at].1.clone(), height).is_none();
+                    fresh |= live.insert(items[at].1.clone(), height).is_none();
                 }
             }
-            *live = kept;
             let heights = items
                 .iter()
                 .filter_map(|(index, key)| Some((*index, key.clone(), *live.get(key)?)));
             heights.collect()
         });
-        if !forget && estimates.is_empty() && mounted.is_empty() {
+        if !forget && mounted.is_empty() {
             return;
         }
         self.rows.update(
@@ -222,11 +250,6 @@ impl<T: VirtualSource> Source<T> {
                 let mut changed = forget && heights.clear_measurements();
                 if forget {
                     placed.clear();
-                }
-                for &(index, height) in estimates {
-                    if index < heights.count() {
-                        changed |= heights.set_estimate(index, fit(height, self.minimum));
-                    }
                 }
                 for (index, key, height) in mounted {
                     if index < heights.count() {
@@ -273,23 +296,15 @@ fn follow_keys<T: VirtualSource>(source: Rc<Source<T>>, structure: Signal<u64>) 
     });
 }
 
-pub(super) fn follow_mounted<T: VirtualSource>(
-    source: Rc<Source<T>>,
-    revision: Option<Box<dyn Fn() -> u64>>,
-) {
-    let mut previous = None;
+pub(super) fn follow_mounted<T: VirtualSource>(source: Rc<Source<T>>) {
     effect(move || {
-        let current = revision.as_ref().map(|revision| revision());
-        let forget = previous
-            .replace(current)
-            .is_some_and(|before| before != current);
         let estimates: Vec<_> = source.items.with(|items| {
             let sampled = items
                 .iter()
                 .filter_map(|(index, _)| Some((*index, source.data.estimate_height(*index)?)));
             sampled.collect()
         });
-        untrack(|| source.apply(forget, &estimates, &[]));
+        untrack(|| source.estimate(&estimates));
     });
 }
 

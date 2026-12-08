@@ -111,7 +111,7 @@ impl View for CodeEditor {
             test_id: self.test_id.clone(),
         };
         let current = lines.current_line(caret);
-        let list = virtual_list(editor, ROW, move |index| lines.row(index))
+        let list = virtual_list(move || count.get(), ROW, move |index| lines.row(index))
             .handle(handle)
             .pinned(move || caret.get().into_iter().collect())
             .row_text(move |index| {

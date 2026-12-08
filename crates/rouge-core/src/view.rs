@@ -13,7 +13,7 @@ use crate::focus::FocusHandle;
 use crate::motion::{MotionOp, MotionProp, UiContext};
 use crate::prop::{AnyEffect, IntoProp, Prop, PropFrom};
 use crate::scroll::{ScrollHandle, Scrollable};
-use crate::style::{Declaration, DelegateStyle, StyleDelta, StyleState, Styled};
+use crate::style::{Declaration, DelegateStyle, POSED, StyleDelta, StyleState, Styled};
 use crate::text::{SpanStyle, TextAlign, TextStyle, TextSystem, TextWrap, WrapIndent};
 use crate::theme::{Fill, Theme};
 use crate::tree::edit::EditOp;
@@ -312,6 +312,21 @@ pub fn div() -> Div {
     Div::default()
 }
 
+macro_rules! listeners {
+    ($($name:ident($on:path, $variant:ident, $arg:ty);)*) => {
+        $(
+            #[track_caller]
+            pub fn $name(self, f: impl Fn($arg) + 'static) -> Self {
+                self.listen($on, move |event| {
+                    if let Event::$variant(event) = *event {
+                        f(event);
+                    }
+                })
+            }
+        )*
+    };
+}
+
 impl Div {
     pub fn drag_scroll_within(mut self, region: ReadSignal<Option<Rect>>) -> Self {
         self.spec.extras().drag_scroll_region = Some(region);
@@ -433,12 +448,23 @@ impl Div {
         self
     }
 
-    fn bind<T: 'static, U>(
+    fn bind<T: PartialEq + Clone + 'static, U>(
         self,
         value: impl IntoProp<T, U>,
         mut op: impl FnMut(T) -> Op + 'static,
     ) -> Self {
-        self.write(value.into_prop(), move |value| Some(op(value)))
+        match value.into_prop() {
+            Prop::Static(value) => self.write(Prop::Static(value), move |value| Some(op(value))),
+            value @ Prop::Dynamic(_) => {
+                let mut last = None;
+                self.write(value, move |value| {
+                    (last.as_ref() != Some(&value)).then(|| {
+                        last = Some(value.clone());
+                        op(value)
+                    })
+                })
+            }
+        }
     }
 
     fn write<T: 'static>(
@@ -460,26 +486,26 @@ impl Div {
     fn layer_prop<T>(self, prop: LayerProp, value: impl IntoProp<MotionProp, T>) -> Self {
         let value = match value.into_prop() {
             Prop::Static(MotionProp::Value(value)) => {
-                return match Declaration::pose(prop, value) {
-                    Some(declaration) => self.declare(Prop::Static(declaration)),
-                    None => self,
+                return if POSED.contains(&prop) {
+                    self.declare(Prop::Static(Declaration::Pose(prop, value)))
+                } else {
+                    self
                 };
             }
             value => value,
         };
-        let mut last = None;
-        self.write(value, move |value| {
-            (last.replace(value) != Some(value)).then_some(Op::LayerProp(prop, value))
-        })
+        self.bind(value, move |value| Op::LayerProp(prop, value))
     }
 
     fn apply_effect<T: 'static, U>(self, slot: EffectSlot, effect: impl IntoProp<T, U>) -> Self
     where
         AnyEffect: PropFrom<T>,
     {
-        self.layer().bind(effect, move |effect| {
-            Op::Effect(slot, AnyEffect::prop_from(effect).0)
-        })
+        let effect = effect
+            .into_prop()
+            .map(|effect| AnyEffect::prop_from(effect).0);
+        self.layer()
+            .bind(effect, move |effect| Op::Effect(slot, effect))
     }
 
     pub fn linked<T, U>(
@@ -526,139 +552,22 @@ impl Div {
         self
     }
 
-    #[track_caller]
-    pub fn on_click(self, f: impl Fn(&PointerEvent) + 'static) -> Self {
-        self.listen(On::Click, move |event| {
-            if let Event::Pointer(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_pointer_down(self, f: impl Fn(&PointerEvent) + 'static) -> Self {
-        self.listen(On::PointerDown, move |event| {
-            if let Event::Pointer(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_pointer_up(self, f: impl Fn(&PointerEvent) + 'static) -> Self {
-        self.listen(On::PointerUp, move |event| {
-            if let Event::Pointer(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_pointer_move(self, f: impl Fn(&PointerEvent) + 'static) -> Self {
-        self.listen(On::PointerMove, move |event| {
-            if let Event::Pointer(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_key_down(self, f: impl Fn(&KeyEvent) + 'static) -> Self {
-        self.listen(On::KeyDown, move |event| {
-            if let Event::Key(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_key_up(self, f: impl Fn(&KeyEvent) + 'static) -> Self {
-        self.listen(On::KeyUp, move |event| {
-            if let Event::Key(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_focus(self, f: impl Fn(&FocusEvent) + 'static) -> Self {
-        self.listen(On::Focus, move |event| {
-            if let Event::Focus(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_blur(self, f: impl Fn(&FocusEvent) + 'static) -> Self {
-        self.listen(On::Blur, move |event| {
-            if let Event::Focus(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_hover(self, f: impl Fn(bool) + 'static) -> Self {
-        self.listen(On::Hover, move |event| {
-            if let Event::Hover(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_press(self, f: impl Fn(bool) + 'static) -> Self {
-        self.listen(On::Press, move |event| {
-            if let Event::Press(down) = *event {
-                f(down);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_ime(self, f: impl Fn(&ImeEvent) + 'static) -> Self {
-        self.listen(On::Ime, move |event| {
-            if let Event::Ime(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_drag(self, f: impl Fn(&DragEvent) + 'static) -> Self {
-        self.listen(On::Drag, move |event| {
-            if let Event::Drag(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_scroll(self, f: impl Fn(&ScrollEvent) + 'static) -> Self {
-        self.listen(On::Scroll, move |event| {
-            if let Event::Scroll(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_pinch(self, f: impl Fn(&PinchEvent) + 'static) -> Self {
-        self.listen(On::Pinch, move |event| {
-            if let Event::Pinch(event) = *event {
-                f(event);
-            }
-        })
-    }
-
-    #[track_caller]
-    pub fn on_file_drop(self, f: impl Fn(&FileDropEvent) + 'static) -> Self {
-        self.listen(On::FileDrop, move |event| {
-            if let Event::FileDrop(event) = *event {
-                f(event);
-            }
-        })
+    listeners! {
+        on_click(On::Click, Pointer, &PointerEvent);
+        on_pointer_down(On::PointerDown, Pointer, &PointerEvent);
+        on_pointer_up(On::PointerUp, Pointer, &PointerEvent);
+        on_pointer_move(On::PointerMove, Pointer, &PointerEvent);
+        on_key_down(On::KeyDown, Key, &KeyEvent);
+        on_key_up(On::KeyUp, Key, &KeyEvent);
+        on_focus(On::Focus, Focus, &FocusEvent);
+        on_blur(On::Blur, Focus, &FocusEvent);
+        on_hover(On::Hover, Hover, bool);
+        on_press(On::Press, Press, bool);
+        on_ime(On::Ime, Ime, &ImeEvent);
+        on_drag(On::Drag, Drag, &DragEvent);
+        on_scroll(On::Scroll, Scroll, &ScrollEvent);
+        on_pinch(On::Pinch, Pinch, &PinchEvent);
+        on_file_drop(On::FileDrop, FileDrop, &FileDropEvent);
     }
 
     #[track_caller]
@@ -787,7 +696,7 @@ impl Div {
         self.access(hidden, AccessOp::Hidden)
     }
 
-    pub(crate) fn access<T: 'static, U>(
+    pub(crate) fn access<T: PartialEq + Clone + 'static, U>(
         mut self,
         value: impl IntoProp<T, U>,
         op: fn(T) -> AccessOp,
@@ -901,11 +810,7 @@ impl Div {
     }
 
     pub fn layout_transition<T>(self, transition: impl IntoProp<LayoutTransition, T>) -> Self {
-        let mut last = None;
-        self.write(transition.into_prop(), move |transition| {
-            (last.replace(transition) != Some(transition))
-                .then_some(Op::LayoutTransition(transition))
-        })
+        self.bind(transition, Op::LayoutTransition)
     }
 
     pub fn animate(mut self, keyframes: Keyframes) -> Self {
@@ -1105,7 +1010,7 @@ impl Text {
         Text(self.0.access_hidden(hidden))
     }
 
-    pub(crate) fn text_prop<T: 'static, U>(
+    pub(crate) fn text_prop<T: PartialEq + Clone + 'static, U>(
         self,
         value: impl IntoProp<T, U>,
         op: fn(T) -> TextOp,

@@ -1,4 +1,3 @@
-use rouge_editor::Editor;
 use rouge_reactive::{KeyedList, ReadSignal, Signal};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -137,22 +136,6 @@ impl<T: 'static> VirtualSource for Signal<Vec<T>> {
 impl<T: 'static> VirtualItems<T> for Signal<Vec<T>> {
     fn with_item<U>(&self, index: usize, f: impl FnOnce(&T) -> U) -> Option<U> {
         self.read_only().with_item(index, f)
-    }
-}
-
-impl VirtualSource for Signal<Editor> {
-    type Key = usize;
-
-    fn len(&self) -> usize {
-        self.with(|editor| editor.document().block_count())
-    }
-
-    fn key(&self, index: usize) -> Option<usize> {
-        Some(index)
-    }
-
-    fn index_of(&self, key: &usize) -> Option<usize> {
-        Some(*key)
     }
 }
 

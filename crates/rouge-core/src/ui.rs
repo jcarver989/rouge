@@ -1573,7 +1573,7 @@ impl Ui {
             tree.layers
                 .read()
                 .scroll(**layer, tree.now())
-                .is_some_and(|s| s.clamp(s.offset + by) != s.offset)
+                .is_some_and(|s| s.extent.clamp(s.offset + by) != s.offset)
         };
         targets
             .iter()

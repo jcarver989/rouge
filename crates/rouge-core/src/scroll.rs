@@ -97,7 +97,7 @@ impl ScrollHandle {
     pub fn extent(&self) -> ScrollExtent {
         self.shared.read(
             |shared| &shared.extent,
-            |shared| shared.state().map_or_default(|state| state.extent()),
+            |shared| shared.state().map_or_default(|state| state.extent),
         )
     }
 
@@ -117,8 +117,10 @@ impl ScrollHandle {
     }
 
     #[track_caller]
-    pub fn y_below(&self, threshold: f32) -> Memo<bool> {
+    pub fn y_below<T>(&self, threshold: impl IntoProp<f32, T>) -> Memo<bool> {
+        let threshold = threshold.into_prop();
         self.fenced_memo(move |offset| {
+            let threshold = threshold.get();
             let below = offset.y < threshold;
             let span = if below {
                 SpanFence::below(threshold.next_down())
@@ -130,8 +132,10 @@ impl ScrollHandle {
     }
 
     #[track_caller]
-    pub fn y_above(&self, threshold: f32) -> Memo<bool> {
+    pub fn y_above<T>(&self, threshold: impl IntoProp<f32, T>) -> Memo<bool> {
+        let threshold = threshold.into_prop();
         self.fenced_memo(move |offset| {
+            let threshold = threshold.get();
             let above = offset.y > threshold;
             let span = if above {
                 SpanFence::above(threshold.next_up())
@@ -206,7 +210,7 @@ impl ScrollHandle {
     pub(crate) fn publish(&self, state: ScrollState) {
         let crossed = self.shared.try_with(|shared| {
             shared.offset.publish(|| state.offset);
-            shared.extent.publish(|| state.extent());
+            shared.extent.publish(|| state.extent);
             shared.watches.cross(|| Rect {
                 origin: state.offset,
                 size: Size::ZERO,
@@ -354,7 +358,7 @@ pub struct VirtualList<T, U> {
     rows: U,
     row_height: Prop<f32>,
     row: Rc<dyn Fn(usize) -> T>,
-    measure: Option<Box<dyn Fn() -> u64>>,
+    measure: bool,
     overscan: usize,
     scroll: Option<ScrollHandle>,
     visible: Option<Signal<Range<usize>>>,
@@ -376,7 +380,7 @@ pub fn virtual_list<T: View, U: VirtualSource, V>(
         rows,
         row_height: row_height.into_prop(),
         row: Rc::new(children),
-        measure: None,
+        measure: false,
         overscan: OVERSCAN,
         scroll: None,
         visible: None,
@@ -389,8 +393,8 @@ pub fn virtual_list<T: View, U: VirtualSource, V>(
 }
 
 impl<T, U> VirtualList<T, U> {
-    pub fn measure_rows(mut self, layout_revision: impl Fn() -> u64 + 'static) -> Self {
-        self.measure = Some(Box::new(layout_revision));
+    pub fn measure_rows(mut self) -> Self {
+        self.measure = true;
         self
     }
 
@@ -507,11 +511,11 @@ impl<T: View, U: VirtualSource> View for VirtualList<T, U> {
                 })
             })
         };
-        let measuring = self.measure.is_some();
+        let measuring = self.measure;
         let shared = Source::new(source, count, items, rows.clone(), scroll, measuring);
         let shared = Rc::new(shared);
         follow_structure(shared.clone(), self.row_height);
-        follow_mounted(shared.clone(), self.measure);
+        follow_mounted(shared.clone());
         let frame = handle.map(|handle| attach(handle, &rows, range, measuring, shared.clone()));
         if let (Some(following), Some(handle)) = (follow, handle) {
             follow_end(handle, count, following);

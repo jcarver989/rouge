@@ -45,25 +45,7 @@ impl ScrollExtent {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ScrollState {
     pub(crate) offset: Point,
-    pub(crate) viewport: Size,
-    pub(crate) content: Size,
-}
-
-impl ScrollState {
-    pub(crate) fn extent(&self) -> ScrollExtent {
-        ScrollExtent {
-            viewport: self.viewport,
-            content: self.content,
-        }
-    }
-
-    pub(crate) fn max_offset(&self) -> Point {
-        self.extent().max_offset()
-    }
-
-    pub(crate) fn clamp(&self, offset: Point) -> Point {
-        self.extent().clamp(offset)
-    }
+    pub(crate) extent: ScrollExtent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -275,8 +257,6 @@ pub(crate) struct Layer {
     pub(crate) effects: BTreeMap<EffectSlot, Applied>,
     pub(crate) nested: Vec<Nested>,
     pub(crate) orphans: Vec<LayerId>,
-    sources: Vec<u64>,
-    animating: bool,
 }
 
 impl Layer {
@@ -350,9 +330,6 @@ pub struct LayerModel {
     motions: FxHashMap<MotionId, f32>,
     tracks: BTreeMap<Key, Track>,
     root: Option<LayerId>,
-    animating: Vec<LayerId>,
-    moving: Vec<MotionId>,
-    sources: FxHashMap<u64, LayerId>,
     surface_layers: usize,
     settles: Option<f64>,
     dirty: bool,
@@ -379,9 +356,7 @@ impl LayerModel {
             .chain(tracked)
             .collect();
         for (id, layer) in delta.layers {
-            let new = layer
-                .as_ref()
-                .map(|layer| (layer.core.surface, layer.sources.clone()));
+            let surface = layer.as_ref().and_then(|layer| layer.core.surface);
             let old = if let Some(layer) = layer {
                 if self.layers.get(id).is_none_or(|old| old.reshapes(&layer)) {
                     changes.reshaped.push(id);
@@ -393,18 +368,8 @@ impl LayerModel {
                 self.forget(id);
                 self.layers.remove(id)
             };
-            let (surface, sources) = new.unwrap_or_default();
-            let (was, old_sources) =
-                old.map_or((None, Vec::new()), |old| (old.core.surface, old.sources));
+            let was = old.and_then(|old| old.core.surface);
             self.resurface(was, surface, &mut changes);
-            for key in old_sources {
-                if self.sources.get(&key) == Some(&id) {
-                    self.sources.remove(&key);
-                }
-            }
-            for key in sources {
-                self.sources.insert(key, id);
-            }
         }
         for (id, core) in delta.cores {
             if let Some(layer) = self.layers.get_mut(id) {
@@ -481,7 +446,7 @@ impl LayerModel {
     }
 
     pub fn is_animating(&self) -> bool {
-        !self.animating.is_empty() || !self.moving.is_empty()
+        self.tracks.values().any(|track| track.end().is_some())
     }
 
     pub(super) fn has_motion(&self, id: MotionId) -> bool {
@@ -565,7 +530,7 @@ impl LayerModel {
     }
 
     pub fn scroll_extent(&self, id: LayerId) -> Option<ScrollExtent> {
-        Some(self.layers.get(id)?.core.scroll?.extent())
+        Some(self.layers.get(id)?.core.scroll?.extent)
     }
 
     pub fn world_transform(&self, id: LayerId, at: f64) -> Option<Affine> {
@@ -575,15 +540,13 @@ impl LayerModel {
     fn world(&self, id: LayerId, at: f64, depth: u8) -> Option<Affine> {
         let mut transform = Affine::IDENTITY;
         let mut current = Some(id);
-        let mut found = false;
         while let Some(layer_id) = current {
             let layer = self.layers.get(layer_id)?;
-            found = true;
             let pose = self.posed(layer_id, layer, at, depth).pose;
             transform = transform.then(&layer.local(&pose));
             current = layer.core.parent;
         }
-        found.then_some(transform)
+        Some(transform)
     }
 
     pub(crate) fn transform_rect(&self, steps: &[(LayerId, Rect)], rect: Rect, at: f64) -> Rect {
@@ -603,23 +566,19 @@ impl LayerModel {
 
     fn moving_within(&self, id: LayerId, depth: u8) -> bool {
         self.layers.get(id).is_some_and(|layer| {
-            layer.animating
-                || tracks_of(&self.tracks, id).any(
-                    |(_, track)| matches!(track, Track::Bound(motion, _) if self.is_moving(*motion)),
-                )
-                || layer
-                    .core
-                    .link
-                    .filter(|_| depth < LINK_DEPTH)
-                    .is_some_and(|(lead, _)| self.lead_moving(lead, depth + 1))
+            tracks_of(&self.tracks, id).any(|(_, track)| match track {
+                Track::Bound(motion, _) => self.is_moving(*motion),
+                _ => track.end().is_some(),
+            }) || layer
+                .core
+                .link
+                .filter(|_| depth < LINK_DEPTH)
+                .is_some_and(|(lead, _)| self.lead_moving(lead, depth + 1))
         })
     }
 
-    fn lead_moving(&self, lead: Lead, depth: u8) -> bool {
-        let mut current = match lead {
-            Lead::Scroll(key) => self.sources.get(&key).copied(),
-            Lead::Layer(layer, _) => Some(layer),
-        };
+    fn lead_moving(&self, Lead(layer, _): Lead, depth: u8) -> bool {
+        let mut current = Some(layer);
         while let Some(id) = current {
             if self.moving_within(id, depth) {
                 return true;
@@ -710,15 +669,12 @@ impl LayerModel {
     }
 
     fn follow(&self, layer: &Layer, at: f64, depth: u8) -> Point {
-        let Some((lead, link)) = layer.core.link.filter(|_| depth < LINK_DEPTH) else {
+        let Some((Lead(source, rect), link)) = layer.core.link.filter(|_| depth < LINK_DEPTH)
+        else {
             return Point::ZERO;
         };
         if !link.is_spatial() {
-            let source = match lead {
-                Lead::Scroll(key) => self.sources.get(&key).copied(),
-                Lead::Layer(id, _) => Some(id),
-            };
-            let scroll = source.and_then(|source| self.scroll_offset(source, at));
+            let scroll = self.scroll_offset(source, at);
             return scroll.map_or(Point::ZERO, |scroll| link.scrolled(scroll));
         }
         let local = (layer.core.parent)
@@ -726,14 +682,9 @@ impl LayerModel {
             .unwrap_or(Affine::IDENTITY)
             .inverse()
             .unwrap_or(Affine::IDENTITY);
-        let target = match lead {
-            Lead::Layer(id, rect) => self
-                .world(id, at, depth + 1)
-                .map(|world| world.apply_rect(&rect)),
-            Lead::Scroll(key) => (self.sources.get(&key))
-                .and_then(|id| Some((self.world(*id, at, depth + 1)?, self.layers.get(*id)?)))
-                .map(|(world, source)| world.apply_rect(&source.bounds())),
-        };
+        let target = self
+            .world(source, at, depth + 1)
+            .map(|world| world.apply_rect(&rect));
         let target = local.apply_rect(&target.unwrap_or(Rect::ZERO));
         let frame = layer.core.frame.unwrap_or_default();
         link.origin(target, frame.size) - frame.origin
@@ -960,12 +911,13 @@ impl LayerModel {
         running
     }
 
-    fn glide(&mut self, id: LayerId, axis: usize, delta: f32, timing: Timing) -> bool {
-        delta != 0.0
-            && self.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
+    fn glide(&mut self, id: LayerId, axis: usize, delta: f32, timing: Timing) {
+        if delta != 0.0 {
+            self.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
                 flip.shift(delta, at);
                 flip.animate_to(0.0, timing, at);
-            })
+            });
+        }
     }
 
     fn mark(&mut self, id: LayerId, whole: bool) {
@@ -978,26 +930,16 @@ impl LayerModel {
         self.mark(id, whole);
     }
 
-    fn update(&mut self, id: LayerId, f: impl FnOnce(&mut Self, f64) -> bool) {
+    fn update(&mut self, id: LayerId, f: impl FnOnce(&mut Self, f64)) {
         if !self.layers.contains_key(id) {
             return;
         }
-        let moving = f(self, self.now);
+        f(self, self.now);
         self.touch(id, false);
-        if moving
-            && let Some(layer) = self.layers.get_mut(id)
-            && !layer.animating
-        {
-            layer.animating = true;
-            self.animating.push(id);
-        }
     }
 
     fn edit(&mut self, id: LayerId, f: impl FnOnce(&mut Core)) {
-        self.update(id, |model, _| {
-            f(&mut model.layers[id].core);
-            false
-        });
+        self.update(id, |model, _| f(&mut model.layers[id].core));
     }
 
     fn bake(&mut self, id: LayerId, keyframes: &Keyframes, progress: f32) {
@@ -1030,7 +972,7 @@ impl LayerModel {
                     Some(timing) => curve.animate_to(value, timing, at),
                     None => *curve = Animated::new(value),
                 },
-            )
+            );
         });
     }
 
@@ -1048,7 +990,6 @@ impl LayerModel {
         self.update(id, |model, _| {
             let key = Key::Layer(id, Channel::Prop(prop));
             model.put(key, Some(Track::Bound(motion, map)));
-            false
         });
     }
 
@@ -1065,7 +1006,6 @@ impl LayerModel {
             let start = keyframes.start(at);
             let key = Key::Layer(id, Channel::Keyframes);
             model.put(key, Some(Track::Keyframes(keyframes, start)));
-            true
         });
     }
 
@@ -1081,14 +1021,12 @@ impl LayerModel {
             let transition = layer.core.transition.filter(|_| animate);
             let running = (layer.effects.get(&slot).copied())
                 .filter(|applied| effect.is_some_and(|effect| applied.effect.same_shader(&effect)));
-            let mut wake = effect.is_some_and(|effect| effect.clock().is_some());
             let values = (0..EffectInstance::VALUES)
                 .map(|index| Key::Layer(id, Channel::Effect(slot, index)));
             match (running, transition, effect) {
                 (Some(_), Some(timing), Some(effect)) => {
                     for (key, target) in values.zip(*effect.values()) {
-                        wake |=
-                            model.retarget(key, |value, at| value.animate_to(target, timing, at));
+                        model.retarget(key, |value, at| value.animate_to(target, timing, at));
                     }
                 }
                 _ => {
@@ -1109,7 +1047,6 @@ impl LayerModel {
                 ambient.then_some(Track::Ambient),
             );
             model.touch(id, true);
-            wake
         });
     }
 
@@ -1122,19 +1059,6 @@ impl LayerModel {
             let was = replace(&mut model.layers[id].core.surface, surface);
             model.surface_layers += usize::from(surface.is_some());
             model.surface_layers -= usize::from(was.is_some());
-            false
-        });
-    }
-
-    pub fn set_scroll_source(&mut self, id: LayerId, key: u64) {
-        self.update(id, |model, _| {
-            model.sources.insert(key, id);
-            let sources = &mut model.layers[id].sources;
-            if !sources.contains(&key) {
-                sources.push(key);
-            }
-            model.touch(id, true);
-            false
         });
     }
 
@@ -1148,11 +1072,11 @@ impl LayerModel {
                 (core.layout_transition).filter(|_| animate && spatial(core.link) && spatial(link));
             core.link = link;
             let Some(transition) = glide else {
-                return false;
+                return;
             };
             let moved = before - model.follow(&model.layers[id], at, 0);
-            model.glide(id, 0, moved.x, transition.timing)
-                | model.glide(id, 1, moved.y, transition.timing)
+            model.glide(id, 0, moved.x, transition.timing);
+            model.glide(id, 1, moved.y, transition.timing);
         });
     }
 
@@ -1176,7 +1100,6 @@ impl LayerModel {
                     *curve = Animated::new(curve.value(at) + by);
                 });
             }
-            false
         });
     }
 
@@ -1185,13 +1108,13 @@ impl LayerModel {
             let core = &mut model.layers[id].core;
             let placed = core.frame.replace(frame).filter(|old| !old.is_empty());
             let (Some(old), Some(transition)) = (placed, core.layout_transition) else {
-                return false;
+                return;
             };
             let pinned = core.link.is_some_and(|(_, link)| link.is_spatial());
             let (moved, timing) = (old.origin - frame.origin, transition.timing);
-            let mut wake = false;
             if !pinned {
-                wake |= model.glide(id, 0, moved.x, timing) | model.glide(id, 1, moved.y, timing);
+                model.glide(id, 0, moved.x, timing);
+                model.glide(id, 1, moved.y, timing);
             }
             let sizes = [
                 (old.size.width, frame.size.width),
@@ -1199,13 +1122,12 @@ impl LayerModel {
             ];
             for (axis, (old, new)) in [2, 3].into_iter().zip(sizes) {
                 if transition.size && old > 0.0 && new > 0.0 && old != new {
-                    wake |= model.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
+                    model.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
                         flip.stretch(old / new, at);
                         flip.animate_to(1.0, timing, at);
                     });
                 }
             }
-            wake
         });
     }
 
@@ -1249,7 +1171,6 @@ impl LayerModel {
                 model.mark(child, false);
             }
             model.touch(id, true);
-            false
         });
     }
 
@@ -1265,7 +1186,6 @@ impl LayerModel {
             if let Some(scroll) = model.layers[id].core.scroll.as_mut() {
                 scroll.offset = offset(*scroll);
             }
-            false
         });
     }
 
@@ -1273,12 +1193,15 @@ impl LayerModel {
         self.update(id, |model, at| {
             let flinging = model.flinging(id);
             let scroll = model.layers[id].core.scroll.get_or_insert_default();
-            (scroll.viewport, scroll.content) = (viewport, content);
+            scroll.extent = ScrollExtent { viewport, content };
             if !flinging {
-                scroll.offset = scroll.clamp(scroll.offset);
-                return false;
+                scroll.offset = scroll.extent.clamp(scroll.offset);
+                return;
             }
-            for (key, max) in flings(id).into_iter().zip(scroll.max_offset().to_array()) {
+            for (key, max) in flings(id)
+                .into_iter()
+                .zip(scroll.extent.max_offset().to_array())
+            {
                 if model.running(key).is_some_and(|fling| fling.is_gliding(at)) {
                     model.retarget(key, |fling, at| {
                         let (offset, velocity) = fling.state(at);
@@ -1286,16 +1209,15 @@ impl LayerModel {
                     });
                 }
             }
-            model.flinging(id)
         });
     }
 
     pub fn scroll_by(&mut self, id: LayerId, delta: Point) {
-        self.scroll_rest(id, |scroll| scroll.clamp(scroll.offset + delta));
+        self.scroll_rest(id, |scroll| scroll.extent.clamp(scroll.offset + delta));
     }
 
     pub fn scroll_to(&mut self, id: LayerId, offset: Point) {
-        self.scroll_rest(id, |scroll| scroll.clamp(offset));
+        self.scroll_rest(id, |scroll| scroll.extent.clamp(offset));
     }
 
     pub fn scroll_carry(&mut self, id: LayerId, delta: Point) -> bool {
@@ -1303,10 +1225,10 @@ impl LayerModel {
         self.update(id, |model, _| {
             let scroll = model.layers[id].core.scroll;
             let Some(scroll) = scroll.filter(|_| model.flinging(id)) else {
-                return false;
+                return;
             };
             let axes = flings(id).into_iter().zip(delta.to_array());
-            for ((key, delta), max) in axes.zip(scroll.max_offset().to_array()) {
+            for ((key, delta), max) in axes.zip(scroll.extent.max_offset().to_array()) {
                 model.retarget(key, |fling, at| {
                     *fling = if fling.is_animating() {
                         carry(fling, delta, max, at)
@@ -1316,14 +1238,13 @@ impl LayerModel {
                 });
             }
             carried = true;
-            true
         });
         carried
     }
 
     pub fn scroll_drag(&mut self, id: LayerId, delta: Point) {
         self.scroll_rest(id, |scroll| {
-            let (max, viewport) = (scroll.max_offset(), scroll.viewport);
+            let (max, viewport) = (scroll.extent.max_offset(), scroll.extent.viewport);
             let pull = |offset: f32, delta: f32, max: f32, extent: f32| {
                 if max <= 0.0 {
                     return offset;
@@ -1348,15 +1269,14 @@ impl LayerModel {
     pub fn scroll_release(&mut self, id: LayerId, velocity: Point) {
         self.update(id, |model, _| {
             let Some(scroll) = model.layers[id].core.scroll else {
-                return false;
+                return;
             };
             let axes = flings(id).into_iter().zip(velocity.to_array());
-            let axes = axes.zip(scroll.max_offset().to_array());
-            axes.fold(false, |moving, ((key, velocity), max)| {
-                let fling =
-                    |fling: &mut Animated, at| *fling = release(fling.value(at), velocity, max, at);
-                model.retarget(key, fling) | moving
-            })
+            for ((key, velocity), max) in axes.zip(scroll.extent.max_offset().to_array()) {
+                model.retarget(key, |fling, at| {
+                    *fling = release(fling.value(at), velocity, max, at);
+                });
+            }
         });
     }
 
@@ -1369,30 +1289,38 @@ impl LayerModel {
                     curve.animate_to(target, timing, at);
                 });
             }
-            true
         });
     }
 
     pub fn exit(&mut self, id: LayerId, to: Pose, timing: Timing) {
-        self.update(id, |model, at| {
-            let keyed = model.put(Key::Layer(id, Channel::Keyframes), None);
-            if let Some(Track::Keyframes(keyframes, start)) = keyed {
-                model.bake(id, &keyframes, keyframes.progress((at - start).max(0.0)));
+        if !self.layers.contains_key(id) {
+            return;
+        }
+        let keyed = self.put(Key::Layer(id, Channel::Keyframes), None);
+        if let Some(Track::Keyframes(keyframes, start)) = keyed {
+            self.bake(
+                id,
+                &keyframes,
+                keyframes.progress((self.now - start).max(0.0)),
+            );
+        }
+        for prop in LayerProp::ALL {
+            let key = Key::Layer(id, Channel::Prop(prop));
+            if let Some(Track::Bound(..)) = self.tracks.get(&key) {
+                self.retarget(key, |_, _| {});
             }
-            for prop in LayerProp::ALL {
-                let key = Key::Layer(id, Channel::Prop(prop));
-                if let Some(Track::Bound(..)) = model.tracks.get(&key) {
-                    model.retarget(key, |_, _| {});
-                }
-            }
-            for (prop, value) in to.iter() {
-                model.retarget(Key::Layer(id, Channel::Prop(prop)), |curve, at| {
-                    curve.animate_to(value, timing, at);
-                });
-            }
-            model.layers[id].core.exiting = true;
-            true
-        });
+        }
+        for (prop, value) in to.iter() {
+            self.retarget(Key::Layer(id, Channel::Prop(prop)), |curve, at| {
+                curve.animate_to(value, timing, at);
+            });
+        }
+        if self.prop_curves(id).next().is_none() {
+            self.remove_subtree(id);
+        } else {
+            self.layers[id].core.exiting = true;
+            self.touch(id, false);
+        }
     }
 
     fn moved(&mut self, id: MotionId) {
@@ -1422,9 +1350,6 @@ impl LayerModel {
         }
         let moving = self.retarget(Key::Motion(id), drive);
         self.moved(id);
-        if moving && !self.moving.contains(&id) {
-            self.moving.push(id);
-        }
         moving
     }
 
@@ -1442,9 +1367,6 @@ impl LayerModel {
         self.ids.remove(id);
         self.forget(id);
         self.touch(id, true);
-        if layer.animating {
-            self.animating.retain(|animated| *animated != id);
-        }
         let parent = layer.core.parent.filter(|parent| {
             let orphans = self.layers.get_mut(*parent).map(|above| &mut above.orphans);
             orphans.is_some_and(|orphans| {
@@ -1460,11 +1382,6 @@ impl LayerModel {
             self.root = None;
         }
         self.surface_layers -= usize::from(layer.core.surface.is_some());
-        for key in &layer.sources {
-            if self.sources.get(key) == Some(&id) {
-                self.sources.remove(key);
-            }
-        }
         Some(layer)
     }
 
@@ -1494,46 +1411,28 @@ impl LayerModel {
             return;
         }
         self.now = time;
-        let leaving: Vec<LayerId> = (self.animating.iter().copied())
-            .filter(|id| {
-                let first = || tracks_of(&self.tracks, *id).filter_map(|(_, track)| track.end());
-                self.layers.get(*id).is_some_and(|layer| layer.core.exiting)
-                    && time >= first().reduce(f64::min).unwrap_or(f64::NEG_INFINITY)
-            })
-            .collect();
-        let (layers, touched) = (&mut self.layers, &mut self.touched_tracks);
-        for id in &self.animating {
-            if let Some(layer) = layers.get_mut(*id) {
-                layer.animating = false;
-            }
-        }
         let mut finished = Vec::new();
+        let mut leaving = Vec::new();
+        let (layers, touched) = (&self.layers, &mut self.touched_tracks);
         self.tracks.retain(|key, track| {
-            let done = track.done(time);
-            match (*key, track) {
-                (Key::Layer(id, _), Track::Keyframes(keyframes, _)) if done => {
+            if !track.done(time) {
+                return true;
+            }
+            touched.insert(*key);
+            if let Key::Layer(id, _) = *key {
+                if let Track::Keyframes(keyframes, _) = track {
                     finished.push((id, take(keyframes)));
                 }
-                (Key::Layer(id, _), track) if !done && track.end().is_some() => {
-                    if let Some(layer) = layers.get_mut(id) {
-                        layer.animating = true;
-                    }
+                if layers.get(id).is_some_and(|layer| layer.core.exiting) && !leaving.contains(&id)
+                {
+                    leaving.push(id);
                 }
-                _ => {}
             }
-            if done {
-                touched.insert(*key);
-            }
-            !done
+            false
         });
         for (id, keyframes) in finished {
             self.bake(id, &keyframes, 1.0);
         }
-        let (layers, tracks) = (&self.layers, &self.tracks);
-        self.animating
-            .retain(|id| layers.get(*id).is_some_and(|layer| layer.animating));
-        self.moving
-            .retain(|id| tracks.contains_key(&Key::Motion(*id)));
         for id in leaving {
             if self.prop_curves(id).next().is_none() {
                 self.remove_subtree(id);

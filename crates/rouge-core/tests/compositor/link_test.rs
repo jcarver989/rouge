@@ -49,7 +49,7 @@ fn a_link_that_leads_into_its_own_subtree_stays_finite() -> TestResult {
         .set_frame(child, Rect::new(10.0, 10.0, 20.0, 20.0));
     nest(&mut layers, root, &[follower]);
     nest(&mut layers, follower, &[child]);
-    let lead = Lead::Layer(child, Rect::new(0.0, 0.0, 20.0, 20.0));
+    let lead = Lead(child, Rect::new(0.0, 0.0, 20.0, 20.0));
     let link = below(Rect::new(10.0, 10.0, 20.0, 20.0)).link();
     layers.write().set_link(follower, Some((lead, link)), false);
     let world = layers
@@ -193,7 +193,7 @@ fn fling_scene() -> (Layers, FlingScene) {
     layers
         .write()
         .set_scroll_extent(scroller, WINDOW, Size::new(WINDOW.width, 2000.0));
-    let lead = Lead::Layer(leader, Rect::new(0.0, 0.0, 60.0, 20.0));
+    let lead = Lead(leader, Rect::new(0.0, 0.0, 60.0, 20.0));
     let link = below(LEADER).link();
     layers.write().set_link(follower, Some((lead, link)), false);
     layers

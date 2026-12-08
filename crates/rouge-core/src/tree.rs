@@ -455,6 +455,7 @@ pub(crate) struct Tree {
     surface_sinks: FxHashMap<SurfaceId, StatusSink>,
     window_visible: bool,
     selection_scopes: Vec<ElementId>,
+    revealing_edits: Vec<ElementId>,
     measured_lists: Vec<ElementId>,
     selection_drag: Option<SelectionDrag>,
     access: Option<Box<Access>>,
@@ -507,6 +508,7 @@ impl Tree {
             surface_sinks: FxHashMap::default(),
             window_visible: true,
             selection_scopes: Vec::new(),
+            revealing_edits: Vec::new(),
             measured_lists: Vec::new(),
             selection_drag: None,
             access: None,
@@ -726,7 +728,6 @@ impl Tree {
             .then(|| {
                 let layer = self.new_layer(LayerSpec::default(), true, None);
                 for handle in &scroll_handles {
-                    self.layers.write().set_scroll_source(layer.id, handle.id());
                     restored = restored.or_else(|| handle.bind(layer.id));
                 }
                 if let Some(offset) = restored {
@@ -808,8 +809,11 @@ impl Tree {
         if restored.is_some() {
             self.scrolled.push(id);
         }
-        for handle in scroll_handles {
-            self.scroll_handles.insert(handle.id(), id);
+        if !scroll_handles.is_empty() {
+            for handle in scroll_handles {
+                self.scroll_handles.insert(handle.id(), id);
+            }
+            self.relink();
         }
         id
     }

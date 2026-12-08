@@ -565,7 +565,7 @@ fn list_reveal_leaves_space_for_an_overlay_at_the_top() -> TestResult {
     let handle = virtual_list_handle();
     let mut ui = TestUi::new(move || {
         virtual_list(|| 100, 20.0, |_| div().h(20.0))
-            .measure_rows(|| 0)
+            .measure_rows()
             .handle(handle)
             .w(100.0)
             .h(100.0)
@@ -937,7 +937,7 @@ fn measured_rows_keep_the_partial_anchor_and_align_using_actual_heights() -> Tes
                 })
             },
         )
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(handle)
         .size_full()
     });
@@ -983,7 +983,7 @@ fn a_row_request_aligns_to_the_height_a_row_has_once_remounted_not_its_cached_on
             20.0,
             move |index| div().h(move || if index == 5 && tall.get() { 80.0 } else { 20.0 }),
         )
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(handle)
         .size_full()
     });
@@ -1027,7 +1027,7 @@ fn a_row_that_grows_is_measured_and_laid_out_again_before_the_frame_is_painted()
                 })
             },
         )
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(handle)
         .size_full()
     });
@@ -1045,7 +1045,7 @@ fn hiding_a_measured_list_and_showing_it_again_keeps_its_measured_heights() {
     let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
         let row = |index: usize| div().h(if index.is_multiple_of(2) { 30.0 } else { 20.0 });
         let list = virtual_list(|| 200, 20.0, row)
-            .measure_rows(|| 0)
+            .measure_rows()
             .handle(handle)
             .size_full();
         div()
@@ -1086,7 +1086,7 @@ fn a_measured_list_inside_a_row_of_another_measures_only_its_own_rows() {
                         }
                     };
                     virtual_list(|| 50, 20.0, move |index| div().h(move || height(index)))
-                        .measure_rows(|| 0)
+                        .measure_rows()
                         .handle(inner)
                         .h(90.0)
                         .into_any()
@@ -1095,7 +1095,7 @@ fn a_measured_list_inside_a_row_of_another_measures_only_its_own_rows() {
                 }
             },
         )
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(outer)
         .size_full()
     });
@@ -1116,11 +1116,7 @@ fn measuring_rows_costs_no_more_reactive_nodes_than_fixed_heights() {
             let list = virtual_list(|| 10_000, 20.0, |_| div().h(20.0))
                 .handle(handle)
                 .size_full();
-            if measuring {
-                list.measure_rows(|| 0)
-            } else {
-                list
-            }
+            if measuring { list.measure_rows() } else { list }
         });
         let built = ui.stats().reactive.nodes_created;
         handle.scroll_to_row(5_000, Align::Top);
@@ -1135,8 +1131,8 @@ fn measuring_rows_costs_no_more_reactive_nodes_than_fixed_heights() {
 }
 
 #[rouge_core::test]
-fn measured_list_reflows_wrapped_text_and_invalidates_offscreen_cache() {
-    let (revision, font) = (signal(0), signal(16.0));
+fn measured_list_reflows_wrapped_text() {
+    let font = signal(16.0);
     let handle = virtual_list_handle();
     let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
         virtual_list(
@@ -1152,7 +1148,7 @@ fn measured_list_reflows_wrapped_text_and_invalidates_offscreen_cache() {
                 }
             },
         )
-        .measure_rows(move || revision.get())
+        .measure_rows()
         .handle(handle)
         .size_full()
     });
@@ -1168,11 +1164,6 @@ fn measured_list_reflows_wrapped_text_and_invalidates_offscreen_cache() {
     handle.scroll_to_row(100, Align::Top);
     ui.update();
     assert!(handle.row_bounds(0).is_none());
-    assert!(handle.row_top(1) > 20.0);
-    revision.set(1);
-    ui.update();
-    assert_eq!(handle.row_top(1), 20.0);
-    assert_eq!(handle.scroll_handle().offset().y, 2000.0);
     for width in [100.0, 250.0, 100.0] {
         ui.set_size(Size::new(width, 100.0));
         ui.update();
@@ -1196,7 +1187,7 @@ fn padding_a_measured_list_at_the_same_width_invalidates_its_offscreen_cache() {
                 }
             },
         )
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(handle)
         .size_full()
         .px(move || padding.get())
@@ -1234,7 +1225,7 @@ fn offscreen_measurements_follow_identity_but_not_content_revision() {
                 80.0
             })
         })
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(handle)
         .size_full()
     });
@@ -1262,7 +1253,7 @@ fn a_measured_row_estimated_at_zero_still_mounts_and_is_measured() -> TestResult
     let handle = virtual_list_handle();
     let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
         virtual_list((|| 100).estimated(|_| 0.0), 20.0, |_| div().h(30.0))
-            .measure_rows(|| 0)
+            .measure_rows()
             .handle(handle)
             .size_full()
     });
@@ -1425,7 +1416,7 @@ fn scrolling_a_large_measured_list_only_identifies_and_mounts_nearby_rows() {
             mount();
             div().h(if index % 2 == 0 { 20.0 } else { 24.0 })
         })
-        .measure_rows(|| 0)
+        .measure_rows()
         .handle(handle)
         .size_full()
     });
@@ -1578,7 +1569,7 @@ fn a_fling_keeps_its_momentum_when_rows_measured_above_it_reanchor_the_list() ->
     let handle = virtual_list_handle();
     let mut ui = TestUi::new(move || {
         virtual_list(|| 400, 20.0, |_| div().h(50.0))
-            .measure_rows(|| 0)
+            .measure_rows()
             .handle(handle)
             .w(100.0)
             .h(100.0)
@@ -2349,7 +2340,7 @@ impl KeyedRowsBuilder {
                     .h(move || height.get())
                     .on_key_down(move |_| pressed.set(Some((id, position.get()))))
             })
-            .measure_rows(|| 0)
+            .measure_rows()
             .handle(handle)
             .size_full()
         });

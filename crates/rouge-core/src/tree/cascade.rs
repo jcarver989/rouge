@@ -255,7 +255,12 @@ impl Tree {
             .iter()
             .filter_map(|slot| extras.variant(*slot))
             .flatten();
-        let mut posed = declared.filter_map(Declaration::posed).rev();
+        let mut posed = declared
+            .filter_map(|declaration| match *declaration {
+                Declaration::Pose(prop, value) => Some((prop, value)),
+                _ => None,
+            })
+            .rev();
         posed
             .find(|(posed, _)| *posed == prop)
             .map(|(_, value)| value)

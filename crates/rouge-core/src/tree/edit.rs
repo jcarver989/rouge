@@ -19,7 +19,7 @@ use rouge_editor::{
 };
 use rouge_reactive::{Signal, batch};
 use rouge_render::{Color, Point, Rect};
-use std::mem::take;
+use std::mem::{replace, take};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -729,12 +729,12 @@ impl Tree {
         let text = self.laid_out(leaf, system)?;
         let (height, fallback) = (text.layout.as_ref()?.size().1, text.content_size.height);
         let scroller = self.scroller(leaf);
-        let viewport = scroller.map_or(fallback, |(_, state)| state.viewport.height);
+        let viewport = scroller.map_or(fallback, |(_, state)| state.extent.viewport.height);
         let pitch = caret.height.max(1.0);
         let rows = ((viewport / pitch).floor() as usize).max(1);
         let travel = rows as f32 * pitch * if up { -1.0 } else { 1.0 };
         if let Some((scroller, state)) = scroller {
-            let target = state.clamp(state.offset + Point::new(0.0, travel));
+            let target = state.extent.clamp(state.offset + Point::new(0.0, travel));
             self.scroll_to(scroller, target, false);
         }
         let within = caret.y + travel;
@@ -868,6 +868,14 @@ impl Tree {
         Some(synced)
     }
 
+    fn mark_revealing(&mut self, id: ElementId) {
+        if let Some(scope) = self.scope_mut(id)
+            && !replace(&mut scope.revealing, true)
+        {
+            self.revealing_edits.push(id);
+        }
+    }
+
     fn settle(&mut self, id: ElementId, reveal: bool, system: &mut TextSystem) {
         let head = self.head_leaf(id);
         let Some(scope) = self.scope_mut(id) else {
@@ -875,7 +883,9 @@ impl Tree {
         };
         let reveal = reveal || take(&mut scope.revealing);
         let Some(leaf) = head else {
-            scope.revealing = reveal;
+            if reveal {
+                self.mark_revealing(id);
+            }
             return;
         };
         let Some(text) = self.elements[leaf].kind.text_mut() else {
@@ -889,9 +899,7 @@ impl Tree {
         self.mark_element(leaf, Dirty::Paint);
         if reveal {
             if self.dirty.needs_layout() {
-                if let Some(scope) = self.scope_mut(id) {
-                    scope.revealing = true;
-                }
+                self.mark_revealing(id);
             } else {
                 self.reveal_with(leaf, |tree| tree.caret_rect(id));
             }
@@ -899,18 +907,20 @@ impl Tree {
     }
 
     pub(super) fn reveal_edits(&mut self) {
-        let scopes: Vec<ElementId> = self
-            .elements
-            .iter()
-            .filter_map(|(id, element)| {
-                element
-                    .edit_scope()
-                    .filter(|scope| scope.revealing)
-                    .map(|_| id)
-            })
-            .collect();
-        for id in scopes {
+        if self.revealing_edits.is_empty() {
+            return;
+        }
+        for id in take(&mut self.revealing_edits) {
+            if !self
+                .elements
+                .get(id)
+                .and_then(|element| element.edit_scope())
+                .is_some_and(|scope| scope.revealing)
+            {
+                continue;
+            }
             let Some(leaf) = self.head_leaf(id) else {
+                self.revealing_edits.push(id);
                 continue;
             };
             if let Some(scope) = self.scope_mut(id) {

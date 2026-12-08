@@ -8,9 +8,9 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, chrome, focus_ring};
 use rouge_core::access;
 use rouge_core::{
-    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop,
-    RectFence, Role, SpanFence, StyleDelta, Styled, View, component, div, dynamic, pct, show, text,
-    view, virtual_list, virtual_list_handle, window_focused,
+    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop, Role,
+    StyleDelta, Styled, View, component, div, dynamic, pct, show, text, view, virtual_list,
+    virtual_list_handle, window_focused,
 };
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{Callback, KeyedList, ReadSignal, Signal, effect, memo, signal, untrack};
@@ -148,7 +148,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         let row_id = id.clone();
         let list = view! {
             <virtual_list rows=messages row_height=ROW_HEIGHT let:index handle=handle
-                 measure_rows={|| 0} follow_end=following flex_1 min_h=0.0>
+                 measure_rows follow_end=following flex_1 min_h=0.0>
                 {
                     let row = keys
                         .with_untracked(|keys| keys.get(index).cloned())
@@ -216,16 +216,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         };
         let earlier = memo(move || self.earlier.get());
         let on_load_earlier = self.on_load_earlier;
-        let at_top = scroll.fenced_memo(move |offset| {
-            let edge = scroll.extent().viewport.height;
-            let at_top = offset.y <= edge;
-            let span = if at_top {
-                SpanFence::below(edge)
-            } else {
-                SpanFence::above(edge.next_up())
-            };
-            (at_top, RectFence::vertical(span))
-        });
+        let past_top = scroll.y_above(move || scroll.extent().viewport.height);
         let earlier_id = id.part("earlier");
         let load = move || {
             button("Load earlier messages")
@@ -237,7 +228,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         };
         let load = view! {
             <div absolute top=Space::X2 left=0.0 right=0.0 flex justify_center pass_through>
-                <show when={move || earlier.get() != Earlier::None && at_top.get()} children=load
+                <show when={move || earlier.get() != Earlier::None && !past_top.get()} children=load
                      enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)/>
             </div>
         };
