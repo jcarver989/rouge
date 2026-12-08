@@ -6,6 +6,7 @@ use crate::ui::Ui;
 use crate::view::Queue;
 use rouge_reactive::{ReadSignal, Scope, Signal, expect_context};
 use rouge_render::Size;
+use rouge_theme::Scheme;
 pub use rouge_theme::{Appearance, AppearanceMode};
 use std::any::Any;
 use std::rc::Rc;
@@ -275,6 +276,7 @@ pub struct WindowHandle {
     pub(crate) route: Signal<String>,
     pub(crate) appearance: Signal<Appearance>,
     pub(crate) appearance_mode: Signal<AppearanceMode>,
+    pub(crate) scheme: Signal<Scheme>,
     pub(crate) focused: Signal<bool>,
     pub(crate) size: ReadSignal<Size>,
     pub(crate) scope: Scope,
@@ -293,6 +295,12 @@ pub fn appearance() -> ReadSignal<Appearance> {
 
 pub fn appearance_mode() -> Signal<AppearanceMode> {
     window_handle().appearance_mode
+}
+
+/// The theme the window wears while the app has not set a palette of its own. The window follows
+/// it, and the appearance, from one of the theme's palettes to the next.
+pub fn scheme() -> Signal<Scheme> {
+    window_handle().scheme
 }
 
 pub fn window_focused() -> ReadSignal<bool> {

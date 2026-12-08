@@ -1,7 +1,7 @@
 use super::content::TextData;
 use super::edit::{CARET_WIDTH, Shown};
 use super::layers::{LayerRef, LayerState, Slot};
-use super::{Element, ElementId, Kind, Tree, theme_at};
+use super::{Element, ElementId, Kind, Tree, palette_of, palette_within};
 use crate::canvas::{CanvasData, PaintOp, ShapedRun};
 use crate::compositor::{Content, Layers, Nested};
 use crate::image::{Fit, ImageSpec};
@@ -11,7 +11,7 @@ use crate::text::{
     GlyphImage, GlyphKey, TextLayout, TextRect, TextSelection, TextStyle, TextSystem, TextWrap,
     boundary,
 };
-use crate::theme::{Fill as ThemeFill, Palette};
+use crate::theme::{Fill as ThemeFill, Palette, ink_on};
 use rouge_render::{
     Atlas, AtlasError, Color, Corners, DrawList, Edges, ImageData, ImageQuad, Pixels, Point, Quad,
     Rect, Shadow, Size, Sprite,
@@ -354,7 +354,10 @@ fn paint_layers(
     let layer_id = state.id;
     if take(&mut state.dirty) {
         let (id, slot) = layer;
-        cx.palette = theme_at(elements, id).map_or(cx.fallback, |theme| theme.get_untracked());
+        cx.palette = match slot {
+            Slot::Own => palette_of(elements, id, &cx.fallback),
+            Slot::Content => palette_within(elements, id, &cx.fallback),
+        };
         let mut target = LayerTarget::new(layer, elements[id].bounds.origin);
         match slot {
             Slot::Own => paint(elements, id, Rect::EVERYTHING, &mut target, cx),
@@ -476,6 +479,26 @@ fn paint_element(
         });
     }
 
+    let inner = background
+        .and_then(ThemeFill::ink)
+        .map(|role| ink_on(&cx.palette, role));
+    let outer = inner.map(|inner| replace(&mut cx.palette, inner));
+    paint_contents(elements, id, bounds, radii, clip, target, cx);
+    if let Some(outer) = outer {
+        cx.palette = outer;
+    }
+}
+
+fn paint_contents(
+    elements: &SlotMap<ElementId, Element>,
+    id: ElementId,
+    bounds: Rect,
+    radii: Corners,
+    clip: Rect,
+    target: &mut LayerTarget,
+    cx: &mut PaintCx<'_>,
+) {
+    let element = &elements[id];
     match &element.kind {
         Kind::Image(image) => {
             if let ImageSpec {
@@ -713,12 +736,10 @@ fn paint_canvas(
                 stroke,
                 color,
             } => {
-                let color = color.unwrap_or_else(|| {
-                    canvas
-                        .text_color
-                        .unwrap_or(ThemeFill::Role(Role::Text))
-                        .resolve(&cx.palette)
-                });
+                let color = color
+                    .or(canvas.text_color)
+                    .unwrap_or(ThemeFill::Role(Role::Text))
+                    .resolve(&cx.palette);
                 paint_path(path, *stroke, origin, color, clip, out, cx.cache);
             }
             PaintOp::Text(ShapedRun {

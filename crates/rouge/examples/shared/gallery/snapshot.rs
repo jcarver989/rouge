@@ -51,7 +51,7 @@ pub(crate) fn snapshot(dir: &str) -> Result<(), TestError> {
     ui.scroll(Point::new(0.0, SIZE.1));
     ui.run(1.0);
     ui.click_on("scheme-rio")?;
-    shot(&mut ui, "gallery-dark-rose")?;
+    shot(&mut ui, "gallery-dark-rio")?;
     let mut ui = component_test()
         .size(PHONE.0, 8000.0)
         .input(InputKind::Touch)

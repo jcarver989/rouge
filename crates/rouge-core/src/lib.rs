@@ -54,7 +54,9 @@ pub use container::{
     COMPACT_WIDTH, Container, InputKind, container_size, input, is_compact, keyboard_inset,
     safe_area,
 };
-pub use control::{Each, IntoItems, Show, Switch, dynamic, each, overlay, show, switch};
+pub use control::{
+    Each, IntoItems, Show, Summon, Switch, dynamic, each, overlay, show, summon, switch,
+};
 pub use editable::{EditBinding, Editable, EditableDocument, editable, editable_document};
 pub use event::{
     Chord, ChordError, Cursor, DragAxis, DragEvent, DragPhase, FileDropEvent, FileDropPhase,
@@ -113,5 +115,5 @@ pub use text::{
 pub use window::{
     Appearance, AppearanceMode, Decorations, EditAction, Menu, MenuAction, MenuItem, ResizeEdge,
     WindowCommand, WindowHandle, appearance, appearance_mode, device_scale, modifiers, route,
-    window_focused, window_handle, window_scope, window_size, zoom,
+    scheme, window_focused, window_handle, window_scope, window_size, zoom,
 };

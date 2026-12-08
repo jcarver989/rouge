@@ -85,6 +85,76 @@ fn remove_on_cleanup(queue: &Queue, fragment: FragmentId, presence: Presence) {
     });
 }
 
+/// A place in the tree that stays empty, and costs no signal or effect, until [`Summon::show`]
+/// builds a view there.
+pub struct Summon<T: 'static>(Rc<Summoned<T>>);
+
+struct Summoned<T: 'static> {
+    children: Box<dyn Fn(T, Summon<T>) -> AnyView>,
+    place: RefCell<Option<(Queue, FragmentId, Scope)>>,
+    shown: RefCell<Option<Scope>>,
+}
+
+impl<T: 'static> Clone for Summon<T> {
+    fn clone(&self) -> Self {
+        Summon(self.0.clone())
+    }
+}
+
+pub fn summon<T: 'static, U: View>(children: impl Fn(T, Summon<T>) -> U + 'static) -> Summon<T> {
+    Summon(Rc::new(Summoned {
+        children: Box::new(move |value, summon| children(value, summon).into_any()),
+        place: RefCell::new(None),
+        shown: RefCell::new(None),
+    }))
+}
+
+impl<T: 'static> Summon<T> {
+    /// Builds the view for `value` in place of the one shown before, and hands it this summon so
+    /// that it can clear itself. It does nothing until the summon is in the tree, and nothing once
+    /// it has left.
+    pub fn show(&self, value: T) {
+        self.clear();
+        let Some((queue, fragment, owner)) = self.0.place.borrow().clone() else {
+            return;
+        };
+        let Some(scope) = owner.try_run(Scope::new) else {
+            return;
+        };
+        *self.0.shown.borrow_mut() = Some(scope);
+        let summoned = self.0.clone();
+        queue.build(move |cx| {
+            if scope.is_alive() {
+                cx.within(Node::Fragment(fragment), |cx| {
+                    scope.run(|| (summoned.children)(value, Summon(summoned.clone())).build(cx));
+                });
+                cx.tree.present(fragment, Presence::default());
+            }
+        });
+    }
+
+    pub fn clear(&self) {
+        let Some(scope) = self.0.shown.borrow_mut().take() else {
+            return;
+        };
+        scope.dispose();
+        if let Some((queue, fragment, _)) = self.0.place.borrow().as_ref() {
+            let fragment = *fragment;
+            queue.build(move |cx| cx.tree.clear(fragment, Presence::default().exit));
+        }
+    }
+}
+
+impl<T: 'static> View for Summon<T> {
+    fn build(self, cx: &mut BuildCx<'_>) {
+        let fragment = cx.tree.fragment(cx.parent);
+        let queue = cx.queue.clone();
+        remove_on_cleanup(&queue, fragment, Presence::default());
+        let owner = Scope::current().unwrap_or_else(Scope::root);
+        *self.0.place.borrow_mut() = Some((queue, fragment, owner));
+    }
+}
+
 #[component]
 pub fn overlay<T: View>(children: impl FnOnce() -> T + 'static) -> impl View {
     Overlay(Box::new(move || children().into_any()))

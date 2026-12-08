@@ -1,5 +1,5 @@
 use super::layers::Slot;
-use super::{Element, ElementId, Interaction, Kind, PendingStyle, STATES, Tree, Trigger};
+use super::{Element, ElementId, Interaction, Kind, PendingStyle, STATES, Tree, Trigger, Walk};
 use crate::motion::MotionProp;
 use crate::style::{Declaration, Dirty, TextProperties};
 use crate::text::TextStyle;
@@ -236,6 +236,7 @@ impl Tree {
         let element = &self.elements[id];
         let new = element.effective_style();
         let text = !TextProperties::same(new, old);
+        let reinked = new.background.and_then(Fill::ink) != old.background.and_then(Fill::ink);
         let reshown = new.hidden != old.hidden || new.invisible != old.invisible;
         let flat = element.layer(Slot::Own).is_none();
         let dirty = if relayout {
@@ -256,6 +257,9 @@ impl Tree {
             self.mark_element(id, dirty);
             self.sync_backing(id);
         }
+        if reinked {
+            self.repaint_within(id);
+        }
         if text {
             self.refresh_text_subtree(id);
         }
@@ -264,6 +268,19 @@ impl Tree {
             if let Some(parent) = self.elements[id].parent {
                 self.mark_layer(parent, true);
             }
+        }
+    }
+
+    fn repaint_within(&mut self, id: ElementId) {
+        let Some(element) = self.elements.get(id) else {
+            return;
+        };
+        let inside: Vec<ElementId> = self
+            .walk(element.children.iter().copied(), |_, _| Walk::Both)
+            .collect();
+        for child in inside {
+            self.mark_element(child, Dirty::Paint);
+            self.sync_backing(child);
         }
     }
 

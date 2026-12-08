@@ -14,7 +14,7 @@ use crate::scroll::ScrollHandle;
 use crate::style::{Declaration, Dirty, Style, base_layout};
 use crate::surface::{StatusSink, SurfaceSpec};
 use crate::text::TextStats;
-use crate::theme::{Palette, Theme};
+use crate::theme::{Fill, Palette, Theme, ink_on};
 use crate::view::Queue;
 use access::Access;
 use edit::Copied;
@@ -76,15 +76,33 @@ new_key_type! {
 pub(crate) const STATES: usize = 7;
 const GAUGES: [&str; 2] = ["layers", "elements"];
 
-fn theme_at(elements: &SlotMap<ElementId, Element>, id: ElementId) -> Option<Theme> {
-    let mut current = Some(id);
-    while let Some(element) = current.and_then(|id| elements.get(id)) {
-        if let Some(theme) = element.extras().and_then(|extras| extras.theme) {
-            return Some(theme);
-        }
-        current = element.parent;
+fn palette_of(
+    elements: &SlotMap<ElementId, Element>,
+    id: ElementId,
+    fallback: &Palette,
+) -> Palette {
+    let Some(element) = elements.get(id) else {
+        return *fallback;
+    };
+    if let Some(theme) = element.extras().and_then(|extras| extras.theme) {
+        return theme.get_untracked();
     }
-    None
+    element.parent.map_or(*fallback, |parent| {
+        palette_within(elements, parent, fallback)
+    })
+}
+
+fn palette_within(
+    elements: &SlotMap<ElementId, Element>,
+    id: ElementId,
+    fallback: &Palette,
+) -> Palette {
+    let palette = palette_of(elements, id, fallback);
+    let ink = elements
+        .get(id)
+        .and_then(|element| element.effective_style().background)
+        .and_then(Fill::ink);
+    ink.map_or(palette, |role| ink_on(&palette, role))
 }
 
 pub(crate) type Exit = Option<(Pose, Timing)>;
@@ -571,12 +589,11 @@ impl Tree {
     }
 
     pub(crate) fn palette_at(&self, id: ElementId) -> Palette {
-        theme_at(&self.elements, id)
-            .or_else(|| self.theme())
-            .map_or_else(
-                || UiPalette::light().map(Color::from),
-                |theme| theme.get_untracked(),
-            )
+        let fallback = self.theme().map_or_else(
+            || UiPalette::light().map(Color::from),
+            |theme| theme.get_untracked(),
+        );
+        palette_of(&self.elements, id, &fallback)
     }
 
     fn sync_themes(&mut self) {

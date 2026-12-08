@@ -5,7 +5,7 @@ use rouge_core::testing::{
 };
 use rouge_core::{
     Color, EditAction, Point, Pose, Styled, View, div, dynamic, each, editable, focus_handle,
-    overlay, show, switch,
+    overlay, show, summon, switch,
 };
 use rouge_reactive::{ReadSignal, Signal, on_cleanup, signal};
 use std::cell::RefCell;
@@ -144,6 +144,66 @@ fn show_mounts_and_unmounts_in_place() {
     ui.update();
     assert_eq!(ui.stats().elements, 4);
     assert_eq!(row_widths(&mut ui), [10.0, 30.0]);
+}
+
+#[rouge_core::test]
+fn a_summon_is_empty_until_it_is_shown_and_then_builds_in_place() {
+    let place = summon(|width: f32, _| div().w(width).h(10.0));
+    let (shown, cleaned) = (place.clone(), signal(0));
+    let late = summon(move |(), late| {
+        on_cleanup(move || cleaned.update(|count| *count += 1));
+        div().w(40.0).h(10.0).on_click(move |_| late.clear())
+    });
+    let (once, mounted) = (late.clone(), signal(true));
+    let mut ui = TestUi::new(move || {
+        let row = div()
+            .flex()
+            .size_full()
+            .child(div().w(10.0).h(10.0))
+            .child(place.clone())
+            .child(div().w(30.0).h(10.0));
+        let (late, row) = (late.clone(), row);
+        row.child(show(move || mounted.get(), move || late.clone()))
+    });
+    assert_eq!(row_widths(&mut ui), [10.0, 30.0]);
+
+    shown.show(20.0);
+    ui.update();
+    assert_eq!(
+        row_widths(&mut ui),
+        [10.0, 20.0, 30.0],
+        "built between its siblings"
+    );
+    shown.show(24.0);
+    ui.update();
+    assert_eq!(
+        row_widths(&mut ui),
+        [10.0, 24.0, 30.0],
+        "a second view takes the place of the first"
+    );
+    shown.clear();
+    ui.update();
+    assert_eq!(row_widths(&mut ui), [10.0, 30.0]);
+
+    once.show(());
+    ui.update();
+    assert_eq!(row_widths(&mut ui), [10.0, 30.0, 40.0]);
+    ui.click(Point::new(60.0, 5.0));
+    ui.update();
+    assert_eq!(
+        (row_widths(&mut ui), cleaned.get()),
+        (vec![10.0, 30.0], 1),
+        "the view cleared itself"
+    );
+    mounted.set(false);
+    ui.update();
+    once.show(());
+    ui.update();
+    assert_eq!(
+        row_widths(&mut ui),
+        [10.0, 30.0],
+        "nothing is built once it has left the tree"
+    );
 }
 
 #[rouge_core::test]
