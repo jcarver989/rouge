@@ -4,20 +4,145 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[test]
-fn an_unwatched_memo_is_lazy_and_recomputes_on_each_read() {
+fn an_unwatched_memo_is_lazy_and_computes_once_until_a_source_changes() {
     in_root(|| {
         let (s, m, runs) = doubled(2);
         assert_eq!(runs.get(), 0, "memo must not run before first read");
-        assert_eq!(m.get(), 4);
-        assert_eq!(runs.get(), 1);
         assert_eq!(
-            (m.get_untracked(), runs.get()),
-            (4, 2),
-            "nothing would tell a cached value it went stale"
+            (m.get(), m.get_untracked(), m.get(), runs.get()),
+            (4, 4, 4, 1)
         );
         s.set(3);
-        assert_eq!(runs.get(), 2, "unobserved memo must not recompute eagerly");
-        assert_eq!((m.get(), m.get_untracked(), runs.get()), (6, 6, 4));
+        assert_eq!(runs.get(), 1, "unobserved memo must not recompute eagerly");
+        assert_eq!((m.get(), m.get_untracked(), runs.get()), (6, 6, 2));
+        assert!(!s.is_observed());
+    });
+}
+
+#[test]
+fn unwatched_memos_through_a_chain_and_a_diamond_recompute_only_after_a_change() {
+    in_root(|| {
+        let s = signal(1);
+        let (runs, bump) = counter();
+        let left = memo(move || s.get() + 1);
+        let right = memo(move || s.get() * 10);
+        let joined = memo(move || {
+            bump();
+            left.get() + right.get()
+        });
+        let tail = memo(move || joined.get() * 2);
+        effect(move || {
+            left.get();
+        });
+        assert_eq!((tail.get(), tail.get(), runs.get()), (24, 24, 1));
+
+        s.set(2);
+        assert_eq!((tail.get(), joined.get(), runs.get()), (46, 23, 2));
+
+        batch(|| {
+            s.set(3);
+            assert_eq!(tail.get_untracked(), 68);
+            s.set(4);
+            assert_eq!(tail.get(), 90);
+        });
+        assert_eq!((tail.get(), runs.get()), (90, 4));
+        assert!(
+            s.is_observed() && left.is_observed(),
+            "an effect watches `left`"
+        );
+        assert!(!right.is_observed() && !joined.is_observed() && !tail.is_observed());
+    });
+}
+
+#[test]
+fn an_unwatched_memo_that_recomputes_an_equal_value_leaves_its_readers_cached() {
+    in_root(|| {
+        let s = signal(1);
+        let parity = memo(move || s.get() % 2);
+        let (runs, bump) = counter();
+        let label = memo(move || {
+            bump();
+            format!("parity {}", parity.get())
+        });
+        assert_eq!(label.get(), "parity 1");
+        s.set(3);
+        assert_eq!((label.get(), runs.get()), ("parity 1".to_string(), 1));
+        s.set(4);
+        assert_eq!((label.get(), runs.get()), ("parity 0".to_string(), 2));
+    });
+}
+
+#[test]
+fn an_unwatched_memo_checks_only_the_sources_its_last_run_read() {
+    in_root(|| {
+        let use_a = signal(true);
+        let (a, b) = (signal(1), signal(10));
+        let (runs, bump) = counter();
+        let m = memo(move || {
+            bump();
+            if use_a.get() { a.get() } else { b.get() }
+        });
+        assert_eq!(m.get(), 1);
+        b.set(11);
+        assert_eq!((m.get(), runs.get()), (1, 1));
+        use_a.set(false);
+        assert_eq!((m.get(), runs.get()), (11, 2));
+        a.set(2);
+        assert_eq!((m.get(), runs.get()), (11, 2));
+        b.set(12);
+        assert_eq!((m.get(), runs.get()), (12, 3));
+    });
+}
+
+#[test]
+fn a_memo_that_stops_being_watched_keeps_its_value_until_a_source_changes() {
+    in_root(|| {
+        let (s, m, runs) = doubled(1);
+        let scope = Scope::new();
+        scope.run(|| {
+            effect(move || {
+                m.get();
+            });
+        });
+        scope.dispose();
+        assert!(!s.is_observed() && !m.is_observed());
+        assert_eq!((m.get(), runs.get()), (2, 1));
+
+        s.set(2);
+        assert_eq!((m.get(), runs.get()), (4, 2));
+
+        let (seen, record) = recorder();
+        effect(move || record(m.get()));
+        assert_eq!(
+            runs.get(),
+            2,
+            "watching a current memo again does not recompute it"
+        );
+        s.set(3);
+        assert_eq!((seen.borrow().clone(), runs.get()), (vec![4, 6], 3));
+    });
+}
+
+#[test]
+fn unwatched_memos_in_a_disposed_scope_leave_their_sources_unobserved() {
+    in_root(|| {
+        let s = signal(1);
+        let scope = Scope::new();
+        let outer = scope.run(|| {
+            let inner = memo(move || s.get() + 1);
+            memo(move || inner.get() * 2)
+        });
+        assert_eq!(outer.get(), 4);
+        scope.dispose();
+        assert!(!s.is_observed() && !outer.is_alive());
+
+        let (runs, bump) = counter();
+        effect(move || {
+            s.get();
+            bump();
+        });
+        s.set(2);
+        assert_eq!(runs.get(), 2);
     });
 }
 

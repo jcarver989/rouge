@@ -223,7 +223,7 @@ impl<T: Clone + PartialEq + 'static> Demand<T> {
         if observer().is_none() {
             return live;
         }
-        if let Some(slot) = self.0.get().filter(|slot| slot.is_alive()) {
+        if let Some(slot) = self.0.get().filter(Signal::is_alive) {
             slot.set_if_changed(live);
             return slot.get();
         }

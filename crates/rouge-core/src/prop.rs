@@ -1,7 +1,7 @@
 use crate::Cursor;
 use crate::animation::{LayoutTransition, Spring, Timing, Tween};
 use crate::length::Length;
-use rouge_reactive::{ReadSignal, Signal, memo};
+use rouge_reactive::{Signal, memo};
 use rouge_render::{BlendMode, Color, EffectInstance, Mask, ShaderEffect};
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -181,15 +181,10 @@ impl<T: PropFrom<U>, U, V: Fn() -> U + 'static> IntoProp<T, markers::Func> for V
     }
 }
 
-impl<T: PropFrom<U>, U: Clone + 'static> IntoProp<T, markers::Reactive> for ReadSignal<U> {
-    fn into_prop(self) -> Prop<T> {
-        Prop::Dynamic(Rc::new(move || T::prop_from(self.get())))
-    }
-}
-
-impl<T: PropFrom<U>, U: Clone + 'static> IntoProp<T, markers::Reactive> for Signal<U> {
-    fn into_prop(self) -> Prop<T> {
-        self.read_only().into_prop()
+impl<T: Clone + 'static, U, V: PropFrom<T>> IntoProp<V, markers::Reactive> for Signal<T, U> {
+    fn into_prop(self) -> Prop<V> {
+        let source = self.read_only();
+        Prop::Dynamic(Rc::new(move || V::prop_from(source.get())))
     }
 }
 

@@ -6,33 +6,41 @@ use std::cell::RefCell;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::marker::PhantomData;
 use std::mem::replace;
-use std::ops::Deref;
 use std::panic::Location;
 use std::rc::Rc;
 
-pub struct ReadSignal<T> {
+pub enum ReadWrite {}
+
+pub enum ReadOnly {}
+
+pub struct Signal<T, U = ReadWrite> {
     handle: Handle,
-    marker: PhantomData<*const T>,
+    marker: PhantomData<*const (T, U)>,
 }
 
-pub struct Signal<T>(ReadSignal<T>);
+pub type ReadSignal<T> = Signal<T, ReadOnly>;
 
-impl_handle!(ReadSignal<T>, handle);
-impl_handle!(Signal<T>, 0);
+impl_handle!(Signal<T, U>, handle);
+
+impl<T: Display + 'static, U> Display for Signal<T, U> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        self.with(|value| value.fmt(f))
+    }
+}
 
 #[track_caller]
 pub fn signal<T: 'static>(value: T) -> Signal<T> {
     let value: Value = Rc::new(RefCell::new(Some(value)));
     let at = Location::caller();
-    Signal(ReadSignal::new(with_rt(|rt| {
+    Signal::new(with_rt(|rt| {
         rt.create_node(rt.current_owner(), Some(value), None, at)
-    })))
+    }))
 }
 
-impl<T: 'static> ReadSignal<T> {
+impl<T: 'static, U> Signal<T, U> {
     #[track_caller]
     pub(crate) fn new(id: NodeId) -> Self {
-        ReadSignal {
+        Signal {
             handle: Handle::new(id),
             marker: PhantomData,
         }
@@ -43,7 +51,7 @@ impl<T: 'static> ReadSignal<T> {
     }
 
     #[track_caller]
-    fn read<U>(&self, tracked: bool, f: impl FnOnce(&T) -> U) -> U {
+    fn read<V>(&self, tracked: bool, f: impl FnOnce(&T) -> V) -> V {
         match self.handle.try_read(tracked, f) {
             Some(result) => result,
             None => self.handle.panic_disposed("signal or memo", "read"),
@@ -67,12 +75,12 @@ impl<T: 'static> ReadSignal<T> {
     }
 
     #[track_caller]
-    pub fn with<U>(&self, f: impl FnOnce(&T) -> U) -> U {
+    pub fn with<V>(&self, f: impl FnOnce(&T) -> V) -> V {
         self.read(true, f)
     }
 
     #[track_caller]
-    pub fn with_untracked<U>(&self, f: impl FnOnce(&T) -> U) -> U {
+    pub fn with_untracked<V>(&self, f: impl FnOnce(&T) -> V) -> V {
         self.read(false, f)
     }
 
@@ -95,12 +103,24 @@ impl<T: 'static> ReadSignal<T> {
     pub fn is_observed(&self) -> bool {
         self.handle.is_observed()
     }
+
+    pub fn read_only(&self) -> ReadSignal<T> {
+        Signal {
+            handle: self.handle,
+            marker: PhantomData,
+        }
+    }
 }
 
-impl ReadSignal<bool> {
-    pub fn pick<T: Clone + 'static>(self, on: T, off: T) -> impl Fn() -> T + Clone + 'static {
+impl<U> Signal<bool, U> {
+    pub fn pick<V: Clone + 'static>(self, on: V, off: V) -> impl Fn() -> V + Clone + 'static {
+        let source = self.read_only();
         move || {
-            if self.get() { on.clone() } else { off.clone() }
+            if source.get() {
+                on.clone()
+            } else {
+                off.clone()
+            }
         }
     }
 }
@@ -111,31 +131,7 @@ impl Signal<bool> {
     }
 }
 
-impl<T: Display + 'static> Display for ReadSignal<T> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        self.with(|value| value.fmt(f))
-    }
-}
-
-impl<T: Display + 'static> Display for Signal<T> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        Display::fmt(&self.0, f)
-    }
-}
-
-impl<T> Deref for Signal<T> {
-    type Target = ReadSignal<T>;
-
-    fn deref(&self) -> &ReadSignal<T> {
-        &self.0
-    }
-}
-
 impl<T: 'static> Signal<T> {
-    pub fn read_only(&self) -> ReadSignal<T> {
-        self.0
-    }
-
     #[track_caller]
     fn write<U>(&self, f: impl FnOnce(&mut T) -> U) -> Option<U> {
         let result = self.try_update(f);

@@ -862,7 +862,7 @@ impl Tree {
                 Rc::make_mut(&mut self.clipboard_target);
             }
         }
-        if let Some(signal) = signal.filter(|signal| signal.is_alive()) {
+        if let Some(signal) = signal.filter(Signal::is_alive) {
             signal.set_if_changed(range);
         }
         Some(synced)

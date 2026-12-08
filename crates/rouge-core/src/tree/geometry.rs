@@ -5,7 +5,7 @@ use crate::canvas::{PaintOp, TextHit};
 use crate::compositor::{LayerId, LayerModel, Lead};
 use crate::event::DragAxis;
 use crate::scroll::ScrollHandle;
-use rouge_reactive::batch;
+use rouge_reactive::{Signal, batch};
 use rouge_render::{Affine, Corners, Point, Rect, Size};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -384,7 +384,7 @@ impl Tree {
             anchor.publish(self, id, range);
         }
         if let Some(scope) = element.edit_scope()
-            && let Some(observer) = scope.selection_signal.filter(|o| o.is_alive())
+            && let Some(observer) = scope.selection_signal.filter(Signal::is_alive)
         {
             observer.set_if_changed(scope.selection_range());
         }

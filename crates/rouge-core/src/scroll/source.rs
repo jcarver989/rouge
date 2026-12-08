@@ -1,5 +1,5 @@
 use crate::prop::PropFrom;
-use rouge_reactive::{KeyedList, ReadSignal, Signal};
+use rouge_reactive::{KeyedList, Signal};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -111,8 +111,8 @@ impl<T: Clone + Eq + Hash + 'static, U: 'static> VirtualItems<U> for KeyedList<T
 }
 
 macro_rules! indexed {
-    ($source:ty, $len:expr) => {
-        impl<T: 'static> VirtualSource for $source {
+    ($source:ty, $len:expr $(, $param:ident)?) => {
+        impl<T: 'static $(, $param: 'static)?> VirtualSource for $source {
             type Key = usize;
 
             fn len(&self) -> usize {
@@ -130,19 +130,12 @@ macro_rules! indexed {
     };
 }
 
-indexed!(ReadSignal<Vec<T>>, |rows: &Self| rows.with(Vec::len));
-indexed!(Signal<Vec<T>>, |rows: &Self| rows.with(Vec::len));
+indexed!(Signal<Vec<T>, U>, |rows: &Self| rows.with(Vec::len), U);
 indexed!(VirtualFn<T>, |rows: &Self| (rows.count)());
 
-impl<T: 'static> VirtualItems<T> for ReadSignal<Vec<T>> {
-    fn with_item<U>(&self, index: usize, f: impl FnOnce(&T) -> U) -> Option<U> {
+impl<T: 'static, U: 'static> VirtualItems<T> for Signal<Vec<T>, U> {
+    fn with_item<V>(&self, index: usize, f: impl FnOnce(&T) -> V) -> Option<V> {
         self.with(|items| items.get(index).map(f))
-    }
-}
-
-impl<T: 'static> VirtualItems<T> for Signal<Vec<T>> {
-    fn with_item<U>(&self, index: usize, f: impl FnOnce(&T) -> U) -> Option<U> {
-        self.read_only().with_item(index, f)
     }
 }
 

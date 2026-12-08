@@ -6,6 +6,7 @@ use crate::style::Dirty;
 use crate::text::{TextLayout, TextStyle, TextSystem};
 use crate::theme::Fill;
 use crate::view::TextOp;
+use rouge_reactive::Signal;
 use rouge_render::{Color, ImageData, Point, Size};
 use rouge_theme::Role;
 use rustc_hash::FxHashMap;
@@ -166,7 +167,7 @@ impl Tree {
             shape_run(&mut shaped, system);
             PaintOp::Text(shaped)
         }));
-        if let Some(observer) = canvas.overflow.filter(|o| o.is_alive()) {
+        if let Some(observer) = canvas.overflow.filter(Signal::is_alive) {
             observer.set_if_changed(overflow);
         }
         for anchor in canvas.tracked.keys() {

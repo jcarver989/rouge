@@ -106,24 +106,24 @@ macro_rules! impl_handle {
 
         impl<$($param),+> Copy for $name<$($param),+> {}
     };
-    ($name:ident < $param:ident >, $field:tt) => {
-        $crate::handle::impl_handle!($name<$param>);
+    ($name:ident < $($param:ident),+ >, $field:tt) => {
+        $crate::handle::impl_handle!($name<$($param),+>);
 
-        impl<$param> PartialEq for $name<$param> {
+        impl<$($param),+> PartialEq for $name<$($param),+> {
             fn eq(&self, other: &Self) -> bool {
                 self.$field == other.$field
             }
         }
 
-        impl<$param> Eq for $name<$param> {}
+        impl<$($param),+> Eq for $name<$($param),+> {}
 
-        impl<$param> std::hash::Hash for $name<$param> {
-            fn hash<U: std::hash::Hasher>(&self, state: &mut U) {
+        impl<$($param),+> std::hash::Hash for $name<$($param),+> {
+            fn hash<V: std::hash::Hasher>(&self, state: &mut V) {
                 self.$field.hash(state);
             }
         }
 
-        impl<$param> std::fmt::Debug for $name<$param> {
+        impl<$($param),+> std::fmt::Debug for $name<$($param),+> {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.debug_tuple(stringify!($name))
                     .field(&self.$field)
