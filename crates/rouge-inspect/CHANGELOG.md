@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/jcarver989/rouge/compare/rouge-inspect-v0.2.1...rouge-inspect-v0.2.2) - 2026-12-08
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+
 ## [0.2.1](https://github.com/jcarver989/rouge/compare/rouge-inspect-v0.2.0...rouge-inspect-v0.2.1) - 2026-12-05
 
 ### Other

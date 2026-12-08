@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.5](https://github.com/jcarver989/rouge/compare/rouge-markdown-v0.11.4...rouge-markdown-v0.11.5) - 2026-12-08
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+
 ## [0.11.4](https://github.com/jcarver989/rouge/compare/rouge-markdown-v0.11.3...rouge-markdown-v0.11.4) - 2026-12-05
 
 ### Other

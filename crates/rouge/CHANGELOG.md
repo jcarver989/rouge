@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.4](https://github.com/jcarver989/rouge/compare/rouge-v0.12.3...rouge-v0.12.4) - 2026-12-08
+
+### Added
+
+- *(rouge)* Desktop notifications ([#63](https://github.com/jcarver989/rouge/pull/63))
+
+### Fixed
+
+- *(core)* Detect Apple keyboards at runtime so Mac shortcuts work on the web ([#60](https://github.com/jcarver989/rouge/pull/60))
+- *(web)* Recover GPU devices and canvas contexts without remounting
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+- *(examples)* Adopt anchors and widget APIs in demos and stories
+- *(examples)* Fence sticky header updates in the diff viewer
+- *(runtime)* Share compositor driving across hosts
+
 ## [0.12.3](https://github.com/jcarver989/rouge/compare/rouge-v0.12.2...rouge-v0.12.3) - 2026-12-05
 
 ### Other

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.17.0...rouge-core-v0.18.0) - 2026-12-08
+
+### Added
+
+- *(core)* [**breaking**] add content insets to virtual_list ([#59](https://github.com/jcarver989/rouge/pull/59))
+- *(rouge)* Desktop notifications ([#63](https://github.com/jcarver989/rouge/pull/63))
+- *(core)* Fence scroll observers and preserve virtual row identity
+- *(core)* Sample anchors and motion on demand
+
+### Fixed
+
+- *(core)* Detect Apple keyboards at runtime so Mac shortcuts work on the web ([#60](https://github.com/jcarver989/rouge/pull/60))
+- *(core)* Sequence compositor credit and defer resizes during handoff
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+- *(core)* Promote posed elements only while they need a layer
+- *(core)* Retain compositor plans and reuse painted segments
+- *(core)* Replicate layer state and animation tracks at change granularity
+
 ## [0.17.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.16.0...rouge-core-v0.17.0) - 2026-12-05
 
 ### Fixed

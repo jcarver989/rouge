@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/jcarver989/rouge/compare/rouge-render-v0.11.2...rouge-render-v0.12.0) - 2026-12-08
+
+### Added
+
+- *(rouge)* Desktop notifications ([#63](https://github.com/jcarver989/rouge/pull/63))
+
+### Fixed
+
+- *(core)* Sequence compositor credit and defer resizes during handoff
+- *(render)* Reattach surface producers after GPU replacement
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+- *(render)* Retain scene nodes and reuse GPU work across frames
+
 ## [0.11.2](https://github.com/jcarver989/rouge/compare/rouge-render-v0.11.1...rouge-render-v0.11.2) - 2026-12-05
 
 ### Other
