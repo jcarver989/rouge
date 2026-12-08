@@ -3,9 +3,11 @@ use rouge_core::view;
 use rouge_core::{
     COMPACT_WIDTH, Color, Container, Edges, InputKind, Point, Rect, Scrollable, Size, Spring,
     Styled, View, Wake, anchor, container_size, div, dynamic, input, is_compact, keyboard_inset,
-    motion, overlay, safe_area, scroll, scroll_handle, text,
+    motion, overlay, safe_area, scroll, scroll_handle, show, text,
 };
 use rouge_reactive::{Signal, effect, signal};
+use std::cell::Cell;
+use std::rc::Rc;
 
 #[rouge_core::test]
 fn the_window_is_the_outermost_container_and_input_is_reported_apart_from_it() {
@@ -391,6 +393,89 @@ fn an_effect_on_compactness_runs_again_only_when_it_flips() {
         ui.advance(0.0);
     }
     assert_eq!(seen.get_untracked(), [false, true, false]);
+}
+
+#[rouge_core::test]
+fn every_reader_of_a_containers_compactness_shares_one_memo() -> TestResult {
+    let (wide, same) = (signal(700.0), Rc::new(Cell::new(false)));
+    let seen = same.clone();
+    let mut ui = TestUiBuilder::default().size(1000.0, 400.0).build(move || {
+        let cells = (0..40).map(|_| div().w(100.0).h(4.0).compact(|s| s.w(40.0)));
+        let probe = dynamic(move || {
+            let container = Container::current();
+            seen.set(container.is_compact() == container.is_compact());
+        });
+        div()
+            .w(wide)
+            .h_full()
+            .contain()
+            .child(probe)
+            .children(cells)
+    });
+    assert!(same.get(), "two reads return the same memo");
+    let ((), resized) = ui.measure(|_| wide.set(650.0))?;
+    resized.at_most(&[("reactive.memos_run", 1), ("reactive.nodes_created", 0)])?;
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_container_nobody_reads_creates_no_memo() -> TestResult {
+    let (plain, contained) = (signal(false), signal(false));
+    let mut ui = TestUiBuilder::default().size(1000.0, 400.0).build(move || {
+        let rows = |contain: bool| {
+            let row = move |_| {
+                let row = div().w(100.0).h(4.0);
+                if contain { row.contain() } else { row }
+            };
+            move || div().children((0..40).map(row))
+        };
+        div()
+            .child(show(move || plain.get(), rows(false)))
+            .child(show(move || contained.get(), rows(true)))
+    });
+    let ((), plain) = ui.measure(|_| plain.set(true))?;
+    let ((), contained) = ui.measure(|_| contained.set(true))?;
+    assert_eq!(
+        contained.get("reactive.nodes_created"),
+        Some(
+            plain
+                .get("reactive.nodes_created")
+                .ok_or("missing node count")?
+                + 40 * 2
+        ),
+        "only the anchor and child scope for each contained row"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn reading_a_disposed_nested_container_falls_back_to_zero_bounds() -> TestResult {
+    let (mounted, captured) = (signal(true), signal(None));
+    let mut ui = TestUiBuilder::default().size(1000.0, 400.0).build(move || {
+        let inner = move || {
+            let probe = dynamic(move || captured.set(Some(Container::current())));
+            div()
+                .ml(20.0)
+                .mt(10.0)
+                .w(300.0)
+                .h(100.0)
+                .contain()
+                .child(probe)
+        };
+        div().size_full().child(show(move || mounted.get(), inner))
+    });
+    ui.advance(0.0);
+    let container = captured.get_untracked().ok_or("missing container")?;
+    assert_eq!(container.size().get_untracked(), Size::new(300.0, 100.0));
+    mounted.set(false);
+    ui.advance(0.0);
+    let target = Rect::new(50.0, 60.0, 10.0, 10.0);
+    assert_eq!(container.size().get_untracked(), Size::ZERO);
+    assert!(container.is_compact().get_untracked());
+    assert_eq!(container.safe_area().get_untracked(), Edges::ZERO);
+    assert_eq!(container.keyboard_inset().get_untracked(), 0.0);
+    assert_eq!(container.localize(target), target);
+    Ok(())
 }
 
 fn described(id: &'static str) -> impl View {

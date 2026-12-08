@@ -341,10 +341,11 @@ impl Tree {
                 layer.bound &= !bit;
                 let layer = layer.id;
                 element.style.pose[prop as usize] = value;
-                if let Some(resolved) = element.resolved.as_deref_mut() {
-                    resolved.pose[prop as usize] = value;
+                let shown = self.varied_pose(id, prop).unwrap_or(value);
+                if let Some(resolved) = self.elements[id].resolved.as_deref_mut() {
+                    resolved.pose[prop as usize] = shown;
                 }
-                self.layers.write().set_prop(layer, prop, value, true);
+                self.layers.write().set_prop(layer, prop, shown, true);
                 self.release_at_rest(id);
                 return self.mark(Dirty::Composite);
             }

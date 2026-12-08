@@ -193,6 +193,7 @@ impl SharedBuffer {
 
 #[derive(Clone)]
 pub struct SurfaceCx {
+    epoch: u64,
     device: Device,
     queue: Queue,
     adapter: AdapterInfo,
@@ -282,7 +283,7 @@ struct Pool {
 
 pub struct SurfaceProducer {
     id: SurfaceId,
-    messages: UnboundedSender<Message>,
+    messages: UnboundedSender<(u64, Message)>,
     notices: UnboundedReceiver<Notice>,
     cx: Option<SurfaceCx>,
     pool: Option<Pool>,
@@ -291,7 +292,7 @@ pub struct SurfaceProducer {
 
 pub struct SurfaceSource {
     id: SurfaceId,
-    messages: UnboundedReceiver<Message>,
+    messages: UnboundedReceiver<(u64, Message)>,
     notices: UnboundedSender<Notice>,
 }
 
@@ -433,7 +434,8 @@ impl SurfaceProducer {
     }
 
     fn send(&self, message: Message) {
-        if self.messages.send(message).is_ok()
+        let epoch = self.cx.as_ref().map_or(0, |cx| cx.epoch);
+        if self.messages.send((epoch, message)).is_ok()
             && let Some(waker) = self.cx.as_ref().and_then(|cx| cx.waker.as_ref())
         {
             waker();
@@ -460,7 +462,8 @@ pub(crate) struct Latched {
 }
 
 struct Entry {
-    messages: UnboundedReceiver<Message>,
+    epoch: u64,
+    messages: UnboundedReceiver<(u64, Message)>,
     notices: UnboundedSender<Notice>,
     status: StatusSink,
     sets: Vec<(u64, Vec<Texture>)>,
@@ -502,8 +505,10 @@ impl Entry {
     }
 
     fn receive(&mut self, stats: &mut SurfaceStats) {
-        while let Ok(message) = self.messages.try_recv() {
+        while let Ok((sent, message)) = self.messages.try_recv() {
             match message {
+                Message::Register(..) | Message::Unregister(_) | Message::Fail(_)
+                    if sent != self.epoch => {}
                 Message::Register(set, textures) => {
                     let invalid = textures
                         .iter()
@@ -517,7 +522,11 @@ impl Entry {
                 Message::Unregister(set) => self.sets.retain(|(id, _)| *id != set),
                 Message::Submit(frame) => {
                     stats.frames_submitted += 1;
-                    if self.detached || self.failed || self.texture(frame.buffer).is_none() {
+                    if sent != self.epoch
+                        || self.detached
+                        || self.failed
+                        || self.texture(frame.buffer).is_none()
+                    {
                         self.discard(frame, stats);
                     } else if let Some(skipped) = self.pending.replace(frame) {
                         self.discard(skipped, stats);
@@ -559,7 +568,8 @@ impl Entry {
         true
     }
 
-    fn attach(&self, cx: SurfaceCx) {
+    fn attach(&self, mut cx: SurfaceCx) {
+        cx.epoch = self.epoch;
         let _ = self.notices.send(Notice::Attached(Box::new(cx)));
         (self.status)(SurfaceStatus::Waiting);
         if let Some(config) = self.config {
@@ -732,10 +742,14 @@ impl Surfaces {
         self.retired.drain(..).for_each(Retired::release);
         let cx = self.cx();
         for entry in self.entries.values_mut() {
+            entry.epoch += 1;
+            entry.receive(&mut self.stats);
             if let Some(frame) = entry.pending.take() {
                 entry.discard(frame, &mut self.stats);
             }
-            entry.current = None;
+            if let Some(current) = entry.current.take() {
+                let _ = entry.notices.send(Notice::Released(current.buffer));
+            }
             entry.sets.clear();
             entry.failed = false;
             if !entry.detached {
@@ -751,6 +765,7 @@ impl Surfaces {
             notices,
         } = source;
         let entry = Entry {
+            epoch: 0,
             messages,
             notices,
             status: Box::new(status),
@@ -770,6 +785,7 @@ impl Surfaces {
 
     fn cx(&self) -> SurfaceCx {
         SurfaceCx {
+            epoch: 0,
             device: self.device.clone(),
             queue: self.queue.clone(),
             adapter: self.adapter.clone(),

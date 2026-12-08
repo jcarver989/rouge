@@ -970,6 +970,28 @@ fn a_group_that_shrinks_a_little_keeps_its_texture() -> Result<(), Box<dyn Error
 }
 
 #[test]
+fn a_group_is_rasterized_again_when_only_the_scale_changes() -> Result<(), Box<dyn Error>> {
+    let split = || {
+        quads([
+            Quad::new(Rect::new(0.0, 0.0, 100.0, 40.0), Color::RED),
+            Quad::new(Rect::new(0.0, 40.0, 100.0, 60.0), Color::BLUE),
+        ])
+    };
+    let commands = |list| [Command::Group(group(1)), grouped(list)];
+    let mut retained = Canvas::new(64, 1.0, Color::WHITE)?;
+    let list = retained.add(split());
+    retained.scene_frame(&faded(), &[], &commands(list));
+    retained.resize(64, 2.0);
+    retained.scene_frame(&faded(), &[], &commands(list));
+    let mut fresh = Canvas::new(64, 2.0, Color::WHITE)?;
+    let list = fresh.add(split());
+    fresh.scene_frame(&faded(), &[], &commands(list));
+    let diff = retained.image()?.diff(&fresh.image()?, 0);
+    assert!(diff.is_empty(), "{diff}");
+    Ok(())
+}
+
+#[test]
 fn a_group_composites_its_content_like_a_layer_at_the_same_opacity() -> Result<(), GpuError> {
     let content = || {
         quads([Quad {

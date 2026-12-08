@@ -136,12 +136,9 @@ impl Tree {
         let layers = self.layers.read();
         let fenced = self.observers.iter().filter_map(|&id| {
             let element = self.elements.get(id)?;
-            let anchors = element
-                .extras()
-                .map_or_default(|extras| &extras.anchors[..]);
-            let anchored = anchors
-                .iter()
-                .filter_map(|anchor| anchor.crossing(&layers, now));
+            let anchored = element
+                .anchors()
+                .filter_map(|(anchor, _)| anchor.crossing(&layers, now));
             let scrolled = element.scroll().and_then(|scroll| {
                 let layer = element.layer(Slot::Content)?.id;
                 let crossings = (scroll.handles.iter())

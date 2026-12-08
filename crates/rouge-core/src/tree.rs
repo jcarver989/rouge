@@ -243,15 +243,6 @@ impl Extras {
             Some(trigger) => self.triggers.get_mut(trigger).map(|(_, variant)| variant),
         }
     }
-
-    fn lays_out(&self) -> bool {
-        let triggers = self.triggers.iter().map(|(_, variant)| variant);
-        self.variants
-            .iter()
-            .chain(triggers)
-            .flatten()
-            .any(Declaration::is_layout)
-    }
 }
 
 struct Element {
@@ -275,6 +266,18 @@ struct Element {
 }
 
 impl Element {
+    fn anchors(&self) -> impl Iterator<Item = (Anchor, Option<Rect>)> {
+        let attached = self.extras().into_iter().flat_map(|extras| &extras.anchors);
+        let ranges = self
+            .kind
+            .canvas()
+            .into_iter()
+            .flat_map(|canvas| &canvas.tracked);
+        attached
+            .map(|&anchor| (anchor, None))
+            .chain(ranges.map(|(&anchor, &rect)| (anchor, Some(rect))))
+    }
+
     fn extras(&self) -> Option<&Extras> {
         self.extras.as_deref()
     }
@@ -707,13 +710,6 @@ impl Tree {
 
     pub(crate) fn create_element(&mut self, mut spec: ElementSpec) -> ElementId {
         self.stats.elements_created += 1;
-        if let Some(extras) = spec
-            .extras
-            .as_deref_mut()
-            .filter(|extras| extras.lays_out())
-        {
-            extras.layout = Some(Box::new(spec.layout.clone()));
-        }
         if let Some(extras) = spec.extras.as_deref() {
             self.watch_inputs(extras);
         }

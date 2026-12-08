@@ -4,7 +4,7 @@ use rouge_core::testing::{RED, TestError, TestResult, TestUi, counter};
 use rouge_core::view;
 use rouge_core::{
     Color, Div, IntoChord, Point, Rect, Role, ScrollHandle, Scrollable, Size, Styled, Theme, Wake,
-    div, scroll, scroll_handle, show, text,
+    anchor, div, scroll, scroll_handle, show, text, virtual_list,
 };
 use rouge_reactive::{Runtime, signal};
 use rouge_theme::UiPalette;
@@ -63,6 +63,67 @@ fn hover_card_floats_below_its_anchor_without_blocking_the_page() -> TestResult 
     open.set(false);
     ui.run(0.6);
     assert_eq!(ui.bounds_of("card"), None);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_hover_card_can_open_at_a_point_at_the_window_origin() -> TestResult {
+    let mut ui = builder().build(|| {
+        viewport().child(hover_card(
+            || true,
+            Rect::ZERO,
+            || div().test_id("card").size(40.0),
+        ))
+    });
+    ui.run(0.6);
+    let card = ui.rect_of("card")?;
+    assert_eq!(card.origin.x, 0.0);
+    assert!(card.origin.y > 0.0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_open_hover_card_stays_at_its_last_position_when_its_trigger_unmounts() -> TestResult {
+    for trigger_owns_anchor in [false, true] {
+        let shared = anchor();
+        let (target, mounted, left) = (signal(shared), signal(true), signal(140.0));
+        let mut ui = builder().build(move || {
+            let lead = move || {
+                let spot = if trigger_owns_anchor {
+                    anchor()
+                } else {
+                    shared
+                };
+                target.set_if_changed(spot);
+                div()
+                    .absolute()
+                    .left(left)
+                    .top(40.0)
+                    .size(24.0)
+                    .anchor(spot)
+            };
+            let card = hover_card(
+                || true,
+                move || target.get().bounds(),
+                || div().test_id("card").size(40.0),
+            );
+            viewport()
+                .child(show(move || mounted.get(), lead))
+                .child(card)
+        });
+        ui.run(0.6);
+        let placed = ui.rect_of("card")?;
+        assert_eq!(placed.origin.x, 140.0);
+        mounted.set(false);
+        for _ in 0..12 {
+            ui.advance(FRAME);
+            assert_eq!(ui.rect_of("card")?, placed);
+        }
+        left.set(80.0);
+        mounted.set(true);
+        ui.run(0.6);
+        assert_eq!(ui.rect_of("card")?.origin.x, 80.0);
+    }
     Ok(())
 }
 
@@ -781,6 +842,38 @@ fn an_oversized_popover_keeps_its_height_to_the_room_it_has_as_its_trigger_scrol
         (0.0, 236.0),
         "and both return together on the way back"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_popover_open_in_a_row_that_scrolls_out_of_a_virtual_list_leaves_with_it() -> TestResult {
+    let (open, handle) = (signal(false), scroll_handle());
+    let mut ui = builder().size(200.0, 300.0).build(move || {
+        let row = move |index: usize| {
+            let cell = div().size_full().pl(100.0);
+            if index != 2 {
+                return cell;
+            }
+            let panel = || div().test_id("panel").w(80.0).h(60.0).bg(Color::RED);
+            cell.child(popover(open, trigger(), panel).material(Material::Bare))
+        };
+        let rows = virtual_list(|| 100, 40.0, row).scroll_handle(handle);
+        viewport().child(rows.size_full())
+    });
+    ui.click_on("trigger")?;
+    ui.run(0.6);
+    handle.scroll_to(Point::new(0.0, 400.0));
+    ui.advance(FRAME);
+    assert_eq!(ui.rect_of("panel")?.origin, Point::new(100.0, 0.0));
+    handle.scroll_to(Point::new(0.0, 2000.0));
+    for _ in 0..3 {
+        ui.advance(FRAME);
+        let image = ui.render()?;
+        let red = (0..300).flat_map(|y| (0..200).map(move |x| (x, y)));
+        let drawn = red.filter(|&(x, y)| image.pixel(x, y) == RED).min();
+        assert!(drawn.is_none_or(|at| at == (100, 0)), "{drawn:?}");
+    }
+    assert!(ui.rect_of("panel").is_err(), "the panel left with its row");
     Ok(())
 }
 

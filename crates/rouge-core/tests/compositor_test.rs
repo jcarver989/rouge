@@ -8,7 +8,6 @@ use rouge_core::{
 };
 use rouge_reactive::signal;
 use rouge_render::DrawList;
-use rouge_render::headless::headless_gpu;
 use std::error::Error;
 
 const TILES: usize = 16;
@@ -1192,8 +1191,7 @@ fn a_trimmed_or_reconnected_renderer_draws_the_retained_scene_like_a_fresh_build
             stage.run(0.1);
         },
         |stage, _| {
-            if let Ok(gpu) = headless_gpu() {
-                stage.actor.handle(Message::Reconnect(gpu));
+            if stage.reconnect().is_ok() {
                 stage.attach();
             }
             stage.run(0.1);

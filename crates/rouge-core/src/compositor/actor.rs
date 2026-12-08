@@ -7,8 +7,9 @@ use rouge_render::GpuError;
 #[cfg(not(target_arch = "wasm32"))]
 use rouge_render::headless::{Image, read_texture};
 use rouge_render::{
-    Acquire, Color, Command, Gpu, Pipelines, Presenting, Rect, RenderMemory, RenderStats, Renderer,
-    SurfaceId, SurfaceStatus, Surfaces, Target, TextureFormat, Trim, Viewport,
+    Acquire, AtlasUploads, Color, Command, Gpu, Pipelines, Presenting, Rect, RenderMemory,
+    RenderStats, Renderer, SurfaceId, SurfaceStatus, Surfaces, Target, TextureFormat, Trim,
+    Viewport,
 };
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -40,6 +41,7 @@ pub enum Message {
     Trim(WindowId),
     Applied(WindowId),
     Resizing(WindowId),
+    Redraw(WindowId, Commit, f64, Sender<()>),
     #[cfg(not(target_arch = "wasm32"))]
     Capture(WindowId, f64, Captured),
     Wake,
@@ -52,7 +54,8 @@ pub type Captured = Box<dyn FnOnce(Option<Result<Image, GpuError>>) + Send>;
 struct Window {
     id: WindowId,
     compositor: Compositor,
-    renderer: Renderer,
+    renderer: Option<Renderer>,
+    pending_atlas: Vec<AtlasUploads>,
     target: Option<Target>,
     config: WindowConfig,
     pacing: FramePacing,
@@ -175,7 +178,11 @@ impl CompositorActor {
 
     pub fn memory(&self, window: WindowId) -> Option<RenderMemory> {
         let open = self.windows.iter().find(|open| open.id == window)?;
-        Some(open.renderer.memory())
+        Some(
+            open.renderer
+                .as_ref()
+                .map_or_else(RenderMemory::default, Renderer::memory),
+        )
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -199,7 +206,8 @@ impl CompositorActor {
                 self.windows.push(Window {
                     id,
                     compositor: Compositor::default(),
-                    renderer,
+                    renderer: Some(renderer),
+                    pending_atlas: Vec::new(),
                     target: Some(target),
                     config,
                     pacing: FramePacing::new(config.interval, config.pacing),
@@ -228,35 +236,41 @@ impl CompositorActor {
                     return;
                 };
                 drop(window.target.take());
-                window.renderer.trim(Trim::LowMemory);
+                if let Some(renderer) = &mut window.renderer {
+                    renderer.trim(Trim::LowMemory);
+                }
                 self.events.extend(window.unseen());
                 let _ = reply.send(());
             }
             Message::Attach(id, target) => {
                 let format = target.format();
-                let known = (self.windows.iter()).find(|open| open.id == id);
-                let Some(stale) = known.map(|open| open.renderer.format() != format) else {
+                let Some(index) = self.windows.iter().position(|open| open.id == id) else {
                     return;
                 };
-                // A replacement surface may have negotiated a different format
-                // than the one this window's pipelines were built for.
-                let replacement = stale.then(|| self.renderer(format));
-                let gpu = self.gpu.clone();
-                let Some(window) = find(&mut self.windows, id) else {
-                    return;
-                };
-                if let Some(renderer) = replacement {
-                    window.renderer = renderer;
+                if self.windows[index]
+                    .renderer
+                    .as_ref()
+                    .is_none_or(|renderer| renderer.format() != format)
+                {
+                    let mut renderer = self.renderer(format);
+                    let window = &mut self.windows[index];
+                    for uploads in window.pending_atlas.drain(..) {
+                        renderer.upload_atlas(&uploads);
+                    }
+                    window.renderer = Some(renderer);
                 }
+                let window = &mut self.windows[index];
                 window.target = Some(target);
-                window.fit(&gpu);
+                window.fit(&self.gpu);
                 window.pacing.reset();
                 window.debt.lose();
             }
             Message::Reconnect(gpu) => self.reconnect(gpu),
             Message::Trim(id) => {
-                if let Some(window) = find(&mut self.windows, id) {
-                    window.renderer.trim(Trim::LowMemory);
+                if let Some(renderer) =
+                    find(&mut self.windows, id).and_then(|window| window.renderer.as_mut())
+                {
+                    renderer.trim(Trim::LowMemory);
                 }
             }
             Message::Applied(id) => {
@@ -266,6 +280,14 @@ impl CompositorActor {
                     target.applied();
                     window.fit(&self.gpu);
                 }
+            }
+            Message::Redraw(id, commit, now, reply) => {
+                self.commit(id, commit);
+                if let Some(window) = find(&mut self.windows, id) {
+                    window.debt.lose();
+                    self.draw(id, now);
+                }
+                let _ = reply.send(());
             }
             Message::Resizing(id) => {
                 if let Some(window) = find(&mut self.windows, id) {
@@ -288,34 +310,20 @@ impl CompositorActor {
         let viewport = Viewport::new(width, height, window.scale);
         let bounds = Rect::new(0.0, 0.0, width as f32, height as f32);
         let scene = (window.compositor).scene(Some(bounds), window.scale, now);
-        let (renderer, clear) = (&mut window.renderer, window.clear);
-        renderer.draw(now, viewport, clear, scene, &self.surfaces, |_| view);
+        let renderer = window.renderer.as_mut()?;
+        renderer.draw(now, viewport, window.clear, scene, &self.surfaces, |_| view);
         window.debt.lose();
         Some(read_texture(&self.gpu, texture))
     }
 
-    /// Moves every window onto a replacement device.
-    ///
-    /// The renderers are rebuilt here so nothing holds resources from the lost
-    /// device. Each window keeps its old format for now; the `Attach` that
-    /// follows rebuilds the renderer again if the replacement surface
-    /// negotiated a different one.
     fn reconnect(&mut self, gpu: Gpu) {
         self.surfaces.reconnect(&gpu);
         self.gpu = gpu;
-        // The cached pipelines, layouts and samplers belong to the device that
-        // was lost, so none of them can be reused.
         self.pipelines.clear();
-        let formats: Vec<_> = (self.windows.iter())
-            .map(|window| window.renderer.format())
-            .collect();
-        for (index, format) in formats.into_iter().enumerate() {
-            let renderer = self.renderer(format);
-            let window = &mut self.windows[index];
-            drop(window.target.take());
-            window.renderer = renderer;
-            let unseen = window.unseen();
-            self.events.extend(unseen);
+        for window in &mut self.windows {
+            window.target = None;
+            window.renderer = None;
+            self.events.extend(window.unseen());
         }
     }
 
@@ -323,7 +331,14 @@ impl CompositorActor {
         let Some(window) = find(&mut self.windows, id) else {
             return;
         };
-        window.renderer.upload_atlas(&commit.atlas);
+        if let Some(renderer) = &mut window.renderer {
+            renderer.upload_atlas(&commit.atlas);
+        } else if !commit.atlas.is_empty() {
+            if commit.atlas.cleared {
+                window.pending_atlas.clear();
+            }
+            window.pending_atlas.push(commit.atlas);
+        }
         for op in commit.surfaces {
             match op {
                 SurfaceOp::Attach(source) => {
@@ -337,7 +352,10 @@ impl CompositorActor {
             }
         }
         (window.compositor).apply(commit.layers, commit.content, &mut self.surfaces);
-        window.renderer.release_lists(&window.compositor.retired());
+        let retired = window.compositor.retired();
+        if let Some(renderer) = &mut window.renderer {
+            renderer.release_lists(&retired);
+        }
         window.clear = commit.clear.unwrap_or(window.clear);
         let (size, scale) = (
             commit.size.unwrap_or(window.size),
@@ -360,11 +378,12 @@ impl CompositorActor {
                 .as_secs_f64()
         });
         let wanting = self.windows.iter().filter_map(|window| window.wake_at(now));
-        let expiring = self
+        let mut renderers = self
             .windows
             .iter()
-            .filter_map(|open| open.renderer.next_expiry());
-        let warming = self.windows.iter().any(|open| open.renderer.is_warming());
+            .filter_map(|window| window.renderer.as_ref());
+        let expiring = renderers.clone().filter_map(Renderer::next_expiry);
+        let warming = renderers.any(Renderer::is_warming);
         let wakes = wanting.chain(expiring).chain(maintain);
         wakes.chain(warming.then_some(now)).reduce(f64::min)
     }
@@ -378,23 +397,33 @@ impl CompositorActor {
                 idle = false;
             }
         }
-        for window in &mut self.windows {
-            if window.renderer.next_expiry().is_some_and(|at| at <= now) {
-                window.renderer.trim(Trim::Expired(now));
+        for renderer in self
+            .windows
+            .iter_mut()
+            .filter_map(|window| window.renderer.as_mut())
+        {
+            if renderer.next_expiry().is_some_and(|at| at <= now) {
+                renderer.trim(Trim::Expired(now));
             }
         }
         if idle {
             let _warm = trace_span!("warm").entered();
-            let mut renderers = self.windows.iter_mut().map(|open| &mut open.renderer);
-            renderers.any(Renderer::warm_next);
+            self.windows
+                .iter_mut()
+                .filter_map(|window| window.renderer.as_mut())
+                .any(Renderer::warm_next);
         }
         self.finish();
         !idle
     }
 
     pub fn finish_warmup(&mut self) {
-        for window in &mut self.windows {
-            while window.renderer.warm_next() {}
+        for renderer in self
+            .windows
+            .iter_mut()
+            .filter_map(|window| window.renderer.as_mut())
+        {
+            while renderer.warm_next() {}
         }
     }
 
@@ -428,7 +457,7 @@ impl CompositorActor {
         if !window.ready() {
             return;
         }
-        let Some(target) = window.target.as_mut() else {
+        let (Some(target), Some(renderer)) = (&mut window.target, &mut window.renderer) else {
             return;
         };
         let started = Instant::now();
@@ -451,7 +480,11 @@ impl CompositorActor {
                 }
                 let _acquire = trace_span!("acquire").entered();
                 let began = Instant::now();
-                let acquired = match target.acquire(gpu, presenting) {
+                let mut acquired = target.acquire(gpu, presenting);
+                if lost && matches!(acquired, Acquire::Retry) {
+                    acquired = target.acquire(gpu, presenting);
+                }
+                let acquired = match acquired {
                     Acquire::Frame(acquired) => Some(frame.insert(acquired).view.clone()),
                     Acquire::Retry => {
                         retry = true;
@@ -463,8 +496,7 @@ impl CompositorActor {
                 acquiring += began.elapsed();
                 acquired
             };
-            let (renderer, clear) = (&mut window.renderer, window.clear);
-            renderer.draw(now, viewport, clear, scene, &self.surfaces, acquire);
+            renderer.draw(now, viewport, window.clear, scene, &self.surfaces, acquire);
         }
         let encode = started.elapsed().saturating_sub(acquiring);
         let mut present = Duration::ZERO;
@@ -479,9 +511,9 @@ impl CompositorActor {
         let presented = now + (acquiring + present).as_secs_f64();
         self.stats = RenderStats {
             emitted: window.compositor.emitted() as u32,
-            ..window.renderer.stats()
+            ..renderer.stats()
         };
-        trace!(target: "rouge::render", stats = ?self.stats, memory = ?window.renderer.memory());
+        trace!(target: "rouge::render", stats = ?self.stats, memory = ?renderer.memory());
         if missed {
             window.debt.lose();
         } else {

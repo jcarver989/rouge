@@ -597,14 +597,14 @@ impl Host {
     }
 
     fn schedule_at(&self, due: Option<Instant>, interval: Duration) {
+        if let Some(timer) = self.timer.take() {
+            self.window.clear_timeout_with_handle(timer);
+        }
         let Some(due) = due else { return };
         let delay = due.saturating_duration_since(Instant::now());
         if delay <= interval {
             self.schedule();
             return;
-        }
-        if let Some(timer) = self.timer.take() {
-            self.window.clear_timeout_with_handle(timer);
         }
         let callback = self.wake.as_ref().unchecked_ref();
         let millis = (delay.saturating_sub(interval))
@@ -645,11 +645,14 @@ impl Host {
     }
 
     fn due(&self, state: &mut State) -> Option<Instant> {
+        if self.document.hidden() {
+            return None;
+        }
         let now = Instant::now();
         if self.resized.get() {
             return Some(now);
         }
-        state.driver.next_wake(&mut state.compositor, now, true)
+        state.driver.next_wake(&mut state.compositor, now)
     }
 
     fn invalidate_rect(&self) {
@@ -704,7 +707,7 @@ impl Host {
 
     fn draw(&self, time: f64) {
         self.frame.set(None);
-        if !self.live() {
+        if !self.live() || self.document.hidden() {
             return;
         }
         let chained = self.chained.replace(false);

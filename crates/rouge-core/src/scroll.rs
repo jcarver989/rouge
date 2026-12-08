@@ -15,7 +15,7 @@ use rouge_reactive::{
     Memo, Signal, Stored, effect, expect_context, memo, on_cleanup, provide_context, signal,
     stored, untrack, use_context,
 };
-use rouge_render::{Point, Rect};
+use rouge_render::{Point, Rect, Size};
 use rustc_hash::FxHasher;
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
@@ -67,8 +67,11 @@ impl Fenced for ScrollShared {
         &self.watches
     }
 
-    fn point(&self) -> Point {
-        self.live()
+    fn seen(&self) -> Rect {
+        Rect {
+            origin: self.live(),
+            size: Size::ZERO,
+        }
     }
 }
 
@@ -112,7 +115,7 @@ impl ScrollHandle {
         compute: impl Fn(Point) -> (T, RectFence) + 'static,
     ) -> Memo<T> {
         let watch = self.watch();
-        memo(move || watch.read(&compute))
+        memo(move || watch.read(|seen| compute(seen.origin)))
     }
 
     #[track_caller]
@@ -148,7 +151,7 @@ impl ScrollHandle {
 
     pub(crate) fn fence(&self) -> Option<RectFence> {
         (self.shared)
-            .try_with(|shared| shared.watches.fence())
+            .try_with(|shared| shared.watches.fence().map(|(fence, _)| fence))
             .flatten()
     }
 
@@ -206,7 +209,10 @@ impl ScrollHandle {
         let crossed = self.shared.try_with(|shared| {
             shared.offset.publish(|| state.offset);
             shared.extent.publish(|| state.extent());
-            shared.watches.cross(|| state.offset)
+            shared.watches.cross(|| Rect {
+                origin: state.offset,
+                size: Size::ZERO,
+            })
         });
         wake(crossed);
     }
@@ -515,7 +521,7 @@ impl<T: View, U: VirtualSource> View for VirtualList<T, U> {
         if let Some(tracked) = self.visible {
             let (rows, watch) = (rows.clone(), scroll.watch());
             effect(move || {
-                watch.read(|offset| {
+                watch.read(|Rect { origin: offset, .. }| {
                     let viewport = scroll.extent().viewport;
                     let (range, fence) = rows.with(|heights| visible(heights, offset.y, viewport));
                     tracked.set_if_changed(range);
@@ -621,7 +627,7 @@ fn follow_end(handle: VirtualListHandle, count: Memo<usize>, following: Signal<b
     }));
     effect(move || {
         let (rows, follow) = (count.get(), following.get());
-        watch.read(|offset| {
+        watch.read(|Rect { origin: offset, .. }| {
             let extent = scroll.extent();
             let (before, followed, previous, was) = last.get();
             let bottom = extent.max_offset().y - FOLLOW_SLOP;

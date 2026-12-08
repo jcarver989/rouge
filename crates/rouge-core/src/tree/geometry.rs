@@ -1,6 +1,6 @@
 use super::layers::Slot;
 use super::{ElementId, Tree, Walk};
-use crate::anchor::{Anchor, Frame};
+use crate::anchor::Frame;
 use crate::canvas::{PaintOp, TextHit};
 use crate::compositor::LayerModel;
 use crate::event::DragAxis;
@@ -370,18 +370,11 @@ impl Tree {
         let Some(element) = self.elements.get(id) else {
             return 0;
         };
-        let bounds = element
-            .extras()
-            .is_some_and(|extras| extras.anchors.iter().any(Anchor::follows));
-        let tracked_text = element.kind.canvas().is_some_and(|canvas| {
-            canvas.ops.iter().any(|op| {
-                matches!(op, PaintOp::Text(shaped) if shaped.run.track.as_ref().is_some_and(|(_, anchor)| anchor.follows()))
-            })
-        });
+        let bounds = element.anchors().any(|(anchor, _)| anchor.follows());
         let scroll = element
             .scroll()
             .is_some_and(|scroll| scroll.handles.iter().any(ScrollHandle::follows));
-        if bounds || tracked_text {
+        if bounds {
             usize::MAX
         } else {
             usize::from(scroll)
@@ -392,19 +385,12 @@ impl Tree {
         let Some(element) = self.elements.get(id) else {
             return;
         };
-        if let Some(extras) = element.extras() {
-            for anchor in &extras.anchors {
-                anchor.publish(self, id, None);
-            }
-        }
-        if let Some(canvas) = element.kind.canvas() {
-            for op in &canvas.ops {
-                if let PaintOp::Text(shaped) = op
-                    && let Some((anchor, rect)) = shaped.tracked()
-                {
-                    anchor.publish(self, id, Some(rect.translate(element.bounds.origin)));
-                }
-            }
+        for (anchor, range) in element.anchors() {
+            anchor.publish(
+                self,
+                id,
+                range.map(|rect| rect.translate(element.bounds.origin)),
+            );
         }
         if let Some(scope) = element.edit_scope()
             && let Some(observer) = scope.selection_signal.filter(|o| o.is_alive())

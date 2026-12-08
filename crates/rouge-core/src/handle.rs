@@ -3,7 +3,7 @@ use crate::compositor::LayerModel;
 use crate::motion::{Clock, UiContext};
 use crate::view::{Patch, Queue};
 use rouge_reactive::{Signal, Stored, observer, on_cleanup, signal};
-use rouge_render::Point;
+use rouge_render::{Rect, Size};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -94,26 +94,38 @@ impl<T: Hosted> HandleCore<T> for Stored<T> {
 
 struct Watch {
     crossed: Signal<u64>,
-    fence: Option<RectFence>,
+    fence: Option<(RectFence, Size)>,
 }
 
 #[derive(Default)]
 pub(crate) struct Watches(RefCell<Vec<Watch>>);
 
 impl Watches {
-    pub(crate) fn fence(&self) -> Option<RectFence> {
+    pub(crate) fn fence(&self) -> Option<(RectFence, Option<Size>)> {
         let watches = self.0.borrow();
-        let fences = watches.iter().filter_map(|watch| watch.fence);
-        fences.reduce(RectFence::intersect)
+        let observed = watches.iter().filter(|watch| watch.crossed.is_observed());
+        observed
+            .filter_map(|watch| watch.fence)
+            .map(|(fence, size)| (fence, Some(size)))
+            .reduce(|(fence, size), (other, other_size)| {
+                (
+                    fence.intersect(other),
+                    if size == other_size { size } else { None },
+                )
+            })
     }
 
-    pub(crate) fn cross(&self, at: impl FnOnce() -> Point) -> Vec<Signal<u64>> {
+    pub(crate) fn cross(&self, at: impl FnOnce() -> Rect) -> Vec<Signal<u64>> {
         let mut watches = self.0.borrow_mut();
         if watches.iter().all(|watch| watch.fence.is_none()) {
             return Vec::new();
         }
         let at = at();
-        let outside = |watch: &&mut Watch| watch.fence.is_some_and(|fence| !fence.contains(at));
+        let outside = |watch: &&mut Watch| {
+            watch
+                .fence
+                .is_some_and(|(fence, size)| !fence.contains(at.origin) || size != at.size)
+        };
         let crossed = watches.iter_mut().filter(outside).map(|watch| {
             watch.fence = None;
             watch.crossed
@@ -131,7 +143,7 @@ pub(crate) fn wake(crossed: Option<Vec<Signal<u64>>>) {
 pub(crate) trait Fenced: Hosted {
     fn watches(&self) -> &Watches;
 
-    fn point(&self) -> Point;
+    fn seen(&self) -> Rect;
 }
 
 pub(crate) struct FenceWatch<T> {
@@ -167,17 +179,17 @@ impl<T: Fenced> FenceWatch<T> {
         FenceWatch { owner, crossed }
     }
 
-    pub(crate) fn read<U>(&self, compute: impl FnOnce(Point) -> (U, RectFence)) -> U {
+    pub(crate) fn read<U>(&self, compute: impl FnOnce(Rect) -> (U, RectFence)) -> U {
         self.crossed.get();
-        let point = self.owner.try_with(T::point).unwrap_or_default();
-        let (value, fence) = compute(point);
+        let seen = self.owner.try_with(T::seen).unwrap_or_default();
+        let (value, fence) = compute(seen);
         self.owner.try_with(|shared| {
             let mut watches = shared.watches().0.borrow_mut();
             let held = watches
                 .iter_mut()
                 .find(|watch| watch.crossed == self.crossed);
             if let Some(watch) = held {
-                watch.fence = Some(fence.around(point));
+                watch.fence = Some((fence.around(seen.origin), seen.size));
             }
         });
         value

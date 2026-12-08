@@ -816,6 +816,33 @@ fn reinserting_a_key_in_a_batch_mounts_the_new_entry() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_key_reinserted_out_of_view_forgets_the_height_measured_for_its_old_entry() -> TestResult {
+    let KeyedRows {
+        mut ui,
+        model,
+        handle,
+        ..
+    } = keyed_rows(0..100)
+        .height(|id| if id == 1 { 100.0 } else { 20.0 })
+        .build();
+    assert_eq!(handle.row_top(2), 120.0);
+    handle.scroll_to(Point::new(0.0, 1500.0));
+    ui.update();
+    batch(|| {
+        model.remove(&Id(1));
+        model.prepend((Id(1), 30.0));
+        model.move_to(&Id(1), 1);
+    });
+    ui.update();
+    assert!(
+        handle.row_bounds(1).is_none(),
+        "the new entry is not mounted"
+    );
+    assert_eq!(handle.row_top(2), 40.0, "so it is estimated");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn keyed_anchor_survives_reorder_and_falls_forward_when_removed() -> TestResult {
     let ids = keyed_list(|id: &usize| *id);
     ids.extend(0..100);
@@ -1994,16 +2021,28 @@ fn a_fenced_reader_wakes_when_a_horizontal_fling_crosses_its_x_fence() {
 }
 
 #[rouge_core::test]
-fn a_fenced_reader_that_nothing_observes_any_more_stops_waking_the_ui() {
+fn a_fenced_reader_that_nothing_observes_any_more_stops_waking_the_ui() -> TestResult {
     let handle = scroll_handle();
     let mut ui = scroller(handle, || div().h(4000.0));
-    let past = handle.y_above(20.0);
+    let past = handle.y_above(300.0);
     assert!(!past.get_untracked());
     ui.pointer_moved(Point::new(50.0, 50.0));
     flick(&mut ui, 1000.0, 0.05);
-    ui.run(4.0);
-    assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
+    ui.advance(0.0);
+    let (frames, fling) = ui.measure(|ui| {
+        let mut frames = 0;
+        while ui.is_animating() && frames < 600 {
+            assert_eq!(ui.next_frame(), Wake::Idle, "at {}", handle.offset().y);
+            ui.advance(FRAME);
+            frames += 1;
+        }
+        frames
+    })?;
+    assert!(frames < 600);
+    fling.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
+    assert!(handle.offset().y > 300.0, "the fling crossed the fence");
     assert!(past.get_untracked(), "an untracked read still sees it");
+    Ok(())
 }
 
 #[rouge_core::test]

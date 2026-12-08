@@ -230,6 +230,7 @@ impl Ui {
                 let safe_area = signal(Edges::ZERO);
                 let keyboard_inset = signal(0.0);
                 Container::window(
+                    scope,
                     size.read_only(),
                     safe_area.read_only(),
                     keyboard_inset.read_only(),

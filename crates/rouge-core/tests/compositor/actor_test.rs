@@ -1,12 +1,14 @@
-use crate::common::{Stage, StageBuilder, WINDOW, square};
+use crate::common::{CONFIG, Stage, StageBuilder, WINDOW, square};
 use rouge_core::testing::{BLUE, LINEAR, TestResult};
 use rouge_core::{
-    Blur, CompositorEvent, EffectSlot, Frame, Glass, Keyframes, LayerProp, Message, MotionId,
-    Pacing, Warmup,
+    Blur, Color, CompositorActor, CompositorEvent, Credit, EffectSlot, Frame, Glass, Keyframes,
+    LayerProp, Message, MotionId, Pacing, Path, Point, Size, Styled, Ui, Warmup, WindowId, canvas,
+    div,
 };
-use rouge_render::DrawList;
-use rouge_render::headless::assert_near;
+use rouge_reactive::signal;
+use rouge_render::headless::{assert_near, headless_gpu};
 use rouge_render::testing::{Pattern, TestSurface};
+use rouge_render::{DrawList, Surfaces, Target, TextureFormat};
 use std::error::Error;
 
 #[test]
@@ -427,6 +429,21 @@ fn a_frame_that_draws_nothing_does_not_reach_the_presenter() -> TestResult {
 }
 
 #[test]
+fn an_explicit_redraw_hands_off_an_unchanged_frame_before_replying() -> TestResult {
+    let mut stage = StageBuilder::default().build()?;
+    stage.frame(0.0);
+    stage.handed();
+    assert_eq!(stage.actor.next_wake(0.1), None);
+    assert!(stage.redraw(0.1));
+    assert_eq!(stage.handed().len(), 1);
+    assert_eq!(stage.actor.next_wake(0.1), None);
+    assert!(stage.detach());
+    assert!(stage.redraw(0.2));
+    assert_eq!(stage.handed(), [] as [bool; 0]);
+    Ok(())
+}
+
+#[test]
 fn a_resize_frame_and_the_frames_just_after_it_are_geometry_frames() -> TestResult {
     let mut stage = StageBuilder::default().child(square()).build()?;
     stage.frame(0.0);
@@ -802,6 +819,65 @@ fn a_reconnect_returns_credit_without_a_frame_and_the_next_commit_is_presented()
     assert_eq!(acknowledged(&stage.frames()), [(3, (100, 100), true)]);
     assert_near(stage.pixel(60, 10)?, [255, 0, 0, 255], "moved square");
     assert_eq!(stage.actor.next_wake(0.2), None, "and then it idles");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_window_waiting_for_its_replacement_target_replays_its_atlas_on_attach() -> TestResult {
+    let gpu = headless_gpu()?;
+    let mut actor = CompositorActor::new(gpu.clone(), Surfaces::new(&gpu));
+    let other = WindowId(1);
+    actor.handle(Message::Open(
+        WINDOW,
+        Target::offscreen(&gpu, 16, 16),
+        CONFIG,
+    ));
+    actor.handle(Message::Open(other, Target::offscreen(&gpu, 8, 8), CONFIG));
+
+    let gpu = headless_gpu()?;
+    let bgra = Target::offscreen_with_format(&gpu, 8, 8, TextureFormat::Bgra8Unorm);
+    actor.handle(Message::Reconnect(gpu));
+    actor.handle(Message::Attach(other, bgra));
+
+    let second = signal(false);
+    let mut ui = Ui::new(Size::new(16.0, 16.0), move || {
+        canvas(move |painter| {
+            let left = Path::builder().circle(Point::new(4.0, 4.0), 3.0).build();
+            painter.fill(&left, Color::RED);
+            if second.get() {
+                let right = Path::builder().circle(Point::new(12.0, 4.0), 3.0).build();
+                painter.fill(&right, Color::BLUE);
+            }
+        })
+        .size_full()
+    });
+    let mut credit = Credit::default();
+    ui.update();
+    actor.handle(Message::Commit(WINDOW, credit.send(ui.commit())));
+    second.set(true);
+    ui.update();
+    actor.handle(Message::Commit(WINDOW, credit.send(ui.commit())));
+    assert_eq!(
+        actor.memory(WINDOW).ok_or("missing window")?.total(),
+        0,
+        "no renderer before a target"
+    );
+
+    let rgba = Target::offscreen(actor.gpu(), 16, 16);
+    actor.handle(Message::Attach(WINDOW, rgba));
+    let mut green = Ui::new(Size::new(8.0, 8.0), || div().size_full().bg(Color::GREEN));
+    green.update();
+    actor.handle(Message::Commit(
+        other,
+        Credit::default().send(green.commit()),
+    ));
+    actor.frame(0.1);
+
+    let bgra_image = actor.image(other).ok_or("missing BGRA window")??;
+    assert_near(bgra_image.pixel(1, 1), [0, 255, 0, 255], "BGRA window");
+    let rgba_image = actor.image(WINDOW).ok_or("missing RGBA window")??;
+    assert_near(rgba_image.pixel(4, 4), [255, 0, 0, 255], "first upload");
+    assert_near(rgba_image.pixel(12, 4), BLUE, "second upload");
     Ok(())
 }
 

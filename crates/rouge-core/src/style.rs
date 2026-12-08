@@ -198,7 +198,7 @@ impl Declaration {
         })
     }
 
-    fn posed(&self) -> Option<(LayerProp, f32)> {
+    pub(crate) fn posed(&self) -> Option<(LayerProp, f32)> {
         Some(match *self {
             Declaration::TranslateX(value) => (LayerProp::TranslateX, value),
             Declaration::TranslateY(value) => (LayerProp::TranslateY, value),

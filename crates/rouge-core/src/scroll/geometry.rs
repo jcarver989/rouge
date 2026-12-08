@@ -145,8 +145,8 @@ impl<T: VirtualSource> Source<T> {
         if self.key(index).as_ref() == Some(key) {
             return Some(index);
         }
-        let count = self.count.get_untracked();
-        self.data.index_of(&key.0).filter(|found| *found < count)
+        let found = self.data.index_of(&key.0)?;
+        (self.key(found).as_ref() == Some(key)).then_some(found)
     }
 
     fn anchor(&self, index: usize, resized: bool) -> Option<usize> {

@@ -527,14 +527,10 @@ impl LayerModel {
     pub(crate) fn origin_crossing(
         &self,
         steps: &[(LayerId, Rect)],
-        rect: Rect,
+        origin: Point,
         fence: RectFence,
         at: f64,
     ) -> Option<f64> {
-        let origin = self.transform_rect(steps, rect, at).origin;
-        if !fence.contains(origin) {
-            return Some(at);
-        }
         let mut moving = steps.iter().filter(|(id, _)| self.is_layer_moving(*id));
         let &(mover, _) = moving.next()?;
         let rigid = steps.iter().all(|(id, _)| {
@@ -969,6 +965,14 @@ impl LayerModel {
         running
     }
 
+    fn glide(&mut self, id: LayerId, axis: usize, delta: f32, timing: Timing) -> bool {
+        delta != 0.0
+            && self.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
+                flip.shift(delta, at);
+                flip.animate_to(0.0, timing, at);
+            })
+    }
+
     fn mark(&mut self, id: LayerId, whole: bool) {
         let whole = whole || self.touched.get(id).copied().unwrap_or(false);
         self.touched.insert(id, whole);
@@ -1152,16 +1156,8 @@ impl LayerModel {
                 return false;
             };
             let moved = before - model.follow(&model.layers[id], at, 0);
-            let mut wake = false;
-            for (axis, delta) in [moved.x, moved.y].into_iter().enumerate() {
-                if delta != 0.0 {
-                    wake |= model.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
-                        flip.shift(delta, at);
-                        flip.animate_to(0.0, transition.timing, at);
-                    });
-                }
-            }
-            wake
+            model.glide(id, 0, moved.x, transition.timing)
+                | model.glide(id, 1, moved.y, transition.timing)
         });
     }
 
@@ -1201,20 +1197,16 @@ impl LayerModel {
             };
             let pinned = core.link.is_some_and(|(_, link)| link.is_spatial());
             let (moved, timing) = (old.origin - frame.origin, transition.timing);
-            let shifts = [moved.x, moved.y].into_iter().enumerate();
             let mut wake = false;
-            for (axis, delta) in shifts.filter(|_| !pinned) {
-                wake |= model.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
-                    flip.shift(delta, at);
-                    flip.animate_to(0.0, timing, at);
-                });
+            if !pinned {
+                wake |= model.glide(id, 0, moved.x, timing) | model.glide(id, 1, moved.y, timing);
             }
             let sizes = [
                 (old.size.width, frame.size.width),
                 (old.size.height, frame.size.height),
             ];
             for (axis, (old, new)) in [2, 3].into_iter().zip(sizes) {
-                if transition.size && old > 0.0 && new > 0.0 {
+                if transition.size && old > 0.0 && new > 0.0 && old != new {
                     wake |= model.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
                         flip.stretch(old / new, at);
                         flip.animate_to(1.0, timing, at);

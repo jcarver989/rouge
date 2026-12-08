@@ -118,8 +118,8 @@ impl Fenced for Shared {
         &self.watches
     }
 
-    fn point(&self) -> Point {
-        self.sample(Frame::shown_bounds).origin
+    fn seen(&self) -> Rect {
+        self.sample(Frame::shown_bounds)
     }
 }
 
@@ -133,7 +133,7 @@ impl Shared {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Anchor {
     shared: Stored<Shared>,
 }
@@ -174,21 +174,23 @@ impl Anchor {
         &self,
         compute: impl Fn(Rect) -> (T, RectFence) + 'static,
     ) -> Memo<T> {
-        let (shared, watch) = (self.shared, FenceWatch::new(self.shared));
-        memo(move || {
-            watch.read(|_| {
-                let bounds = shared.try_with(|shared| shared.sample(Frame::shown_bounds));
-                compute(bounds.unwrap_or_default())
-            })
-        })
+        let watch = FenceWatch::new(self.shared);
+        memo(move || watch.read(&compute))
     }
 
     pub(crate) fn crossing(&self, layers: &LayerModel, at: f64) -> Option<f64> {
         let crossing = self.shared.try_with(|shared| {
-            let fence = shared.watches.fence()?;
+            let (fence, size) = shared.watches.fence()?;
             let frame = shared.frame.borrow();
-            let frame = frame.as_ref().filter(|frame| !frame.hidden)?;
-            layers.origin_crossing(&frame.steps, frame.bounds, fence, at)
+            let frame = frame.as_ref()?;
+            let bounds = frame.shown_bounds(layers, at);
+            if size != Some(bounds.size) || !fence.contains(bounds.origin) {
+                return Some(at);
+            }
+            if frame.hidden {
+                return None;
+            }
+            layers.origin_crossing(&frame.steps, bounds.origin, fence, at)
         });
         crossing.flatten()
     }
@@ -252,9 +254,9 @@ impl Anchor {
             }
             shared.size.publish(|| shared.sample(Frame::size));
             shared.layout.publish(|| shared.sample(Frame::layout));
-            shared.bounds.publish(|| shared.sample(Frame::shown_bounds));
+            shared.bounds.publish(|| shared.seen());
             shared.region.publish(|| shared.sample(Frame::paint_region));
-            shared.watches.cross(|| shared.point())
+            shared.watches.cross(|| shared.seen())
         });
         wake(crossed);
     }

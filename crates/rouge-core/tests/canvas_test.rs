@@ -2,8 +2,8 @@ use rouge_core::testing::{
     BLUE, GREEN, LINEAR, RED, TestResult, TestUiBuilder, WHITE, assert_near,
 };
 use rouge_core::{
-    Canvas, Color, Path, Point, Rect, Styled, TextHit, TextRun, TextStyle, Wake, anchor, canvas,
-    div, icon, motion,
+    Canvas, Color, Path, Point, Rect, RectFence, Styled, TextHit, TextRun, TextStyle, Wake, anchor,
+    canvas, div, icon, motion, show,
 };
 use rouge_reactive::{Signal, effect, signal};
 use std::cell::RefCell;
@@ -379,6 +379,42 @@ fn tracked_ranges_report_their_window_bounds() -> TestResult {
         whole.max().x,
         "the last word ends where the line ends",
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_text_anchor_releases_its_bounds_when_the_run_or_canvas_disappears() -> TestResult {
+    let (word, track, mounted) = (anchor(), signal(true), signal(true));
+    let mut ui = TestUiBuilder::default().build(move || {
+        let drawing = move || {
+            canvas(move |painter| {
+                if track.get() {
+                    painter.run(
+                        TextRun::new("hello", Point::ZERO, &TextStyle::default(), Color::BLACK)
+                            .track_range(0..5, word),
+                    );
+                }
+            })
+            .size(80.0)
+        };
+        div().p(16.0).child(show(move || mounted.get(), drawing))
+    });
+    let measured = word.fenced_memo(|rect| (rect, RectFence::OPEN));
+    let seen = signal(Rect::ZERO);
+    effect(move || seen.set(measured.get()));
+    ui.advance(0.0);
+    let placed = word.bounds();
+    assert!(!placed.is_empty());
+    for (toggle, value, expected) in [
+        (track, false, Rect::ZERO),
+        (track, true, placed),
+        (mounted, false, Rect::ZERO),
+    ] {
+        toggle.set(value);
+        ui.advance(0.0);
+        assert_eq!(word.bounds(), expected);
+        assert_eq!(seen.get_untracked(), placed);
+    }
     Ok(())
 }
 

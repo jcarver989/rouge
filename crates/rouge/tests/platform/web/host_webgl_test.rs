@@ -56,7 +56,7 @@ async fn a_page_asking_for_the_gl_backend_draws_and_recovers_after_context_loss(
     let lose: WebglLoseContext = gl
         .get_extension("WEBGL_lose_context")?
         .ok_or("no lose extension")?
-        .dyn_into()?;
+        .unchecked_into();
     lose.lose_context();
     until("the context loss", || gl.is_context_lost()).await?;
     click(&canvas)?;

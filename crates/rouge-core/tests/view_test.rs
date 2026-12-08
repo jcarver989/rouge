@@ -546,6 +546,12 @@ fn layout_transitions_animate_position_and_size_with_a_single_layout_pass() -> T
 }
 
 #[rouge_core::test]
+fn a_move_on_one_axis_leaves_a_layout_transition_on_the_other_on_its_course() -> TestResult {
+    assert_eq!(x_after_a_second_move(true)?, x_after_a_second_move(false)?);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn moving_a_layer_in_layout_does_not_repaint_it_or_its_parent() -> TestResult {
     let pushed = signal(false);
     let mut ui = TestUi::canvas(move || {
@@ -1044,6 +1050,33 @@ fn every_style_added_for_a_state_applies_in_order() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_reactive_layout_value_in_a_state_style_applies_and_follows_its_signal() -> TestResult {
+    let width = signal(40.0);
+    let mut ui = TestUiBuilder::default().size(100.0, 20.0).build(move || {
+        div().flex().child(
+            div()
+                .test_id("cell")
+                .size(20.0)
+                .hover(move |s| s.w(move || width.get())),
+        )
+    });
+    assert_eq!(ui.rect_of("cell")?.size.width, 20.0);
+    ui.hover_on("cell")?;
+    assert_eq!(ui.rect_of("cell")?.size.width, 40.0, "applies on hover");
+    width.set(60.0);
+    ui.advance(0.0);
+    assert_eq!(
+        ui.rect_of("cell")?.size.width,
+        60.0,
+        "follows while hovered"
+    );
+    ui.pointer_moved(Point::new(90.0, 10.0));
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("cell")?.size.width, 20.0, "and lets go after");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_style_delta_replays_its_states_onto_the_element() -> TestResult {
     let checked = signal(false);
     let mut ui = TestUiBuilder::default().size(20.0, 20.0).build(move || {
@@ -1135,6 +1168,24 @@ fn fade_to_blue(
     only_composited(ui.stats() - stats)?;
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(done)
+}
+
+fn x_after_a_second_move(down: bool) -> Result<u32, TestError> {
+    let (right, lowered) = (signal(false), signal(false));
+    let mut ui = TestUi::canvas(move || {
+        let moved = div()
+            .size(20.0)
+            .bg(Color::RED)
+            .ml(move || if right.get() { 100.0 } else { 0.0 })
+            .mt(move || if lowered.get() { 40.0 } else { 0.0 })
+            .layout_transition(LINEAR);
+        div().size_full().child(moved)
+    });
+    right.set(true);
+    ui.run(0.5);
+    lowered.set(down);
+    ui.run(0.25);
+    ui.first_x(RED, 15)
 }
 
 fn run(ui: &mut TestUi, max_frames: usize, hz: f64) -> Result<Vec<u32>, TestError> {

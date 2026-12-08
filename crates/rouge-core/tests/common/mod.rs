@@ -28,7 +28,7 @@ pub(crate) const WINDOW: WindowId = WindowId(0);
 
 const SIZE: (u32, u32) = (100, 100);
 
-const CONFIG: WindowConfig = WindowConfig {
+pub(crate) const CONFIG: WindowConfig = WindowConfig {
     interval: Duration::from_millis(10),
     visible: true,
     pacing: Pacing::Compositor,
@@ -333,6 +333,15 @@ impl Stage {
         self.actor.handle(Message::Detach(WINDOW, reply));
         self.collect();
         detached.try_recv().is_ok()
+    }
+
+    pub(crate) fn redraw(&mut self, now: f64) -> bool {
+        let (reply, drawn) = channel();
+        let commit = self.credit.send(self.layers.commit());
+        self.actor
+            .handle(Message::Redraw(WINDOW, commit, now, reply));
+        self.collect();
+        drawn.try_recv().is_ok()
     }
 
     pub(crate) fn attach(&mut self) {

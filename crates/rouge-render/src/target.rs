@@ -74,18 +74,27 @@ impl Target {
     }
 
     pub fn offscreen(gpu: &Gpu, width: u32, height: u32) -> Self {
-        Target::backed(offscreen(gpu, width, height))
+        Self::offscreen_with_format(gpu, width, height, TextureFormat::Rgba8Unorm)
+    }
+
+    pub fn offscreen_with_format(
+        gpu: &Gpu,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+    ) -> Self {
+        Target::backed(Backing::Offscreen(create_texture(
+            &gpu.device,
+            "rouge offscreen target",
+            (width.max(1), height.max(1)),
+            format,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        )))
     }
 
     pub fn offscreen_like(&self, gpu: &Gpu) -> Self {
         let (width, height) = self.size();
-        Target::backed(Backing::Offscreen(create_texture(
-            &gpu.device,
-            "rouge capture target",
-            (width.max(1), height.max(1)),
-            self.format(),
-            TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-        )))
+        Self::offscreen_with_format(gpu, width, height, self.format())
     }
 
     pub fn swapchain(gpu: &Gpu, surface: Surface<'static>, config: SurfaceConfiguration) -> Self {
@@ -129,7 +138,10 @@ impl Target {
             return;
         }
         match &mut self.backing {
-            Backing::Offscreen(_) => self.backing = offscreen(gpu, width, height),
+            Backing::Offscreen(texture) => {
+                self.backing =
+                    Self::offscreen_with_format(gpu, width, height, texture.format()).backing;
+            }
             Backing::Swapchain { surface, config } => {
                 (config.width, config.height) = (width, height);
                 surface.configure(&gpu.device, config);
@@ -181,14 +193,4 @@ impl Target {
     pub fn applied(&mut self) {
         self.pending = false;
     }
-}
-
-fn offscreen(gpu: &Gpu, width: u32, height: u32) -> Backing {
-    Backing::Offscreen(create_texture(
-        &gpu.device,
-        "rouge offscreen target",
-        (width.max(1), height.max(1)),
-        TextureFormat::Rgba8Unorm,
-        TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-    ))
 }

@@ -1,5 +1,6 @@
 use super::layers::Slot;
 use super::{Element, ElementId, Interaction, PendingStyle, STATES, Tree, Trigger};
+use crate::animation::LayerProp;
 use crate::style::{Declaration, Dirty, TextProperties};
 use crate::text::TextStyle;
 use crate::theme::Fill;
@@ -172,6 +173,16 @@ impl Tree {
         self.stats.style_resolutions += 1;
         let active = self.active_variants(id);
         let element = &mut self.elements[id];
+        if let Some(extras) = element.extras.as_deref_mut()
+            && extras.layout.is_none()
+            && active
+                .iter()
+                .filter_map(|slot| extras.variant(*slot))
+                .flatten()
+                .any(Declaration::is_layout)
+        {
+            extras.layout = Some(Box::new(self.layouts[id].style.clone()));
+        }
         let extras = element.extras.as_deref();
         let declarations = || {
             active
@@ -235,6 +246,19 @@ impl Tree {
                 self.mark_layer(parent, true);
             }
         }
+    }
+
+    pub(super) fn varied_pose(&self, id: ElementId, prop: LayerProp) -> Option<f32> {
+        let extras = self.elements.get(id)?.extras()?;
+        let active = self.active_variants(id);
+        let declared = active
+            .iter()
+            .filter_map(|slot| extras.variant(*slot))
+            .flatten();
+        let mut posed = declared.filter_map(Declaration::posed).rev();
+        posed
+            .find(|(posed, _)| *posed == prop)
+            .map(|(_, value)| value)
     }
 
     fn active_variants(&self, id: ElementId) -> Vec<usize> {

@@ -89,7 +89,6 @@ impl AnchoredOverlay {
         let (placed, panel) = match self.target.clone() {
             Target::Anchor(leader) => {
                 let placed = leader.fenced_memo(move |bounds| {
-                    leader.layout();
                     let placed = solve(bounds);
                     (placed, placed.safe)
                 });
@@ -361,7 +360,7 @@ impl View for Tooltip {
 
 pub struct HoverCard {
     open: Box<dyn Fn() -> bool>,
-    anchor: Rc<Prop<Rect>>,
+    anchor: Prop<Rect>,
     content: Rc<dyn Fn() -> AnyView>,
     placement: Placement,
     material: Material,
@@ -375,7 +374,7 @@ pub fn hover_card<T: View, U>(
 ) -> HoverCard {
     HoverCard {
         open: Box::new(open),
-        anchor: Rc::new(anchor.into_prop()),
+        anchor: anchor.into_prop(),
         content: Rc::new(move || children().into_any()),
         placement: Placement::default(),
         material: Material::default(),

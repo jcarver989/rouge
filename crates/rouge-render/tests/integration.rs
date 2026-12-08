@@ -10,3 +10,4 @@ mod image_test;
 mod interop_io_surface_test;
 mod renderer_test;
 mod scene_test;
+mod surface_test;

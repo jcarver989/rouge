@@ -235,10 +235,7 @@ impl Window {
         let Some(native) = android.native_window() else {
             return;
         };
-        let resized = self.driver.resize(pixels(&native), scale(android));
-        if resized.is_some() && !self.occluded {
-            self.step();
-        }
+        self.driver.resize(pixels(&native), scale(android));
     }
 
     fn sync_environment(&mut self, android: &AndroidApp) {
@@ -427,10 +424,19 @@ impl Host {
             MainEvent::TerminateWindow { .. } => self.detach(),
             MainEvent::WindowResized { .. }
             | MainEvent::ContentRectChanged { .. }
-            | MainEvent::ConfigChanged { .. }
-            | MainEvent::RedrawNeeded { .. } => {
+            | MainEvent::ConfigChanged { .. } => {
                 if let Some(window) = &mut self.window {
                     window.resize(&self.android);
+                }
+            }
+            MainEvent::RedrawNeeded { .. } => {
+                if let (Some(window), Some(compositor)) = (&mut self.window, &mut self.compositor)
+                    && !window.occluded
+                {
+                    window.resize(&self.android);
+                    window.sync_environment(&self.android);
+                    let update = window.driver.redraw(compositor);
+                    window.publish(update);
                 }
             }
             MainEvent::InsetsChanged { .. } => {
@@ -469,7 +475,6 @@ impl Host {
             window.driver.reattach(gpu, surface)?;
             window.occluded = false;
             window.driver.ui().set_visible(true);
-            window.step();
             return Ok(());
         }
         let Some((options, root)) = self.pending.take() else {

@@ -1019,9 +1019,11 @@ impl Div {
             if provided.is_empty() && contained.is_none() {
                 build(cx);
             } else {
-                Scope::new().run(|| {
+                let scope = Scope::new();
+                scope.run(|| {
                     if let Some(contained) = contained {
-                        let nested = Container::nested(contained.anchor, contained.compact_below);
+                        let nested =
+                            Container::nested(scope, contained.anchor, contained.compact_below);
                         nested.provide();
                         if overlay.is_some() {
                             nested.host(overlay);

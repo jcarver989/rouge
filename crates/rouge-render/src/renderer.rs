@@ -257,6 +257,7 @@ impl<'a> Scene<'a> {
 
     fn content(&self, index: usize, scale: f32, surfaces: &Surfaces) -> Option<Content> {
         let mut hasher = FxHasher::default();
+        scale.to_bits().hash(&mut hasher);
         let mut bounds: Option<Rect> = None;
         let (mut child, end) = (index + 1, self.next(index));
         while child < end {

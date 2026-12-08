@@ -20,7 +20,8 @@ use accesskit_consumer::{NodeRef, Tree as AccessTree, TreeChangeHandler, common_
 use rouge_reactive::take_stale_reads;
 use rouge_render::headless::{Image, ImageDiff, headless_gpu};
 use rouge_render::{
-    Color, Command, Point, Rect, RenderMemory, RenderStats, Size, Surfaces, Target, Warmup,
+    Color, Command, Point, Rect, RenderMemory, RenderStats, Size, Surfaces, Target, TextureFormat,
+    Warmup,
 };
 use rouge_theme::UiPalette;
 use std::future::ready;
@@ -319,11 +320,9 @@ impl TestUi {
         let (width, height) = self.ui.pixel_size();
         let gpu = headless_gpu()?;
         let actor = self.actor()?;
-        actor.handle(Message::Reconnect(gpu.clone()));
-        actor.handle(Message::Attach(
-            WINDOW,
-            Target::offscreen(&gpu, width, height),
-        ));
+        let target = Target::offscreen_with_format(&gpu, width, height, TextureFormat::Bgra8Unorm);
+        actor.handle(Message::Reconnect(gpu));
+        actor.handle(Message::Attach(WINDOW, target));
         actor.finish_warmup();
         self.ui.repaint_all();
         self.ui.update_at(self.clock);

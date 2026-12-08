@@ -11,6 +11,7 @@ use rouge_macros::component;
 use rouge_reactive::{Scope, Signal, effect, run_in, untrack, use_context};
 use rouge_render::{Color, ImageData, ImageQuad, Point, Quad, Rect, Size};
 use rouge_theme::Role;
+use rustc_hash::FxHashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -26,6 +27,7 @@ pub(crate) struct CanvasMeasure {
 #[derive(Default)]
 pub(crate) struct CanvasData {
     pub ops: Vec<PaintOp>,
+    pub tracked: FxHashMap<Anchor, Rect>,
     pub measure: Option<CanvasMeasure>,
     pub overflow: Option<Signal<f32>>,
 }

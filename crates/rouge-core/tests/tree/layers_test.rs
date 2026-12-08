@@ -1,8 +1,8 @@
 use rouge_core::access::Role;
 use rouge_core::testing::{BLUE, GREEN, LINEAR, RED, TestResult, TestUi, TestUiBuilder, WHITE};
 use rouge_core::{
-    BoxShadow, Color, Corners, Div, LayoutTransition, Point, PointerButton, Rect, Styled, Wake,
-    anchor, div, motion, show, text,
+    BoxShadow, Color, Corners, Div, LayoutTransition, MotionProp, Point, PointerButton, Rect,
+    Styled, Wake, anchor, div, motion, show, text,
 };
 use rouge_reactive::signal;
 
@@ -339,6 +339,39 @@ fn a_state_pose_only_paints_when_it_lifts_and_drops() -> TestResult {
             ])?;
         }
     }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_prop_released_from_its_motion_still_gives_way_to_an_active_state() -> TestResult {
+    let bound = signal(true);
+    let mut ui = TestUi::canvas(move || {
+        let fade = motion(1.0);
+        let opacity = move || {
+            if bound.get() {
+                MotionProp::Motion(fade)
+            } else {
+                MotionProp::Value(1.0)
+            }
+        };
+        let card = swatch(Color::RED)
+            .opacity(opacity)
+            .hover(|style| style.opacity(0.5));
+        div().size_full().child(card)
+    });
+    ui.pointer_moved(Point::new(20.0, 20.0));
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(20, 20)?, RED, "the motion holds the opacity");
+    bound.set(false);
+    ui.advance(0.0);
+    assert_eq!(
+        ui.pixel(20, 20)?,
+        [255, 128, 128, 255],
+        "the hover takes it"
+    );
+    ui.pointer_moved(Point::new(150.0, 150.0));
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(20, 20)?, RED, "and the value returns after");
     Ok(())
 }
 

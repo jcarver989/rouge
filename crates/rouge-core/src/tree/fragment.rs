@@ -311,22 +311,20 @@ impl Tree {
                 self.elements.remove(id).map(|element| (id, element))
             }) {
                 self.stats.elements_removed += 1;
-                if let Some(extras) = element.extras.as_deref() {
-                    for anchor in &extras.anchors {
-                        anchor.unbind(id);
-                    }
-                    if let Some(scroll) = extras.scroll.as_ref() {
-                        let layer = element.layer(Slot::Content).map(|layer| layer.id);
-                        let offset = layer
-                            .and_then(|layer| self.layers.read().scroll(layer, self.now()))
-                            .map(|state| state.offset);
-                        for handle in &scroll.handles {
-                            if let Some(layer) = layer {
-                                handle.unbind(layer, offset);
-                            }
-                            if self.scroll_handles.get(&handle.id()) == Some(&id) {
-                                self.scroll_handles.remove(&handle.id());
-                            }
+                for (anchor, _) in element.anchors() {
+                    anchor.unbind(id);
+                }
+                if let Some(scroll) = element.scroll() {
+                    let layer = element.layer(Slot::Content).map(|layer| layer.id);
+                    let offset = layer
+                        .and_then(|layer| self.layers.read().scroll(layer, self.now()))
+                        .map(|state| state.offset);
+                    for handle in &scroll.handles {
+                        if let Some(layer) = layer {
+                            handle.unbind(layer, offset);
+                        }
+                        if self.scroll_handles.get(&handle.id()) == Some(&id) {
+                            self.scroll_handles.remove(&handle.id());
                         }
                     }
                 }

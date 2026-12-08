@@ -1,9 +1,10 @@
 use rouge_core::testing::{TestResult, TestUi, counter};
 use rouge_core::{
-    Anchor, Keyframes, Point, Rect, RectFence, SpanFence, Styled, Wake, anchor, div, overlay,
-    scroll, show,
+    Anchor, Keyframes, Point, Rect, RectFence, Size, SpanFence, Styled, Ui, Wake, anchor, div,
+    overlay, scroll, show,
 };
 use rouge_reactive::{effect, signal};
+use std::time::{Duration, Instant};
 
 #[rouge_core::test]
 fn paint_order_follows_the_tree_through_siblings_nesting_and_overlays() -> TestResult {
@@ -133,6 +134,7 @@ fn a_fenced_anchor_reader_sleeps_through_a_fling_until_its_origin_leaves_the_fen
         assert_ne!(wake, Wake::Now, "{:?}", ui.busy());
         let (ran, was) = (runs.get(), spot.bounds().origin.y < 50.0);
         ui.advance(1.0 / 60.0);
+        assert_eq!(spot.bounds().size, Size::new(20.0, 20.0));
         frames += 1;
         if (spot.bounds().origin.y < 50.0) == was {
             assert_eq!(runs.get(), ran, "no wake inside the fence");
@@ -144,6 +146,97 @@ fn a_fenced_anchor_reader_sleeps_through_a_fling_until_its_origin_leaves_the_fen
     }
     assert_eq!(crossings, 1);
     assert!(high.get_untracked());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_fenced_anchor_reader_of_size_follows_a_resize_in_place_and_an_ancestors_scale() -> TestResult {
+    let (spot, wide, grown) = (anchor(), signal(20.0), signal(false));
+    let mut ui = TestUi::new(move || {
+        let scaled = div()
+            .size(100.0)
+            .scale(move || if grown.get() { 2.0 } else { 1.0 })
+            .child(div().w(wide).h(20.0).anchor(spot));
+        div().size_full().child(scaled)
+    });
+    let width = spot.fenced_memo(|bounds| (bounds.size.width, RectFence::OPEN));
+    let seen = signal(0.0);
+    effect(move || seen.set(width.get()));
+    ui.advance(0.0);
+    assert_eq!(seen.get_untracked(), 20.0);
+    wide.set(40.0);
+    ui.advance(0.0);
+    assert_eq!(seen.get_untracked(), 40.0, "a resize in place");
+    grown.set(true);
+    ui.advance(0.0);
+    assert_eq!(seen.get_untracked(), 80.0, "an ancestor's scale");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_fenced_anchor_wakes_for_the_final_size_of_a_settled_scale_animation() -> TestResult {
+    let (spot, seen) = (anchor(), signal(0.0));
+    let scale = Keyframes::new()
+        .at(0.0, |pose| pose.scale(1.0))
+        .at(1.0, |pose| pose.scale(2.0))
+        .duration(10.0);
+    let mut ui = Ui::new(Size::new(200.0, 200.0), move || {
+        div()
+            .size(100.0)
+            .animate(scale)
+            .child(div().size(20.0).anchor(spot))
+    });
+    let width = spot.fenced_memo(|bounds| (bounds.size.width, RectFence::OPEN));
+    effect(move || seen.set(width.get()));
+    let epoch = Instant::now();
+    ui.set_epoch(
+        epoch
+            .checked_sub(Duration::from_secs(5))
+            .ok_or("invalid midpoint epoch")?,
+    );
+    ui.update();
+    let _ = ui.commit();
+    assert!((20.0..40.0).contains(&seen.get_untracked()));
+
+    ui.set_epoch(
+        epoch
+            .checked_sub(Duration::from_secs(20))
+            .ok_or("invalid settled epoch")?,
+    );
+    ui.flush();
+    assert_eq!(spot.bounds().size.width, 40.0);
+    assert!(!ui.is_animating());
+    assert_ne!(ui.next_frame(), Wake::Idle);
+    ui.update();
+    assert_eq!(seen.get_untracked(), 40.0);
+    assert_eq!(ui.next_frame(), Wake::Idle);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn unmounting_an_anchor_clears_its_snapshot_without_publishing_a_new_placement() -> TestResult {
+    let (spot, shown) = (anchor(), signal(true));
+    let mut ui = TestUi::new(move || {
+        let anchored = move || div().ml(10.0).size(20.0).anchor(spot);
+        div().size_full().child(show(move || shown.get(), anchored))
+    });
+    let fenced = spot.fenced_memo(|bounds| (bounds, RectFence::at(bounds.origin)));
+    let (bounds, fence) = (signal(Rect::ZERO), signal(Rect::ZERO));
+    effect(move || bounds.set(spot.bounds()));
+    effect(move || fence.set(fenced.get()));
+    ui.advance(0.0);
+    let placed = Rect::new(10.0, 0.0, 20.0, 20.0);
+    assert_eq!(
+        (bounds.get_untracked(), fence.get_untracked()),
+        (placed, placed)
+    );
+    shown.set(false);
+    ui.advance(0.0);
+    assert_eq!(
+        (bounds.get_untracked(), fence.get_untracked()),
+        (placed, placed)
+    );
+    assert_eq!(spot.bounds(), Rect::ZERO);
     Ok(())
 }
 

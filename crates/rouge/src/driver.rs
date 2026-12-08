@@ -9,7 +9,7 @@ use rouge_core::Captured;
 use rouge_core::access::TreeUpdate;
 use rouge_core::text::TextSystem;
 use rouge_core::{
-    AnyView, Appearance, Clipboard, CompositorActor, CompositorEvent, Credit, Events, Font,
+    AnyView, Appearance, Clipboard, Commit, CompositorActor, CompositorEvent, Credit, Events, Font,
     InputKind, Mailbox, Menu, Message, Pacing, Ui, Wake, WindowCommand, WindowConfig, WindowId,
     mailbox,
 };
@@ -391,7 +391,15 @@ impl Driver {
 
     pub(crate) fn step(&mut self) -> Option<TreeUpdate> {
         if self.credit.available() {
-            self.advance();
+            let commit = self.advance();
+            if self.credit.due()
+                || !commit.is_empty()
+                || self.counts_frames()
+                || self.ui.next_frame() == Wake::Now
+            {
+                let commit = self.credit.send(commit);
+                self.send(Message::Commit(self.window, commit));
+            }
         }
         self.ui.accessibility_update()
     }
@@ -402,7 +410,7 @@ impl Driver {
         self.ui.accessibility_update()
     }
 
-    fn advance(&mut self) {
+    fn advance(&mut self) -> Commit {
         if let Some(profile) = &mut self.profile {
             let ((width, height), scale) = (self.pixels, self.ui.scale());
             let center = Point::new(width as f32 / scale / 2.0, height as f32 / scale / 2.0);
@@ -422,15 +430,7 @@ impl Driver {
                 }
             }
         }
-        let commit = self.ui.commit();
-        if self.credit.due()
-            || !commit.is_empty()
-            || self.counts_frames()
-            || self.ui.next_frame() == Wake::Now
-        {
-            let commit = self.credit.send(commit);
-            self.send(Message::Commit(self.window, commit));
-        }
+        self.ui.commit()
     }
 
     fn counts_frames(&self) -> bool {
@@ -512,6 +512,18 @@ impl Driver {
 
 #[cfg(target_os = "android")]
 impl Driver {
+    pub(crate) fn redraw(&mut self, compositor: &mut Compositing) -> Option<TreeUpdate> {
+        self.pump(compositor);
+        self.credit.require();
+        let commit = self.advance();
+        let commit = self.credit.send(commit);
+        let (reply, drawn) = channel();
+        self.send(Message::Redraw(self.window, commit, self.ui.time(), reply));
+        compositor.turn();
+        let _ = drawn.recv();
+        self.ui.accessibility_update()
+    }
+
     pub(crate) fn detach(&self) -> Receiver<()> {
         let (reply, detached) = channel();
         self.send(Message::Detach(self.window, reply));
@@ -535,12 +547,12 @@ impl Driver {
         &mut self,
         compositor: &mut Compositing,
         now: Instant,
-        visible: bool,
     ) -> Option<Instant> {
         self.pump(compositor);
-        let composite = compositor.next_wake();
-        let ui = visible.then(|| self.frame_due(now)).flatten();
-        [composite, ui].into_iter().flatten().min()
+        [compositor.next_wake(), self.frame_due(now)]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Moves this window onto a replacement `gpu` after the device was lost.
