@@ -1,4 +1,5 @@
-use super::{ElementId, Tree};
+use super::layers::Slot;
+use super::{Element, ElementId, Tree};
 use crate::access::{Action, Role};
 use crate::canvas::PaintOp;
 use crate::inspect::{Target, round};
@@ -168,6 +169,22 @@ impl Tree {
         "removed element".into()
     }
 
+    fn opaque(&self, id: ElementId) -> bool {
+        let (layers, at) = (self.layers.read(), self.now());
+        let faded = |slot: Slot, element: &Element| {
+            let pose = element
+                .layer(slot)
+                .and_then(|layer| layers.pose(layer.id, at));
+            pose.is_some_and(|pose| pose.opacity <= 0.0)
+        };
+        let mut path = successors(Some(id), |at| self.elements[*at].parent);
+        path.all(|at| {
+            let element = &self.elements[at];
+            let inner = at != id && faded(Slot::Content, element);
+            !(element.unseen() || element.faded() || faded(Slot::Own, element) || inner)
+        })
+    }
+
     fn outline_node(&self, id: ElementId, depth: usize) -> OutlineNode {
         let node = self.access_node(id);
         let role = node.role();
@@ -187,7 +204,8 @@ impl Tree {
             value,
             placeholder: text(node.placeholder()),
             bounds,
-            visible: id == self.root || !self.paint_region(id).bounds.is_empty(),
+            visible: id == self.root
+                || (self.opaque(id) && !self.paint_region(id).bounds.is_empty()),
             focused: self.focused == Some(id),
             disabled: node.is_disabled(),
             toggled: node.toggled(),

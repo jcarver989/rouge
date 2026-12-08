@@ -45,6 +45,24 @@ fn an_outline_narrows_to_a_subtree_a_depth_the_interactive_or_the_visible() -> T
 }
 
 #[rouge_core::test]
+fn an_element_faded_to_nothing_hides_itself_and_its_children() -> TestResult {
+    let opacity = signal(0.0);
+    let mut ui = TestUi::new(move || {
+        div()
+            .size(20.0)
+            .opacity(move || opacity.get())
+            .test_id("bar")
+            .child(div().size(10.0).test_id("button"))
+    });
+    let shown = |ui: &TestUi, id: &str| ui.outline().find(id).is_some_and(|node| node.visible);
+    assert!(!shown(&ui, "bar") && !shown(&ui, "button"));
+    opacity.set(1.0);
+    ui.advance(0.0);
+    assert!(shown(&ui, "bar") && shown(&ui, "button"));
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_diff_reports_only_what_was_added_removed_or_changed() -> TestResult {
     let mut ui = counter();
     let before = ui.outline();
