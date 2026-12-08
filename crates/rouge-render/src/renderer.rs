@@ -16,8 +16,8 @@ use blur::{
     scratch_dims,
 };
 use cache::{
-    BackdropTarget, GROUP_TEXTURE_STEP, GroupTarget, Images, Instances, Stamp, Target, Textures,
-    write_region,
+    BackdropTarget, GROUP_TEXTURE_STEP, GroupTarget, Images, Instances, Quads, Stamp, StampTable,
+    Target, Textures, write_region,
 };
 use damage::{DIRECT_DAMAGE, Damage, DamageKey, Drawn, Reads, Redraw, Scissor, Summary};
 use records::{
@@ -36,7 +36,7 @@ use std::ptr;
 use std::rc::Rc;
 use wgpu::{
     BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    BlendState, BufferBindingType, BufferSize, Color as ClearColor, CommandEncoder,
+    BlendState, Buffer, BufferBindingType, BufferSize, Color as ClearColor, CommandEncoder,
     CommandEncoderDescriptor, Device, FilterMode, LoadOp, PipelineLayout, PipelineLayoutDescriptor,
     PollType, Queue, RenderPass, RenderPipeline, SamplerBindingType, SamplerDescriptor,
     ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureFormat,
@@ -72,7 +72,6 @@ struct Frame<'a> {
     scene: Scene<'a>,
     surfaces: &'a Surfaces,
     scale: f32,
-    contents: &'a RefCell<FxHashMap<usize, Option<Summary>>>,
 }
 
 struct ResolvedLayer<'a> {
@@ -143,22 +142,21 @@ impl<'a> Frame<'a> {
         Some((node, summary))
     }
 
-    fn content(&self, index: usize) -> Option<Summary> {
-        if let Some(known) = self.contents.borrow().get(&index) {
-            return *known;
+    fn digest(&self, group: usize, contents: &mut [Option<Summary>]) {
+        for index in (group..self.scene.next(group)).rev() {
+            if let Command::Group(_) = self.scene.commands[index] {
+                contents[index] = self.content(index, contents);
+            }
         }
-        let content = self.walk(index);
-        self.contents.borrow_mut().insert(index, content);
-        content
     }
 
-    fn walk(&self, index: usize) -> Option<Summary> {
+    fn content(&self, index: usize, contents: &[Option<Summary>]) -> Option<Summary> {
         let mut hasher = FxHasher::default();
         self.scale.to_bits().hash(&mut hasher);
         let mut bounds: Option<Rect> = None;
         let (mut child, end) = (index + 1, self.scene.next(index));
         while child < end {
-            if let Some(summary) = self.summary(child) {
+            if let Some(summary) = self.summary(child, contents) {
                 summary.fingerprint.hash(&mut hasher);
                 bounds = Some(bounds.map_or(summary.extent, |known| known.union(&summary.extent)));
             }
@@ -202,12 +200,12 @@ impl<'a> Frame<'a> {
         Some((node, effect, summary))
     }
 
-    fn summary(&self, index: usize) -> Option<Summary> {
+    fn summary(&self, index: usize, contents: &[Option<Summary>]) -> Option<Summary> {
         match &self.scene.commands[index] {
             Command::Draw(draw) => self.resolve_layer(draw).map(|layer| layer.summary()),
             Command::Surface(draw) => self.surface_summary(draw).map(|(_, summary)| summary),
             Command::Group(group) => {
-                let content = self.content(index)?;
+                let content = contents[index]?;
                 if self.scene.direct(index) {
                     return Some(content);
                 }
@@ -469,13 +467,14 @@ struct Plan {
     blurs: Vec<BlurPass>,
     batches: Vec<DrawBatch>,
     quads: Vec<Instance>,
+    contents: Vec<Option<Summary>>,
     fold: Option<[f32; 4]>,
     viewport: Rect,
     scratch: (u32, u32),
 }
 
 impl Plan {
-    fn begin(&mut self, area: Area) {
+    fn begin(&mut self, area: Area, commands: usize) {
         self.records.bytes.clear();
         self.pending.clear();
         self.steps.clear();
@@ -485,6 +484,7 @@ impl Plan {
         self.blurs.clear();
         self.batches.clear();
         self.quads.clear();
+        self.contents.resize(commands, None);
         self.fold = None;
         self.viewport = area.rect();
         let pad = |kept: u32, extent: u32| {
@@ -611,7 +611,7 @@ struct Bound<'a> {
     groups: [Option<&'a BindGroup>; 3],
     page: Option<u32>,
     scissor: Option<Scissor>,
-    instances: bool,
+    instances: Option<&'a Buffer>,
 }
 
 impl<'a> Bound<'a> {
@@ -636,6 +636,12 @@ impl<'a> Bound<'a> {
     fn scissor(&mut self, pass: &mut RenderPass<'_>, scissor: Scissor) {
         if self.scissor.replace(scissor) != Some(scissor) {
             pass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
+        }
+    }
+
+    fn instances(&mut self, pass: &mut RenderPass<'_>, buffer: &'a Buffer) {
+        if rebind(&mut self.instances, buffer) {
+            pass.set_vertex_buffer(0, buffer.slice(..));
         }
     }
 }
@@ -820,8 +826,10 @@ pub struct Renderer {
     pipelines: Rc<Pipelines>,
     records: RecordsBuffer,
     instances: Instances,
-    groups: FxHashMap<u64, GroupTarget>,
+    quads: Quads,
+    groups: StampTable<u64, GroupTarget>,
     backdrops: Vec<BackdropTarget>,
+    copies: StampTable<usize, Option<Target>>,
     canvas: Canvas,
     scratch: [Option<Target>; MAX_BLUR_LEVELS as usize],
     atlas: PerFormat<Option<Target>>,
@@ -831,7 +839,6 @@ pub struct Renderer {
     plan: Plan,
     damage: Option<Damage>,
     frame: Stamp,
-    touched: usize,
     expiry: Option<f64>,
     stats: RenderStats,
 }
@@ -846,8 +853,10 @@ impl Renderer {
             pipelines,
             records,
             instances: Instances::new(device),
-            groups: FxHashMap::default(),
+            quads: Quads::new(device),
+            groups: StampTable::default(),
             backdrops: Vec::new(),
+            copies: StampTable::default(),
             canvas: Canvas::Empty,
             scratch: Default::default(),
             atlas: PerFormat::default(),
@@ -857,7 +866,6 @@ impl Renderer {
             plan: Plan::default(),
             damage: None,
             frame: Stamp::default(),
-            touched: 0,
             expiry: None,
             stats: RenderStats::default(),
         }
@@ -883,12 +891,14 @@ impl Renderer {
             scene: self.canvas.scene().map_or(0, Target::bytes),
             groups: sum(&mut self.groups.values().map(|group| &group.target)),
             group_blurs: sum(&mut self.groups.values().map(|group| &group.blurred)),
-            backdrops: sum(&mut (self.backdrops.iter())
-                .flat_map(|backdrop| [&backdrop.target, &backdrop.clean])),
+            backdrops: sum(
+                &mut (self.backdrops.iter().map(|backdrop| &backdrop.target))
+                    .chain(self.copies.values()),
+            ),
             scratch: sum(&mut self.scratch.iter()),
             atlas: sum(&mut self.atlas.iter()),
             images: self.images.bytes(),
-            instances: self.instances.bytes(),
+            instances: self.instances.bytes() + self.quads.bytes(),
             records: self.records.buffer.size(),
         }
     }
@@ -913,37 +923,37 @@ impl Renderer {
 
     fn expire(&mut self, now: f64) {
         let current = self.frame.frame;
-        let stale = |used: Stamp| used.frame < current && used.expires() <= now;
-        self.groups.retain(|_, group| !stale(group.used));
-        self.images.expire(stale);
-        self.instances.expire(stale);
-        (self.backdrops.iter_mut())
-            .filter(|backdrop| stale(backdrop.copied))
-            .for_each(|backdrop| backdrop.clean = None);
-        let groups = self.groups.values().map(|group| group.used);
-        let images = self.images.stamps();
-        let slots = self.instances.stamps();
-        let copies = self.copies().map(|backdrop| backdrop.copied);
-        let waiting = groups.chain(images).chain(slots).chain(copies);
-        self.expiry = waiting
-            .filter(|used| used.frame < current)
-            .map(Stamp::expires)
-            .reduce(f64::min);
+        self.groups.expire(now, current, drop);
+        self.images.expire(now, current);
+        self.instances.expire(now, current);
+        self.copies.expire(now, current, drop);
+        let waiting = [
+            self.groups.next_expiry(current),
+            self.images.cached().next_expiry(current),
+            self.instances.slots().next_expiry(current),
+            self.copies.next_expiry(current),
+        ];
+        self.expiry = waiting.into_iter().flatten().reduce(f64::min);
     }
 
-    fn copies(&self) -> impl Iterator<Item = &BackdropTarget> {
-        (self.backdrops.iter()).filter(|backdrop| backdrop.clean.is_some())
+    fn idle(&self) -> bool {
+        let current = self.frame.frame;
+        self.groups.idle(current)
+            || self.images.cached().idle(current)
+            || self.instances.slots().idle(current)
+            || self.copies.idle(current)
     }
 
     fn release(&mut self) {
         self.groups.clear();
         self.backdrops.clear();
+        self.copies.clear();
         self.scratch = Default::default();
         self.canvas = Canvas::Empty;
         self.damage = None;
-        let current = self.frame.frame;
-        self.images.expire(|used| used.frame < current);
+        self.images.expire(f64::INFINITY, self.frame.frame);
         self.instances.clear(&self.device);
+        self.quads = Quads::new(&self.device);
         self.records = RecordsBuffer::new(&self.device, &self.pipelines.records_layout);
         self.surface_binds.clear();
         self.expiry = None;
@@ -971,32 +981,11 @@ impl Renderer {
     }
 
     fn sync_list(&mut self, list: (ListKey, &DrawList)) -> u32 {
-        let (start, uploaded) = self.instances.sync(
-            &self.device,
-            &self.queue,
-            list,
-            self.frame,
-            &mut self.touched,
-        );
+        let (start, uploaded) = self
+            .instances
+            .sync(&self.device, &self.queue, list, self.frame);
         self.stats.instance_bytes_uploaded += uploaded;
         start
-    }
-
-    fn sync_quads(&mut self, plan: &mut Plan) {
-        if plan.quads.is_empty() {
-            return;
-        }
-        let (start, uploaded) = self.instances.sync_quads(
-            &self.device,
-            &self.queue,
-            &plan.quads,
-            self.frame,
-            &mut self.touched,
-        );
-        self.stats.instance_bytes_uploaded += uploaded;
-        for batch in plan.batches.iter_mut().filter(|batch| batch.texture.quad()) {
-            batch.instances = start + batch.instances.start..start + batch.instances.end;
-        }
     }
 
     fn sync_scratch(&mut self, scratch: (u32, u32)) {
@@ -1122,7 +1111,6 @@ impl Renderer {
                         &self.queue,
                         image,
                         self.frame,
-                        &mut self.touched,
                     );
                 }
             }
@@ -1214,11 +1202,14 @@ impl Renderer {
         let Command::Group(group) = &frame.scene.commands[index] else {
             return None;
         };
-        let content = frame.content(index)?;
+        if behind.is_some() {
+            frame.digest(index, &mut plan.contents);
+        }
+        let content = plan.contents[index]?;
         let (node, effect, summary) = frame.group_summary(group, content)?;
         let cover = area.shifted(node.offset?).cover(&content.extent)?;
         let scissor = area.scissor(node.scissor)?;
-        let kept = (self.groups.get(&group.key))
+        let kept = (self.groups.get(group.key))
             .and_then(|entry| entry.target.as_ref())
             .map_or((0, 0), Target::dims);
         let slack = 4 * GROUP_TEXTURE_STEP;
@@ -1236,19 +1227,19 @@ impl Renderer {
         );
         let signature = content.fingerprint;
         let (textures, device) = (&self.pipelines.textures, &self.device);
-        let entry = self.groups.entry(group.key).or_insert_with(|| GroupTarget {
-            target: None,
-            blurred: None,
-            blur: (0, 0),
-            area: cover,
-            signature,
-            used: Stamp::default(),
-        });
+        let entry = self
+            .groups
+            .get_or_insert(group.key, self.frame, || GroupTarget {
+                target: None,
+                blurred: None,
+                blur: (0, 0),
+                area: cover,
+                signature,
+            });
         let resized = textures.ensure(device, &mut entry.target, "rouge group", needed);
         let fresh = !resized && entry.signature == signature && entry.area == cover;
         entry.area = cover;
         entry.signature = signature;
-        entry.used.touch(self.frame, &mut self.touched);
 
         let content_blur = effect.map_or(0.0, |effect| effect.effect.content_blur());
         let kernel = Kernel::new(content_blur * frame.scale);
@@ -1405,8 +1396,6 @@ impl Renderer {
             if self.backdrops.len() <= index {
                 self.backdrops.push(BackdropTarget {
                     target: None,
-                    clean: None,
-                    copied: Stamp::default(),
                     signature,
                     covered: None,
                 });
@@ -1477,7 +1466,7 @@ impl Renderer {
         redraw: Redraw,
     ) -> Redraw {
         let widen = plan.reads.iter().any(|read| {
-            self.backdrops[read.index].clean.is_none() && !redraw.covers(area, &read.region)
+            self.copies.get(read.index).is_none() && !redraw.covers(area, &read.region)
         });
         let screen = plan.screen();
         let Plan {
@@ -1504,7 +1493,7 @@ impl Renderer {
                 let backdrop = &mut self.backdrops[index];
                 let last = replace(&mut backdrop.covered, covered.then_some(self.frame.frame));
                 let (from, source) = if covered && last == Some(self.frame.frame - 1) {
-                    backdrop.clean = None;
+                    self.copies.remove(index);
                     let within = Source {
                         valid: region,
                         ..screen
@@ -1513,11 +1502,10 @@ impl Renderer {
                 } else {
                     (self.pipelines.textures).ensure(
                         &self.device,
-                        &mut backdrop.clean,
+                        self.copies.get_or_insert(index, self.frame, || None),
                         "rouge clean backdrop",
                         geometry.size,
                     );
-                    backdrop.copied.touch(self.frame, &mut self.touched);
                     let size = (geometry.size.0 as f32, geometry.size.1 as f32);
                     let copy = RegionRecord {
                         rect: texels(geometry.origin, size, screen.dims),
@@ -1551,9 +1539,9 @@ impl Renderer {
         match slot {
             Attachment::Scene => self.canvas.scene(),
             Attachment::Backdrop(index) => self.backdrops.get(index)?.target.as_ref(),
-            Attachment::Clean(index) => self.backdrops.get(index)?.clean.as_ref(),
-            Attachment::Group(key) => self.groups.get(&key)?.target.as_ref(),
-            Attachment::GroupBlur(key) => self.groups.get(&key)?.blurred.as_ref(),
+            Attachment::Clean(index) => self.copies.get(index)?.as_ref(),
+            Attachment::Group(key) => self.groups.get(key)?.target.as_ref(),
+            Attachment::GroupBlur(key) => self.groups.get(key)?.blurred.as_ref(),
             Attachment::Scratch(level) => self.scratch.get(level as usize)?.as_ref(),
         }
     }
@@ -1659,11 +1647,14 @@ impl Renderer {
                 } => {
                     bound.pipeline(&mut pass, &self.pipelines.primitive);
                     bound.page(&mut pass, records, record.page);
-                    if !bound.instances {
-                        pass.set_vertex_buffer(0, self.instances.buffer().slice(..));
-                        bound.instances = true;
-                    }
                     let batches = &plan.batches[batches.start as usize..batches.end as usize];
+                    let quads = batches.first().is_some_and(|batch| batch.texture.quad());
+                    let buffer = if quads {
+                        self.quads.buffer()
+                    } else {
+                        self.instances.buffer()
+                    };
+                    bound.instances(&mut pass, buffer);
                     for scissor in clipped(*scissor, clips) {
                         bound.scissor(&mut pass, scissor);
                         for batch in batches {
@@ -1730,22 +1721,19 @@ impl Renderer {
             frame: last.frame + 1,
             at: now,
         };
-        self.touched = 0;
 
         let area = Area {
             origin: (0, 0),
             size: (viewport.width.max(1), viewport.height.max(1)),
         };
         self.instances.sweep(scene.lists);
-        let contents = RefCell::default();
         let frame = Frame {
             scene,
             surfaces,
             scale: viewport.scale,
-            contents: &contents,
         };
         let mut plan = take(&mut self.plan);
-        plan.begin(area);
+        plan.begin(area, scene.commands.len());
         let key = DamageKey {
             size: area.size,
             scale: viewport.scale.to_bits(),
@@ -1770,6 +1758,7 @@ impl Renderer {
         self.surface_binds
             .retain(|(id, buffer), _| surfaces.holds(*id, buffer.set));
         self.backdrops.truncate(behind.backdrops);
+        (self.copies).retain(|index, _, _| *index < behind.backdrops, drop);
         let blit = plan.records.push(&RegionRecord::full([0.0; 4]));
         let straight = [clear.r, clear.g, clear.b, 1.0].map(|c| c * clear.a);
         let premultiplied = plan.fold.unwrap_or(straight);
@@ -1800,7 +1789,8 @@ impl Renderer {
             &self.pipelines.records_layout,
             &plan.records,
         );
-        self.sync_quads(&mut plan);
+        self.stats.instance_bytes_uploaded +=
+            self.quads.sync(&self.device, &self.queue, &plan.quads);
         if plan.blurs() {
             self.sync_scratch(plan.scratch);
         }
@@ -1895,9 +1885,7 @@ impl Renderer {
         }
         self.stats = stats;
         self.images.fit(self.frame.frame);
-        let held = self.groups.len() + self.images.len() + self.instances.len();
-        let held = held + self.copies().count();
-        if held > self.touched {
+        if self.idle() {
             let expiry = last.expires();
             self.expiry = Some(self.expiry.map_or(expiry, |at| at.min(expiry)));
         }

@@ -120,16 +120,15 @@ pub(super) struct Damage {
 }
 
 impl Damage {
-    pub(super) fn readers(&self) -> impl Iterator<Item = (usize, Reads)> + '_ {
-        (self.drawn.iter().enumerate()).filter_map(|(index, drawn)| Some((index, drawn.reads?)))
+    fn readers(&self) -> Vec<Reads> {
+        self.drawn.iter().filter_map(|drawn| drawn.reads).collect()
     }
 
     pub(super) fn since(&self, previous: Option<&Damage>, area: Area) -> Redraw {
         let Some(previous) = previous.filter(|previous| previous.key == self.key) else {
             return Redraw::Full;
         };
-        let before: Vec<_> = previous.readers().collect();
-        let after: Vec<_> = self.readers().collect();
+        let (before, after) = (previous.readers(), self.readers());
         if before.len() != after.len() {
             return Redraw::Full;
         }
@@ -150,24 +149,7 @@ impl Damage {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Depth {
-    Under,
-    Was(usize),
-    Is(usize),
-}
-
-impl Depth {
-    fn behind(self, (was, is): (usize, usize)) -> bool {
-        match self {
-            Depth::Under => true,
-            Depth::Was(index) => index < was,
-            Depth::Is(index) => index < is,
-        }
-    }
-}
-
-fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
+fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, usize)>> {
     let print = |drawn: &Drawn| drawn.summary.fingerprint;
     let same = |(was, is): &(&Drawn, &Drawn)| print(was) == print(is);
     let start = before.iter().zip(after).take_while(same).count();
@@ -176,44 +158,46 @@ fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
         .rev()
         .zip(after[start..].iter().rev());
     let end = tails.take_while(same).count();
-    let (was, is) = (
-        &before[start..before.len() - end],
-        &after[start..after.len() - end],
-    );
     let mut rects = Vec::new();
-    let mut unmatched = |from: &[Drawn], other: &[Drawn], depth: fn(usize) -> Depth| {
-        let other: FxHashSet<u64> = other.iter().map(print).collect();
-        let (kept, gone): (Vec<_>, Vec<_>) =
-            (from.iter().enumerate()).partition(|(_, drawn)| other.contains(&print(drawn)));
-        rects.extend(
-            gone.iter()
-                .map(|(index, drawn)| (drawn.summary.extent, depth(start + index))),
-        );
-        kept.into_iter()
-            .map(|(_, drawn)| print(drawn))
-            .collect::<Vec<_>>()
+    let mut unmatched = |from: &[Drawn], other: &[Drawn]| {
+        let other: FxHashSet<u64> = other[start..other.len() - end].iter().map(print).collect();
+        let mut readers = 0;
+        let mut kept = Vec::new();
+        for (index, drawn) in from[..from.len() - end].iter().enumerate() {
+            readers += usize::from(drawn.reads.is_some());
+            if index < start {
+                continue;
+            }
+            if other.contains(&print(drawn)) {
+                kept.push(print(drawn));
+            } else {
+                rects.push((drawn.summary.extent, readers));
+            }
+        }
+        kept
     };
-    (unmatched(was, is, Depth::Was) == unmatched(is, was, Depth::Is)).then_some(rects)
+    (unmatched(before, after) == unmatched(after, before)).then_some(rects)
 }
 
 fn settle(
-    mut rects: Vec<(Rect, Depth)>,
-    before: &[(usize, Reads)],
-    after: &[(usize, Reads)],
+    mut rects: Vec<(Rect, usize)>,
+    before: &[Reads],
+    after: &[Reads],
     full: Rect,
 ) -> Vec<Rect> {
-    for ((_, was), (_, reads)) in before.iter().zip(after) {
+    for (was, reads) in before.iter().zip(after) {
         if was.region != reads.region {
-            rects.extend([(was.region, Depth::Under), (reads.region, Depth::Under)]);
+            rects.extend([(was.region, 0), (reads.region, 0)]);
         }
     }
-    for ((was, _), (is, reads)) in before.iter().zip(after) {
-        let (at, own) = ((*was, *is), Depth::Is(*is));
-        let (mut seen, mut pieces) = (0, 0);
-        while seen < rects.len() && pieces <= MAX_DAMAGE_RECTS {
-            let (rect, depth) = rects[seen];
-            seen += 1;
-            if !depth.behind(at) || rect.intersect(&reads.region).is_empty() {
+    for (reader, reads) in after.iter().enumerate() {
+        let mut pieces = 0;
+        for seen in 0..rects.len() {
+            let (rect, under) = rects[seen];
+            if pieces > MAX_DAMAGE_RECTS {
+                break;
+            }
+            if under > reader || rect.intersect(&reads.region).is_empty() {
                 continue;
             }
             let piece = if reads.reach.is_finite() {
@@ -221,15 +205,16 @@ fn settle(
             } else {
                 reads.region
             };
-            let below = |depth: &Depth| depth.behind(at) || *depth == own;
-            if !(rects.iter()).any(|(other, depth)| below(depth) && other.covers(&piece)) {
+            let covered =
+                |&(other, under): &(Rect, usize)| under <= reader + 1 && other.covers(&piece);
+            if !rects.iter().any(covered) {
                 pieces += 1;
                 let piece = if pieces > MAX_DAMAGE_RECTS {
                     reads.region
                 } else {
                     piece
                 };
-                rects.push((piece, own));
+                rects.push((piece, reader + 1));
             }
         }
     }
