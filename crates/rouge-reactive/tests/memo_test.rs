@@ -160,51 +160,6 @@ fn memo_is_cached_while_an_effect_watches_it() {
 }
 
 #[test]
-fn a_memo_unlinks_from_its_sources_when_its_last_effect_is_disposed() {
-    in_root(|| {
-        let s = signal(1);
-        let m = memo(move || s.get() * 2);
-        let (first, second) = (Scope::new(), Scope::new());
-        for scope in [first, second] {
-            scope.run(|| {
-                effect(move || {
-                    m.get();
-                });
-            });
-        }
-        assert!(s.is_observed() && m.is_observed());
-
-        first.dispose();
-        assert!(
-            s.is_observed() && m.is_observed(),
-            "one effect still watches the memo"
-        );
-
-        second.dispose();
-        assert!(!m.is_observed(), "no effect watches the memo");
-        assert!(!s.is_observed(), "so the memo let go of its source");
-    });
-}
-
-#[test]
-fn a_memo_unlinks_when_an_effect_stops_reading_it() {
-    in_root(|| {
-        let s = signal(1);
-        let use_memo = signal(true);
-        let m = memo(move || s.get() * 2);
-        effect(move || {
-            if use_memo.get() {
-                m.get();
-            }
-        });
-        assert!(s.is_observed());
-
-        use_memo.set(false);
-        assert!(!m.is_observed() && !s.is_observed());
-    });
-}
-
-#[test]
 fn reading_an_unwatched_memo_leaves_its_sources_unobserved() {
     in_root(|| {
         let s = signal(1);
@@ -245,10 +200,13 @@ fn an_unwatched_memo_read_again_in_the_same_batch_is_computed_once() {
         let seen = batch(|| {
             let first = (m.get_untracked(), m.get_untracked());
             s.set(2);
-            (first, m.get_untracked())
+            (first, (m.get_untracked(), m.get()))
         });
-        assert_eq!((seen, runs.get()), (((2, 2), 4), 2));
-        assert!(!s.is_observed(), "and lets go once the batch ends");
+        assert_eq!((seen, runs.get()), (((2, 2), (4, 4)), 2));
+        assert!(
+            !s.is_observed(),
+            "and a tracked read lets go once the batch ends"
+        );
     });
 }
 
@@ -288,39 +246,7 @@ fn a_memo_handed_between_effects_in_one_batch_keeps_its_value() {
 }
 
 #[test]
-fn unlinking_cascades_through_a_chain_of_memos_and_stops_at_a_watched_one() {
-    in_root(|| {
-        let s = signal(1);
-        let a = memo(move || s.get() + 1);
-        let b = memo(move || a.get() + 1);
-        let c = memo(move || b.get() + 1);
-        let (near, far) = (Scope::new(), Scope::new());
-        near.run(|| {
-            effect(move || {
-                a.get();
-            });
-        });
-        far.run(|| {
-            effect(move || {
-                c.get();
-            });
-        });
-        assert!(a.is_observed() && b.is_observed() && c.is_observed());
-
-        far.dispose();
-        assert!(!c.is_observed() && !b.is_observed());
-        assert!(
-            a.is_observed() && s.is_observed(),
-            "another effect still watches `a`"
-        );
-
-        near.dispose();
-        assert!(!a.is_observed() && !s.is_observed());
-    });
-}
-
-#[test]
-fn a_memo_that_is_watched_again_relinks_and_reads_fresh_values() {
+fn a_chain_of_memos_stays_linked_to_its_sources_only_while_an_effect_reads_it() {
     in_root(|| {
         let s = signal(1);
         let (runs, bump) = counter();
@@ -329,38 +255,58 @@ fn a_memo_that_is_watched_again_relinks_and_reads_fresh_values() {
             bump();
             a.get() * 10
         });
-        let scope = Scope::new();
-        scope.run(|| {
-            effect(move || {
-                b.get();
+        let c = memo(move || b.get() + 1);
+        let (near, far, farther) = (Scope::new(), Scope::new(), Scope::new());
+        for (scope, memo) in [(near, a), (far, c), (farther, c)] {
+            scope.run(|| {
+                effect(move || {
+                    memo.get();
+                });
             });
-        });
-        scope.dispose();
-        s.set(2);
-        assert!(!s.is_observed());
+        }
+        assert!(a.is_observed() && b.is_observed() && c.is_observed());
 
+        far.dispose();
+        assert!(
+            b.is_observed() && c.is_observed(),
+            "one effect still watches `c`"
+        );
+        farther.dispose();
+        assert!(
+            !c.is_observed() && !b.is_observed(),
+            "unlinking cascades once the last effect is disposed"
+        );
+        assert!(
+            a.is_observed() && s.is_observed(),
+            "and stops at `a`, which another effect still watches"
+        );
+        near.dispose();
+        assert!(!a.is_observed() && !s.is_observed());
+
+        let reading = signal(true);
+        effect(move || {
+            if reading.get() {
+                c.get();
+            }
+        });
+        assert!(s.is_observed());
+        reading.set(false);
+        assert!(
+            !c.is_observed() && !s.is_observed(),
+            "an effect that stops reading unlinks too"
+        );
+
+        s.set(2);
+        assert!(!s.is_observed(), "a write does not relink");
         let (seen, record) = recorder();
         effect(move || record(b.get()));
-        assert!(s.is_observed() && a.is_observed() && b.is_observed());
+        assert!(
+            s.is_observed() && a.is_observed() && b.is_observed(),
+            "watching it again relinks"
+        );
         s.set(3);
-        assert_eq!(*seen.borrow(), [30, 40]);
+        assert_eq!(*seen.borrow(), [30, 40], "and reads fresh values");
         assert_eq!(runs.get(), 3, "one run each time the value changed");
-    });
-}
-
-#[test]
-fn an_unwatched_memo_read_inside_a_batch_is_current() {
-    in_root(|| {
-        let s = signal(1);
-        let m = memo(move || s.get() * 2);
-        assert_eq!(m.get(), 2);
-        batch(|| {
-            s.set(4);
-            assert_eq!(m.get_untracked(), 8);
-            s.set(5);
-            assert_eq!(m.get(), 10);
-        });
-        assert!(!s.is_observed());
     });
 }
 
@@ -439,6 +385,23 @@ fn memo_owned_nodes_are_disposed_on_recompute() {
             (10, 1),
             "only the latest run's signal survives"
         );
+    });
+}
+
+#[test]
+fn select_notifies_only_when_the_selected_part_changes() {
+    in_root(|| {
+        let state = signal((1, "a"));
+        let number = state.select(|state| state.0);
+        let (runs, bump) = counter();
+        effect(move || {
+            number.get();
+            bump();
+        });
+        state.update(|state| state.1 = "b");
+        assert_eq!(runs.get(), 1);
+        state.update(|state| state.0 = 2);
+        assert_eq!((runs.get(), number.get()), (2, 2));
     });
 }
 

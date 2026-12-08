@@ -3,9 +3,10 @@
 use rouge_render::headless::{Headless, Image, headless_gpu};
 use rouge_render::{
     Affine, Atlas, Color, Command, Corners, DrawList, DrawLists, EffectDraw, Glass, GpuError,
-    Group, LayerDraw, ListKey, Node, Quad, Rect, RenderMemory, RenderStats, Scene, SurfaceDraw,
-    SurfaceId, Surfaces, Trim, Viewport, Warmup,
+    Group, ImageData, LayerDraw, ListKey, Node, Quad, Rect, RenderMemory, RenderStats, Scene,
+    SurfaceDraw, SurfaceId, Surfaces, Trim, Viewport, Warmup,
 };
+use std::array::from_fn;
 use std::error::Error;
 
 pub(crate) type TestResult = Result<(), Box<dyn Error>>;
@@ -118,41 +119,42 @@ impl Canvas {
         })
     }
 
-    #[track_caller]
     pub(crate) fn check_frames<T: Copy, U: AsRef<[Draw]>, V: Fn(T) -> U, const N: usize>(
         size: u32,
         scale: f32,
         clear: Color,
         frames: [T; N],
         scene: impl Fn(&mut Canvas) -> V,
-    ) -> Result<[RenderStats; N], GpuError> {
-        Self::check_sized_frames(scale, clear, frames.map(|state| (size, state)), scene)
+    ) -> Result<[RenderStats; N], Box<dyn Error>> {
+        let checked =
+            Self::check_sized_frames(scale, clear, frames.map(|state| (size, state)), scene)?;
+        Ok(from_fn(|index| checked[index].0))
     }
 
-    #[track_caller]
-    pub(crate) fn check_sized_frames<T: Copy, U: AsRef<[Draw]>, V: Fn(T) -> U, const N: usize>(
+    pub(crate) fn check_sized_frames<T: Copy, U: AsRef<[Draw]>, V: Fn(T) -> U>(
         scale: f32,
         clear: Color,
-        frames: [(u32, T); N],
+        frames: impl IntoIterator<Item = (u32, T)>,
         scene: impl Fn(&mut Canvas) -> V,
-    ) -> Result<[RenderStats; N], GpuError> {
-        const { assert!(N > 0) };
-        let mut retained = Canvas::new(frames[0].0, scale, clear)?;
+    ) -> Result<Vec<(RenderStats, RenderMemory)>, Box<dyn Error>> {
+        let mut frames = frames.into_iter().peekable();
+        let (first, _) = frames.peek().ok_or("there are no frames to check")?;
+        let mut retained = Canvas::new(*first, scale, clear)?;
         let frame = scene(&mut retained);
-        let mut stats = [RenderStats::default(); N];
-        for (index, (size, state)) in frames.into_iter().enumerate() {
+        let mut checked = Vec::new();
+        for (index, (size, state)) in frames.enumerate() {
             retained.resize(size, scale);
-            stats[index] = retained.frame(frame(state).as_ref());
+            let stats = retained.frame(frame(state).as_ref());
+            checked.push((stats, retained.memory()));
             let mut fresh = retained.sharing(size, scale);
             let redrawn = scene(&mut fresh)(state);
             fresh.frame(redrawn.as_ref());
             let diff = retained.image()?.diff(&fresh.image()?, 0);
-            assert!(
-                diff.is_empty(),
-                "frame {index} is not a full redraw: {diff}"
-            );
+            if !diff.is_empty() {
+                return Err(format!("frame {index} is not a full redraw: {diff}").into());
+            }
         }
-        Ok(stats)
+        Ok(checked)
     }
 
     pub(crate) fn resize(&mut self, size: u32, scale: f32) {
@@ -299,6 +301,59 @@ pub(crate) fn split_scene() -> DrawList {
 pub(crate) fn backdrop(bounds: Rect, blur: f32) -> EffectDraw {
     EffectDraw::new(&Glass::frosted(blur).edge_width(12.0), bounds)
 }
+
+pub(crate) fn checker() -> Result<ImageData, Box<dyn Error>> {
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    Ok(ImageData::rgba8(2, 2, [red, blue, blue, red].concat())?)
+}
+
+pub(crate) fn moved(list: ListKey, x: f32, y: f32) -> Draw {
+    Draw {
+        transform: Affine::translate(x, y),
+        ..Draw::new(list)
+    }
+}
+
+pub(crate) fn faded_group(key: u64, children: impl Into<Vec<Draw>>) -> Draw {
+    Draw {
+        opacity: 0.5,
+        ..Draw::group(key, children)
+    }
+}
+
+pub(crate) fn square(color: Color) -> DrawList {
+    quads([Quad::new(Rect::new(10.0, 10.0, 20.0, 20.0), color)])
+}
+
+pub(crate) const GLASS_PIXELS: u64 = 224 * 224;
+
+pub(crate) fn wide_glass(bounds: Rect) -> Draw {
+    Draw {
+        backdrop: Some(backdrop(bounds, 4.0)),
+        ..Draw::default()
+    }
+}
+
+pub(crate) fn under_glass(
+    canvas: &mut Canvas,
+    glasses: &[&Draw],
+) -> impl Fn((f32, f32, f32)) -> Vec<Draw> + use<> {
+    let window = quads([Quad::new(Rect::new(0.0, 0.0, 256.0, 256.0), Color::BLUE)]);
+    let background = canvas.add(window);
+    let (scene, mark) = (canvas.add(split_scene()), canvas.add(square(Color::RED)));
+    let glasses: Vec<_> = glasses.iter().map(|draw| (*draw).clone()).collect();
+    move |(shade, x, y)| {
+        let shaded = Draw {
+            opacity: shade,
+            ..Draw::new(background)
+        };
+        let mut layers = vec![shaded, Draw::new(scene), moved(mark, x, y)];
+        layers.extend_from_slice(&glasses);
+        layers
+    }
+}
+
+pub(crate) const INSTANCE_BYTES: u64 = 84;
 
 fn flatten(draws: &[Draw]) -> (Vec<Node>, Vec<EffectDraw>, Vec<Command>) {
     let (mut nodes, mut effects, mut commands) = (Vec::new(), Vec::new(), Vec::new());

@@ -98,10 +98,6 @@ fn scroll_view_shows_a_thumb_that_tracks_the_offset_only_when_content_overflows(
             .child(scroll_view(scroll().child(div().h(50.0))).w(100.0).h(100.0))
     });
     ui.run(0.6);
-    let thumb = |ui: &mut TestUi| -> Result<Vec<u32>, TestError> {
-        let image = ui.render()?;
-        Ok((0..100).filter(|y| image.pixel(95, *y) != WHITE).collect())
-    };
     let rows = thumb(&mut ui)?;
     assert_eq!(
         (rows.first(), rows.len()),
@@ -139,10 +135,6 @@ fn scroll_view_wraps_a_virtual_list_and_shares_its_scroll_state() -> TestResult 
         scroll_view(rows).scroll_handle(handle).w(100.0).h(100.0)
     });
     ui.run(0.6);
-    let thumb = |ui: &mut TestUi| -> Result<Vec<u32>, TestError> {
-        let image = ui.render()?;
-        Ok((0..100).filter(|y| image.pixel(95, *y) != WHITE).collect())
-    };
     let rows = thumb(&mut ui)?;
     assert_eq!(
         (rows.first(), rows.len()),
@@ -340,4 +332,9 @@ fn flinging_a_scroll_view_with_controls_and_closed_overlays_runs_in_the_composit
     ui.advance(0.0);
     assert_eq!(handle.offset().y, 0.0, "jump to top via handle");
     Ok(())
+}
+
+fn thumb(ui: &mut TestUi) -> Result<Vec<u32>, TestError> {
+    let image = ui.render()?;
+    Ok((0..100).filter(|y| image.pixel(95, *y) != WHITE).collect())
 }

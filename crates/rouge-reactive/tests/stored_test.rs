@@ -83,25 +83,6 @@ fn unset_and_disposed_callbacks_do_nothing() {
 }
 
 #[test]
-fn select_notifies_only_when_the_selected_part_changes() {
-    let _entered = Runtime::new().enter();
-    let state = signal((1, "a"));
-    let number = state.select(|state| state.0);
-    let runs = Rc::new(Cell::new(0));
-    effect({
-        let runs = runs.clone();
-        move || {
-            number.get();
-            runs.set(runs.get() + 1);
-        }
-    });
-    state.update(|state| state.1 = "b");
-    assert_eq!(runs.get(), 1);
-    state.update(|state| state.0 = 2);
-    assert_eq!((runs.get(), number.get()), (2, 2));
-}
-
-#[test]
 fn callbacks_run_untracked_in_the_scope_that_created_them() -> Result<(), &'static str> {
     let _entered = Runtime::new().enter();
     let scope = Scope::root();
