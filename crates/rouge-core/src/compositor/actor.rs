@@ -189,7 +189,7 @@ impl CompositorActor {
         Some(read_texture(&self.gpu, open.target.as_ref()?.texture()?))
     }
 
-    pub fn commands(&mut self, window: WindowId, now: f64) -> Option<Vec<Command>> {
+    pub(crate) fn commands(&mut self, window: WindowId, now: f64) -> Option<Vec<Command>> {
         let open = find(&mut self.windows, window)?;
         let scene = (open.compositor).scene(None, open.scale, now);
         Some(scene.commands.to_vec())

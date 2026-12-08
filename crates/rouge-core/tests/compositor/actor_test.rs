@@ -1,18 +1,64 @@
-use crate::common::{CONFIG, Stage, StageBuilder, WINDOW, spin};
+use crate::common::spin;
 use rouge_core::testing::{BLUE, LINEAR, TestResult};
 use rouge_core::{
-    Blur, Color, CompositorActor, CompositorEvent, Credit, Frame, Glass, Keyframes, Message,
-    Pacing, Path, Point, Size, Styled, Ui, Warmup, WindowId, canvas, div, motion,
+    AnyEffect, Blur, Color, CompositorActor, CompositorEvent, Credit, Div, Frame, Glass, Keyframes,
+    Message, Pacing, Path, Point, Size, Styled, Ui, View, Warmup, WindowConfig, WindowId, canvas,
+    div, motion, show, surface,
 };
-use rouge_reactive::signal;
-use rouge_render::headless::{assert_near, headless_gpu};
-use rouge_render::testing::{Pattern, TestSurface};
-use rouge_render::{Surfaces, Target, TextureFormat};
+use rouge_reactive::{Signal, signal};
+use rouge_render::headless::{Image, assert_near, headless_gpu};
+use rouge_render::testing::{Pattern, RecordingPresenter, TestSurface};
+use rouge_render::{
+    GpuError, Handoff, Presenting, RenderMemory, RenderStats, Surfaces, Target, TextureFormat,
+};
 use std::error::Error;
+use std::mem::take;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+const WINDOW: WindowId = WindowId(0);
+
+const CONFIG: WindowConfig = WindowConfig {
+    interval: Duration::from_millis(10),
+    visible: true,
+    pacing: Pacing::Compositor,
+};
+
+#[rouge_core::test]
+fn removing_an_animating_subtree_leaves_the_compositor_nothing_to_wake_for() -> TestResult {
+    let mounted = signal(true);
+    let mut stage = ActorHarness::open(move || {
+        let spin = Keyframes::new()
+            .at(0.0, |pose| pose.rotate(0.0))
+            .at(1.0, |pose| pose.rotate(90.0))
+            .duration(0.4)
+            .repeat();
+        div().size_full().bg(Color::WHITE).child(show(
+            move || mounted.get(),
+            move || {
+                div()
+                    .size(20.0)
+                    .bg(Color::RED)
+                    .transition(LINEAR)
+                    .animate(spin.clone())
+            },
+        ))
+    })?;
+    stage.frame(0.0);
+    assert!(stage.ui.is_animating());
+    assert!(stage.actor.next_wake(0.1).is_some(), "the spin loops");
+
+    mounted.set(false);
+    stage.sync();
+    stage.frame(0.2);
+    assert!(!stage.ui.is_animating());
+    assert_eq!(stage.actor.next_wake(0.25), None, "nothing is left to wake");
+    Ok(())
+}
 
 #[rouge_core::test]
 fn a_commit_is_acknowledged_once_it_is_presented() -> TestResult {
-    let mut stage = StageBuilder::default().build()?;
+    let mut stage = ActorHarness::open(div)?;
     assert_eq!(
         stage.presented(),
         0,
@@ -26,7 +72,7 @@ fn a_commit_is_acknowledged_once_it_is_presented() -> TestResult {
 
 #[rouge_core::test]
 fn a_compositor_only_animation_sends_nothing_back() -> TestResult {
-    let mut stage = sliding()?;
+    let (mut stage, _) = sliding()?;
     stage.frame(0.0);
     assert_eq!(stage.presented(), 1);
     for step in 1..=9 {
@@ -57,12 +103,12 @@ fn a_compositor_only_animation_sends_nothing_back() -> TestResult {
 
 #[rouge_core::test]
 fn a_layer_that_animates_again_after_settling_wakes_the_compositor_again() -> TestResult {
-    let mut stage = sliding()?;
+    let (mut stage, offset) = sliding()?;
     stage.frame(0.0);
     stage.frame(1.5);
     assert_eq!(stage.actor.next_wake(1.6), None);
     stage.run(2.0);
-    stage.set_x(80.0);
+    offset.set(Point::new(80.0, 0.0));
     stage.sync();
     stage.frame(2.0);
     assert!(
@@ -75,16 +121,14 @@ fn a_layer_that_animates_again_after_settling_wakes_the_compositor_again() -> Te
 #[rouge_core::test]
 fn a_motion_that_animates_again_after_settling_wakes_the_compositor_again() -> TestResult {
     let slot = signal(None);
-    let mut stage = StageBuilder::default()
-        .root(move || {
-            let x = motion(0.0);
-            slot.set(Some(x));
-            div()
-                .size_full()
-                .bg(Color::WHITE)
-                .child(div().size(20.0).bg(Color::RED).translate_x(x))
-        })
-        .build()?;
+    let mut stage = ActorHarness::open(move || {
+        let x = motion(0.0);
+        slot.set(Some(x));
+        div()
+            .size_full()
+            .bg(Color::WHITE)
+            .child(div().size(20.0).bg(Color::RED).translate_x(x))
+    })?;
     let x = slot.get_untracked().ok_or("motion created")?;
     drop(x.animate_to(40.0, LINEAR));
     stage.sync();
@@ -172,7 +216,7 @@ fn an_interpolated_keyframe_wakes_the_compositor_every_frame() -> TestResult {
 
 #[rouge_core::test]
 fn an_empty_commit_asks_for_a_frame_and_is_answered_after_the_next_present() -> TestResult {
-    let mut stage = sliding()?;
+    let (mut stage, _) = sliding()?;
     stage.frame(0.0);
     stage.presented();
     stage.sync();
@@ -184,13 +228,14 @@ fn an_empty_commit_asks_for_a_frame_and_is_answered_after_the_next_present() -> 
 
 #[rouge_core::test]
 fn a_hidden_window_answers_every_commit_at_once_and_draws_them_when_shown() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     stage.show(false);
-    stage.set_x(50.0);
+    offset.set(Point::new(50.0, 0.0));
     stage.sync();
     stage.sync();
     assert_eq!(
-        acknowledged(&stage.frames()),
+        stage.acknowledged(),
         [(2, (100, 100), false), (3, (100, 100), false)],
         "nothing will be presented, so each is answered now"
     );
@@ -212,7 +257,7 @@ fn a_hidden_window_answers_every_commit_at_once_and_draws_them_when_shown() -> T
 
 #[rouge_core::test]
 fn closing_a_window_reports_it() -> TestResult {
-    let mut stage = StageBuilder::default().build()?;
+    let mut stage = ActorHarness::open(div)?;
     stage.actor.handle(Message::Close(WINDOW));
     let closed = stage.actor.events().last();
     assert_eq!(closed, Some((WINDOW, CompositorEvent::Closed)));
@@ -221,14 +266,15 @@ fn closing_a_window_reports_it() -> TestResult {
 
 #[rouge_core::test]
 fn a_detached_window_drops_its_target_and_acknowledges_changes_at_once() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     assert!(stage.detach(), "the release is confirmed");
     assert!(stage.actor.image(WINDOW).is_none(), "the target is gone");
     assert!(
         stage.detach(),
         "and confirmed again with nothing left to drop"
     );
-    stage.set_x(5.0);
+    offset.set(Point::new(5.0, 0.0));
     stage.sync();
     assert_eq!(
         stage.presented(),
@@ -241,9 +287,10 @@ fn a_detached_window_drops_its_target_and_acknowledges_changes_at_once() -> Test
 
 #[rouge_core::test]
 fn an_attached_target_shows_what_was_committed_while_detached() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     assert!(stage.detach(), "the release is confirmed");
-    stage.set_x(50.0);
+    offset.set(Point::new(50.0, 0.0));
     stage.sync();
     stage.attach();
     assert!(
@@ -258,10 +305,11 @@ fn an_attached_target_shows_what_was_committed_while_detached() -> TestResult {
 
 #[rouge_core::test]
 fn an_idle_compositor_warms_one_pipeline_per_turn_after_the_first_frame() -> TestResult {
-    let mut stage = StageBuilder::default()
-        .square()
+    let backdrop = signal(AnyEffect::none());
+    let (_, view) = square(move |it| it.backdrop(backdrop));
+    let mut stage = ActorHarness::builder()
         .warm(Warmup::builtin())
-        .build()?;
+        .build(view)?;
     stage.frame(0.0);
     assert_eq!(stage.presented(), 1, "the first frame does not wait");
 
@@ -273,16 +321,18 @@ fn an_idle_compositor_warms_one_pipeline_per_turn_after_the_first_frame() -> Tes
     assert_eq!(turns, 5, "one per built-in shader");
     assert_eq!(stage.actor.next_wake(1.0), None, "and then it idles");
 
-    stage.set_backdrop(Glass::new());
+    backdrop.set(AnyEffect::new(Glass::new()));
     assert_eq!(stage.draw().pipelines_created, 0);
     Ok(())
 }
 
 #[rouge_core::test]
 fn an_idle_compositor_wakes_to_free_what_the_last_frame_left_unused() -> TestResult {
-    let mut stage = StageBuilder::default().square().rasterize().build()?;
+    let opacity = signal(1.0);
+    let (_, view) = square(move |it| it.rasterize().opacity(move || opacity.get()));
+    let mut stage = ActorHarness::open(view)?;
     assert_eq!(stage.draw().groups, 1);
-    stage.set_opacity(0.0);
+    opacity.set(0.0);
     stage.run(1.0);
     assert_eq!(stage.draw().groups, 0, "hidden");
     let held = stage.memory()?;
@@ -308,12 +358,12 @@ fn an_idle_compositor_wakes_to_free_what_the_last_frame_left_unused() -> TestRes
 
 #[rouge_core::test]
 fn a_memory_warning_frees_every_cache_and_the_next_frame_redraws_in_full() -> TestResult {
-    let mut stage = StageBuilder::default().square().rasterize().build()?;
+    let mut stage = ActorHarness::open(square(Div::rasterize).1)?;
     stage.draw();
     let (first, held) = (stage.image()?, stage.memory()?);
     assert!(held.groups > 0 && held.scene > 0, "{held:?}");
 
-    stage.actor.handle(Message::Trim(WINDOW));
+    stage.send(Message::Trim(WINDOW));
     let trimmed = stage.memory()?;
     assert_eq!((trimmed.groups, trimmed.scene), (0, 0));
     assert!(trimmed.total() < held.total(), "{trimmed:?}");
@@ -330,13 +380,13 @@ fn a_memory_warning_frees_every_cache_and_the_next_frame_redraws_in_full() -> Te
 
 #[rouge_core::test]
 fn a_hidden_window_keeps_its_caches_and_a_detached_one_frees_them() -> TestResult {
-    let mut hidden = StageBuilder::default().square().rasterize().build()?;
+    let mut hidden = ActorHarness::open(square(Div::rasterize).1)?;
     hidden.draw();
     let shown = hidden.memory()?;
     hidden.show(false);
     assert_eq!(hidden.memory()?, shown, "ready for when it is shown again");
 
-    let mut detached = StageBuilder::default().square().rasterize().build()?;
+    let mut detached = ActorHarness::open(square(Div::rasterize).1)?;
     detached.draw();
     detached.detach();
     let memory = detached.memory()?;
@@ -346,10 +396,10 @@ fn a_hidden_window_keeps_its_caches_and_a_detached_one_frees_them() -> TestResul
 
 #[rouge_core::test]
 fn a_resize_while_detached_applies_when_a_target_attaches() -> TestResult {
-    let mut stage = StageBuilder::default().shown()?;
+    let mut stage = ActorHarness::open(div)?.shown();
     assert!(stage.detach(), "the release is confirmed");
     stage.resize(120, 80);
-    assert_eq!(acknowledged(&stage.frames()), [(2, (120, 80), false)]);
+    assert_eq!(stage.acknowledged(), [(2, (120, 80), false)]);
     stage.attach();
     stage.frame(0.1);
     let image = stage.image()?;
@@ -359,16 +409,16 @@ fn a_resize_while_detached_applies_when_a_target_attaches() -> TestResult {
 
 #[rouge_core::test]
 fn a_hidden_window_acknowledges_a_resize_without_drawing_it() -> TestResult {
-    let mut stage = StageBuilder::default().shown()?;
+    let mut stage = ActorHarness::open(div)?.shown();
     stage.show(false);
     stage.resize(120, 80);
-    assert_eq!(acknowledged(&stage.frames()), [(2, (120, 80), false)]);
+    assert_eq!(stage.acknowledged(), [(2, (120, 80), false)]);
     Ok(())
 }
 
 #[rouge_core::test]
 fn a_frame_that_draws_nothing_does_not_reach_the_presenter() -> TestResult {
-    let mut stage = StageBuilder::default().shown()?;
+    let mut stage = ActorHarness::open(div)?.shown();
     stage.sync();
     stage.frame(0.05);
     assert_eq!(stage.handed(), [] as [bool; 0]);
@@ -378,7 +428,7 @@ fn a_frame_that_draws_nothing_does_not_reach_the_presenter() -> TestResult {
 
 #[rouge_core::test]
 fn an_explicit_redraw_hands_off_an_unchanged_frame_before_replying() -> TestResult {
-    let mut stage = StageBuilder::default().shown()?;
+    let mut stage = ActorHarness::open(div)?.shown();
     assert_eq!(stage.actor.next_wake(0.1), None);
     assert!(stage.redraw(0.1));
     assert_eq!(stage.handed().len(), 1);
@@ -391,11 +441,12 @@ fn an_explicit_redraw_hands_off_an_unchanged_frame_before_replying() -> TestResu
 
 #[rouge_core::test]
 fn a_resize_frame_and_the_frames_just_after_it_are_geometry_frames() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     stage.resize(120, 80);
     stage.frame(0.1);
     assert_eq!(stage.handed(), [true], "the resize itself");
-    stage.set_x(5.0);
+    offset.set(Point::new(5.0, 0.0));
     stage.sync();
     stage.frame(0.15);
     assert_eq!(
@@ -403,7 +454,7 @@ fn a_resize_frame_and_the_frames_just_after_it_are_geometry_frames() -> TestResu
         [true],
         "it would otherwise queue ahead of the next resize frame"
     );
-    stage.set_x(10.0);
+    offset.set(Point::new(10.0, 0.0));
     stage.sync();
     stage.frame(1.0);
     assert_eq!(stage.handed(), [false], "the resize is long over");
@@ -412,7 +463,7 @@ fn a_resize_frame_and_the_frames_just_after_it_are_geometry_frames() -> TestResu
 
 #[rouge_core::test]
 fn a_window_holds_its_frames_and_its_target_until_a_pending_frame_is_applied() -> TestResult {
-    let mut stage = StageBuilder::default().handing_off().build()?;
+    let mut stage = ActorHarness::builder().handing_off().build(div)?;
     stage.frame(0.0);
     assert_eq!(stage.handed().len(), 1);
     assert_eq!(stage.presented(), 1, "acknowledged at hand-off");
@@ -430,7 +481,7 @@ fn a_window_holds_its_frames_and_its_target_until_a_pending_frame_is_applied() -
         (100, 100),
         "the target is left alone while its frame is out"
     );
-    stage.applied();
+    stage.send(Message::Applied(WINDOW));
     assert!(stage.actor.next_wake(0.2).is_some(), "released");
     stage.frame(0.2);
     let image = stage.image()?;
@@ -441,11 +492,11 @@ fn a_window_holds_its_frames_and_its_target_until_a_pending_frame_is_applied() -
 
 #[rouge_core::test]
 fn a_frame_handed_over_with_no_commit_waiting_is_announced() -> TestResult {
-    let mut stage = StageBuilder::default().handing_off().build()?;
+    let mut stage = ActorHarness::builder().handing_off().build(div)?;
     stage.frame(0.0);
     assert_eq!(stage.presented(), 1);
     assert_eq!(stage.announced(), 0, "the acknowledgement announces it");
-    stage.applied();
+    stage.send(Message::Applied(WINDOW));
     stage.handed();
     stage.show(false);
     stage.resize(120, 80);
@@ -464,16 +515,16 @@ fn a_frame_handed_over_with_no_commit_waiting_is_announced() -> TestResult {
 
 #[rouge_core::test]
 fn a_window_being_resized_draws_nothing_until_the_resize_is_committed() -> TestResult {
-    let mut stage = sliding()?;
+    let (mut stage, offset) = sliding()?;
     stage.frame(0.0);
-    stage.frames();
+    stage.acknowledged();
     stage.handed();
     assert!(stage.credit.settled());
-    stage.set_y(5.0);
+    offset.set(Point::new(0.0, 5.0));
     stage.sync();
     assert!(!stage.credit.available(), "a commit is in flight");
     stage.credit.require();
-    stage.resizing();
+    stage.send(Message::Resizing(WINDOW));
     assert!(
         stage.credit.available(),
         "the commit for the new size does not wait for it"
@@ -487,7 +538,7 @@ fn a_window_being_resized_draws_nothing_until_the_resize_is_committed() -> TestR
     stage.frame(0.2);
     assert_eq!(stage.handed(), [true]);
     assert_eq!(
-        acknowledged(&stage.frames()),
+        stage.acknowledged(),
         [(4, (120, 80), true)],
         "one answer covers both commits"
     );
@@ -501,9 +552,10 @@ fn a_window_being_resized_draws_nothing_until_the_resize_is_committed() -> TestR
 
 #[rouge_core::test]
 fn rapid_resizes_present_only_the_newest_size() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (_, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     for (width, height) in [(120, 80), (140, 90), (90, 60)] {
-        stage.resizing();
+        stage.send(Message::Resizing(WINDOW));
         assert_eq!(
             stage.actor.next_wake(0.1),
             None,
@@ -512,7 +564,7 @@ fn rapid_resizes_present_only_the_newest_size() -> TestResult {
         stage.resize(width, height);
     }
     stage.frame(0.1);
-    assert_eq!(acknowledged(&stage.frames()), [(4, (90, 60), true)]);
+    assert_eq!(stage.acknowledged(), [(4, (90, 60), true)]);
     assert_eq!(stage.handed(), [true], "one geometry frame");
     let image = stage.image()?;
     assert_eq!((image.width, image.height), (90, 60));
@@ -521,19 +573,20 @@ fn rapid_resizes_present_only_the_newest_size() -> TestResult {
 
 #[rouge_core::test]
 fn a_commit_at_the_size_the_window_already_has_is_an_ordinary_frame() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (_, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     stage.resize(100, 100);
     let wake = stage.actor.next_wake(0.001);
     assert!(wake.is_some_and(|at| at > 0.001), "paced, not {wake:?}");
     stage.frame(0.1);
     assert_eq!(stage.handed(), [] as [bool; 0], "and nothing changed");
-    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    assert_eq!(stage.acknowledged(), [(2, (100, 100), true)]);
     Ok(())
 }
 
 #[rouge_core::test]
 fn the_frame_after_a_resize_frame_waits_two_intervals() -> TestResult {
-    let mut stage = sliding()?;
+    let (mut stage, _) = sliding()?;
     stage.frame(0.0);
     stage.resize(120, 80);
     assert_eq!(
@@ -558,7 +611,7 @@ fn the_frame_after_a_resize_frame_waits_two_intervals() -> TestResult {
 
 #[rouge_core::test]
 fn a_window_paces_its_next_frame_within_the_interval() -> TestResult {
-    let mut stage = sliding()?;
+    let (mut stage, _) = sliding()?;
     stage.frame(0.0);
     let wake = stage.actor.next_wake(0.001);
     assert!(
@@ -570,7 +623,7 @@ fn a_window_paces_its_next_frame_within_the_interval() -> TestResult {
 
 #[rouge_core::test]
 fn a_host_paced_window_is_due_on_every_call_while_it_animates() -> TestResult {
-    let mut stage = slide(StageBuilder::default().paced(Pacing::Host))?;
+    let (mut stage, _) = slide(ActorHarness::builder().paced(Pacing::Host))?;
     stage.frame(0.0);
     let wake = stage.actor.next_wake(0.001);
     assert!(wake.is_some_and(|at| at <= 0.001), "not {wake:?}");
@@ -580,7 +633,7 @@ fn a_host_paced_window_is_due_on_every_call_while_it_animates() -> TestResult {
 
 #[rouge_core::test]
 fn a_repeating_animation_in_view_keeps_waking_the_compositor() -> TestResult {
-    let mut stage = repeating(StageBuilder::default(), spin())?;
+    let mut stage = ActorHarness::open(square(spinning).1)?;
     let now = spin_for(&mut stage, 0.0, 40);
     let wake = stage.actor.next_wake(now);
     assert!(wake.is_some_and(|at| at <= now), "not {wake:?}");
@@ -589,14 +642,31 @@ fn a_repeating_animation_in_view_keeps_waking_the_compositor() -> TestResult {
 
 #[rouge_core::test]
 fn an_offscreen_repeating_animation_stops_waking_immediately_even_after_a_commit() -> TestResult {
-    let mut stage = repeating(StageBuilder::default().at(200.0, 200.0), spin())?;
+    let fade = signal(1.0);
+    let offset = signal(Point::ZERO);
+    let mut stage = ActorHarness::open(move || {
+        let child = div()
+            .absolute()
+            .left(200.0)
+            .top(200.0)
+            .size(20.0)
+            .bg(Color::RED);
+        let child = spinning(child.layer())
+            .translate_x(move || offset.get().x)
+            .translate_y(move || offset.get().y);
+        div()
+            .size_full()
+            .layer()
+            .opacity(move || fade.get())
+            .child(child)
+    })?;
     stage.frame(0.0);
     assert_eq!(
         stage.actor.next_wake(0.05),
         None,
         "culled on the first frame"
     );
-    stage.set_root_opacity(0.99);
+    fade.set(0.99);
     stage.sync();
     stage.frame(0.1);
     assert_eq!(
@@ -604,8 +674,7 @@ fn an_offscreen_repeating_animation_stops_waking_immediately_even_after_a_commit
         None,
         "an unrelated commit does not stir an offscreen animation"
     );
-    stage.set_x(-190.0);
-    stage.set_y(-190.0);
+    offset.set(Point::new(-190.0, -190.0));
     stage.sync();
     stage.frame(0.2);
     let wake = stage.actor.next_wake(0.25);
@@ -619,17 +688,16 @@ fn an_offscreen_repeating_animation_stops_waking_immediately_even_after_a_commit
 #[rouge_core::test]
 fn an_offscreen_animated_layer_whose_effect_margin_reaches_the_viewport_keeps_waking() -> TestResult
 {
-    let mut stage = repeating(
-        StageBuilder::default().at(112.0, 20.0).sized(20.0, 20.0),
-        spin(),
-    )?;
+    let effect = signal(AnyEffect::none());
+    let (offset, view) = square(move |it| spinning(it.left(112.0).top(20.0)).effect(effect));
+    let mut stage = ActorHarness::open(view)?;
     stage.frame(0.0);
     assert_eq!(
         stage.actor.next_wake(0.05),
         None,
         "without an effect margin the offscreen layer culls"
     );
-    stage.set_effect(0, Blur::new(8.0));
+    effect.set(AnyEffect::new(Blur::new(8.0)));
     stage.sync();
     stage.frame(0.1);
     let wake = stage.actor.next_wake(0.15);
@@ -637,7 +705,7 @@ fn an_offscreen_animated_layer_whose_effect_margin_reaches_the_viewport_keeps_wa
         wake.is_some_and(|at| at <= 0.15),
         "blur margin reaches into the viewport and keeps waking, not {wake:?}"
     );
-    stage.set_x(60.0);
+    offset.set(Point::new(60.0, 0.0));
     stage.sync();
     stage.frame(0.2);
     assert_eq!(
@@ -650,10 +718,10 @@ fn an_offscreen_animated_layer_whose_effect_margin_reaches_the_viewport_keeps_wa
 
 #[rouge_core::test]
 fn an_empty_animated_layer_stops_waking_immediately() -> TestResult {
-    let mut stage = StageBuilder::default()
-        .empty_child()
-        .animate(spin().duration(1.0).repeat())
-        .build()?;
+    let mut stage = ActorHarness::open(|| {
+        let empty = spinning(div().size(20.0).layer());
+        div().size_full().bg(Color::WHITE).child(empty)
+    })?;
     stage.frame(0.0);
     assert_eq!(
         stage.actor.next_wake(0.05),
@@ -665,22 +733,23 @@ fn an_empty_animated_layer_stops_waking_immediately() -> TestResult {
 
 #[rouge_core::test]
 fn commits_are_acknowledged_once_each_in_order_by_sequence_number() -> TestResult {
-    let mut stage = StageBuilder::default().square().build()?;
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?;
     assert!(!stage.credit.available(), "the first commit is in flight");
     stage.frame(0.0);
-    let mut seqs = acknowledged(&stage.frames());
+    let mut seqs = stage.acknowledged();
     for step in 1..=3_u8 {
         assert!(
             stage.credit.available(),
             "credit is back before commit {step}"
         );
-        stage.set_x(f32::from(step) * 5.0);
+        offset.set(Point::new(f32::from(step) * 5.0, 0.0));
         stage.sync();
         assert!(!stage.credit.available());
         let now = f64::from(step) * 0.1;
         stage.frame(now);
         stage.frame(now + 0.05);
-        seqs.extend(acknowledged(&stage.frames()));
+        seqs.extend(stage.acknowledged());
     }
     let expected: Vec<_> = (1..=4).map(|seq| (seq, (100, 100), true)).collect();
     assert_eq!(seqs, expected);
@@ -689,14 +758,15 @@ fn commits_are_acknowledged_once_each_in_order_by_sequence_number() -> TestResul
 
 #[rouge_core::test]
 fn an_acknowledgement_reports_the_size_its_frame_was_presented_at() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
-    stage.set_x(5.0);
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
+    offset.set(Point::new(5.0, 0.0));
     stage.sync();
     stage.frame(0.1);
-    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    assert_eq!(stage.acknowledged(), [(2, (100, 100), true)]);
     stage.resize(120, 80);
     stage.frame(0.2);
-    assert_eq!(acknowledged(&stage.frames()), [(3, (120, 80), true)]);
+    assert_eq!(stage.acknowledged(), [(3, (120, 80), true)]);
     let image = stage.image()?;
     assert_eq!((image.width, image.height), (120, 80));
     assert_near(image.pixel(50, 50), [255, 255, 255, 255], "background");
@@ -705,7 +775,8 @@ fn an_acknowledgement_reports_the_size_its_frame_was_presented_at() -> TestResul
 
 #[rouge_core::test]
 fn a_scale_change_settles_only_once_the_commit_carrying_it_is_presented() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (_, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     stage.credit.require();
     assert!(stage.credit.due());
     stage.rescale(2.0);
@@ -715,25 +786,26 @@ fn a_scale_change_settles_only_once_the_commit_carrying_it_is_presented() -> Tes
         "the frame on screen has the same size but not the new scale"
     );
     stage.frame(0.1);
-    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    assert_eq!(stage.acknowledged(), [(2, (100, 100), true)]);
     assert!(stage.credit.settled());
     Ok(())
 }
 
 #[rouge_core::test]
 fn a_reconnect_returns_credit_without_a_frame_and_the_next_commit_is_presented() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
-    stage.set_x(5.0);
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
+    offset.set(Point::new(5.0, 0.0));
     stage.sync();
     stage.reconnect()?;
-    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), false)]);
+    assert_eq!(stage.acknowledged(), [(2, (100, 100), false)]);
     assert!(stage.credit.available());
     assert_eq!(stage.actor.next_wake(0.1), None, "nothing to draw into");
     stage.attach();
-    stage.set_x(50.0);
+    offset.set(Point::new(50.0, 0.0));
     stage.sync();
     stage.frame(0.1);
-    assert_eq!(acknowledged(&stage.frames()), [(3, (100, 100), true)]);
+    assert_eq!(stage.acknowledged(), [(3, (100, 100), true)]);
     assert_near(stage.pixel(60, 10)?, [255, 0, 0, 255], "moved square");
     assert_eq!(stage.actor.next_wake(0.2), None, "and then it idles");
     Ok(())
@@ -800,8 +872,9 @@ fn a_window_waiting_for_its_replacement_target_replays_its_atlas_on_attach() -> 
 
 #[rouge_core::test]
 fn a_capture_between_commit_and_present_leaves_the_commit_owed() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
-    stage.set_x(50.0);
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
+    offset.set(Point::new(50.0, 0.0));
     stage.sync();
     let image = stage.capture(0.05)?;
     assert_near(
@@ -812,7 +885,7 @@ fn a_capture_between_commit_and_present_leaves_the_commit_owed() -> TestResult {
     assert_eq!(stage.presented(), 0, "a capture acknowledges nothing");
     assert!(!stage.credit.available());
     stage.frame(0.1);
-    assert_eq!(acknowledged(&stage.frames()), [(2, (100, 100), true)]);
+    assert_eq!(stage.acknowledged(), [(2, (100, 100), true)]);
     assert_eq!(
         stage.handed(),
         [false],
@@ -823,7 +896,8 @@ fn a_capture_between_commit_and_present_leaves_the_commit_owed() -> TestResult {
 
 #[rouge_core::test]
 fn a_capture_with_nothing_owed_redraws_the_target_without_an_acknowledgement() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (_, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     assert_eq!(stage.actor.next_wake(0.05), None);
     stage.capture(0.05)?;
     assert_eq!(
@@ -840,7 +914,8 @@ fn a_capture_with_nothing_owed_redraws_the_target_without_an_acknowledgement() -
 
 #[rouge_core::test]
 fn a_capture_long_after_a_resize_is_followed_by_an_ordinary_frame() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
+    let (_, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
     stage.resize(120, 80);
     stage.frame(0.1);
     stage.handed();
@@ -852,15 +927,16 @@ fn a_capture_long_after_a_resize_is_followed_by_an_ordinary_frame() -> TestResul
 
 #[rouge_core::test]
 fn a_foreign_surface_frame_between_commits_is_presented_without_an_answer() -> TestResult {
-    let (mut surface, source) = TestSurface::builder().size(20, 20).build();
-    let mut stage = StageBuilder::default().surface(source).shown()?;
-    surface.pump()?;
+    let (mut producer, source) = TestSurface::builder().size(20, 20).build();
+    let mut stage =
+        ActorHarness::open(|| div().size_full().child(surface(source).size(20.0)))?.shown();
+    producer.pump()?;
     assert_eq!(
         stage.actor.next_wake(0.1),
         None,
         "idle without a surface frame"
     );
-    surface.present(Pattern::Solid(BLUE))?;
+    producer.present(Pattern::Solid(BLUE))?;
     assert_eq!(stage.actor.next_wake(0.1), Some(0.1));
     stage.frame(0.1);
     assert_near(stage.pixel(10, 10)?, BLUE, "the surface frame");
@@ -871,9 +947,10 @@ fn a_foreign_surface_frame_between_commits_is_presented_without_an_answer() -> T
 
 #[rouge_core::test]
 fn a_commit_for_a_closed_window_is_dropped() -> TestResult {
-    let mut stage = StageBuilder::default().square().shown()?;
-    stage.actor.handle(Message::Close(WINDOW));
-    stage.set_x(5.0);
+    let (offset, view) = square(|it| it);
+    let mut stage = ActorHarness::open(view)?.shown();
+    stage.send(Message::Close(WINDOW));
+    offset.set(Point::new(5.0, 0.0));
     stage.sync();
     assert_eq!(stage.presented(), 0);
     assert!(stage.actor.memory(WINDOW).is_none());
@@ -881,21 +958,16 @@ fn a_commit_for_a_closed_window_is_dropped() -> TestResult {
     Ok(())
 }
 
-fn stepping(keyframes: Keyframes) -> Result<Stage, Box<dyn Error>> {
-    Ok(StageBuilder::default()
-        .square()
-        .animate(keyframes.duration(1.0).repeat())
-        .shown()?)
+fn stepping(keyframes: Keyframes) -> Result<ActorHarness, GpuError> {
+    let (_, view) = square(|it| it.animate(keyframes.duration(1.0).repeat()));
+    Ok(ActorHarness::open(view)?.shown())
 }
 
-fn repeating(builder: StageBuilder, keyframes: Keyframes) -> Result<Stage, Box<dyn Error>> {
-    Ok(builder
-        .square()
-        .animate(keyframes.duration(1.0).repeat())
-        .build()?)
+fn spinning(layer: Div) -> Div {
+    layer.animate(spin().duration(1.0).repeat())
 }
 
-fn spin_for(stage: &mut Stage, from: f64, frames: u32) -> f64 {
+fn spin_for(stage: &mut ActorHarness, from: f64, frames: u32) -> f64 {
     let mut now = from;
     for frame in 0..frames {
         now = from + f64::from(frame) * 0.05;
@@ -904,7 +976,7 @@ fn spin_for(stage: &mut Stage, from: f64, frames: u32) -> f64 {
     now + 0.05
 }
 
-fn assert_wakes_at(stage: &mut Stage, now: f64, expected: f64) {
+fn assert_wakes_at(stage: &mut ActorHarness, now: f64, expected: f64) {
     let wake = stage.actor.next_wake(now);
     assert!(
         wake.is_some_and(|wake| (wake - expected).abs() < 1e-4),
@@ -912,18 +984,234 @@ fn assert_wakes_at(stage: &mut Stage, now: f64, expected: f64) {
     );
 }
 
-fn sliding() -> Result<Stage, Box<dyn Error>> {
-    slide(StageBuilder::default())
+fn sliding() -> Result<(ActorHarness, Signal<Point>), GpuError> {
+    slide(ActorHarness::builder())
 }
 
-fn slide(builder: StageBuilder) -> Result<Stage, Box<dyn Error>> {
-    let mut stage = builder.square().transition(LINEAR).build()?;
-    stage.set_x(40.0);
+fn slide(builder: HarnessBuilder) -> Result<(ActorHarness, Signal<Point>), GpuError> {
+    let (offset, view) = square(|it| it.transition(LINEAR));
+    let mut stage = builder.build(view)?;
+    offset.set(Point::new(40.0, 0.0));
     stage.sync();
-    Ok(stage)
+    Ok((stage, offset))
 }
 
-fn acknowledged(frames: &[Frame]) -> Vec<(u64, (u32, u32), bool)> {
-    let frame = |frame: &Frame| (frame.seq, frame.size, frame.composite.is_some());
-    frames.iter().map(frame).collect()
+fn square(style: impl FnOnce(Div) -> Div) -> (Signal<Point>, impl FnOnce() -> Div) {
+    let offset = signal(Point::ZERO);
+    let view = move || {
+        let square = div().absolute().size(20.0).bg(Color::RED).layer();
+        let square = square
+            .translate_x(move || offset.get().x)
+            .translate_y(move || offset.get().y);
+        div()
+            .size_full()
+            .bg(Color::WHITE)
+            .layer()
+            .child(style(square))
+    };
+    (offset, view)
+}
+
+#[derive(Default)]
+struct HarnessBuilder {
+    warmup: Warmup,
+    pacing: Pacing,
+    pending: bool,
+}
+
+impl HarnessBuilder {
+    fn warm(self, warmup: Warmup) -> Self {
+        HarnessBuilder { warmup, ..self }
+    }
+
+    fn paced(self, pacing: Pacing) -> Self {
+        HarnessBuilder { pacing, ..self }
+    }
+
+    fn handing_off(self) -> Self {
+        HarnessBuilder {
+            pending: true,
+            ..self
+        }
+    }
+
+    fn build<T: View>(self, view: impl FnOnce() -> T) -> Result<ActorHarness, GpuError> {
+        let gpu = headless_gpu()?.with_warmup(self.warmup);
+        let mut actor = CompositorActor::new(gpu.clone(), Surfaces::new(&gpu));
+        let handoff = if self.pending {
+            Handoff::Pending
+        } else {
+            Handoff::Shown
+        };
+        let (presenter, handed) = RecordingPresenter::new(handoff);
+        let target = Target::offscreen(&gpu, 100, 100).with_presenter(presenter);
+        let config = WindowConfig {
+            pacing: self.pacing,
+            ..CONFIG
+        };
+        actor.handle(Message::Open(WINDOW, target, config));
+        let mut harness = ActorHarness {
+            ui: Ui::new(Size::new(100.0, 100.0), view),
+            actor,
+            credit: Credit::default(),
+            handed,
+            frames: Vec::new(),
+            announced: 0,
+            time: 0.0,
+        };
+        harness.sync();
+        Ok(harness)
+    }
+}
+
+struct ActorHarness {
+    ui: Ui,
+    actor: CompositorActor,
+    credit: Credit,
+    handed: Receiver<Presenting>,
+    frames: Vec<Frame>,
+    announced: usize,
+    time: f64,
+}
+
+impl ActorHarness {
+    fn builder() -> HarnessBuilder {
+        HarnessBuilder::default()
+    }
+
+    fn open<T: View>(view: impl FnOnce() -> T) -> Result<ActorHarness, GpuError> {
+        HarnessBuilder::default().build(view)
+    }
+
+    fn shown(mut self) -> Self {
+        self.frame(0.0);
+        self.acknowledged();
+        self.handed();
+        self
+    }
+
+    fn send(&mut self, message: Message) {
+        self.actor.handle(message);
+        self.collect();
+    }
+
+    fn collect(&mut self) {
+        for (_, event) in self.actor.events() {
+            match event {
+                CompositorEvent::Presented(frame) => {
+                    self.credit.acknowledge(&frame);
+                    self.frames.push(frame);
+                }
+                CompositorEvent::Handed => self.announced += 1,
+                CompositorEvent::Surface(..) | CompositorEvent::Closed => {}
+            }
+        }
+    }
+
+    fn sync(&mut self) {
+        self.ui.update_at(self.time);
+        let commit = self.credit.send(self.ui.commit());
+        self.send(Message::Commit(WINDOW, commit));
+    }
+
+    fn run(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 100.0).round() as usize {
+            self.time += 0.01;
+            self.ui.update_at(self.time);
+        }
+    }
+
+    fn frame(&mut self, now: f64) {
+        self.actor.frame(now);
+        self.collect();
+    }
+
+    fn draw(&mut self) -> RenderStats {
+        self.sync();
+        self.actor.draw(WINDOW, self.time);
+        self.collect();
+        self.actor.stats()
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        let scale = self.ui.scale();
+        self.ui.resize((width, height), scale);
+        self.sync();
+    }
+
+    fn rescale(&mut self, scale: f32) {
+        self.ui.resize(self.ui.pixel_size(), scale);
+        self.sync();
+    }
+
+    fn show(&mut self, visible: bool) {
+        self.send(Message::Configure(
+            WINDOW,
+            WindowConfig { visible, ..CONFIG },
+        ));
+    }
+
+    fn detach(&mut self) -> bool {
+        let (reply, detached) = channel();
+        self.send(Message::Detach(WINDOW, reply));
+        detached.try_recv().is_ok()
+    }
+
+    fn redraw(&mut self, now: f64) -> bool {
+        let (reply, drawn) = channel();
+        self.ui.update_at(self.time);
+        let commit = self.credit.send(self.ui.commit());
+        self.send(Message::Redraw(WINDOW, commit, now, reply));
+        drawn.try_recv().is_ok()
+    }
+
+    fn attach(&mut self) {
+        let target = Target::offscreen(self.actor.gpu(), 100, 100);
+        self.send(Message::Attach(WINDOW, target));
+    }
+
+    fn reconnect(&mut self) -> Result<(), GpuError> {
+        self.ui.repaint_all();
+        self.send(Message::Reconnect(headless_gpu()?));
+        Ok(())
+    }
+
+    fn capture(&mut self, now: f64) -> Result<Image, Box<dyn Error>> {
+        let (reply, captured) = channel();
+        let respond = move |image| {
+            let _ = reply.send(image);
+        };
+        self.send(Message::Capture(WINDOW, now, Box::new(respond)));
+        Ok(captured.try_recv()?.ok_or("the window is closed")??)
+    }
+
+    fn memory(&self) -> Result<RenderMemory, &'static str> {
+        self.actor.memory(WINDOW).ok_or("the window is closed")
+    }
+
+    fn acknowledged(&mut self) -> Vec<(u64, (u32, u32), bool)> {
+        let frame = |frame: Frame| (frame.seq, frame.size, frame.composite.is_some());
+        take(&mut self.frames).into_iter().map(frame).collect()
+    }
+
+    fn presented(&mut self) -> usize {
+        self.acknowledged().len()
+    }
+
+    fn announced(&mut self) -> usize {
+        take(&mut self.announced)
+    }
+
+    fn handed(&mut self) -> Vec<bool> {
+        let handed = self.handed.try_iter();
+        handed.map(|presenting| presenting.geometry).collect()
+    }
+
+    fn image(&self) -> Result<Image, Box<dyn Error>> {
+        Ok(self.actor.image(WINDOW).ok_or("the window is closed")??)
+    }
+
+    fn pixel(&self, x: u32, y: u32) -> Result<[u8; 4], Box<dyn Error>> {
+        Ok(self.image()?.pixel(x, y))
+    }
 }
