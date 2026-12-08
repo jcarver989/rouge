@@ -33,6 +33,7 @@ struct Linked {
     leader: Leader,
     link: Link,
     committed: Option<(Lead, Link)>,
+    committed_leader: Option<Leader>,
     shown: bool,
 }
 
@@ -382,13 +383,15 @@ impl Tree {
         let Some(layer) = self.own_mut(id) else {
             return;
         };
-        let (committed, shown) = layer
-            .linked
-            .map_or((None, false), |linked| (linked.committed, linked.shown));
+        let (committed, committed_leader, shown) =
+            layer.linked.map_or((None, None, false), |linked| {
+                (linked.committed, linked.committed_leader, linked.shown)
+            });
         layer.linked = Some(Linked {
             leader,
             link,
             committed,
+            committed_leader,
             shown,
         });
         if !self.linked.contains(&id) {
@@ -441,13 +444,17 @@ impl Tree {
         };
         let next = lead.map(|lead| (lead, linked.link));
         if linked.committed != next {
-            let animate = linked.committed.is_some() && next.is_some() && linked.shown && shown;
+            let retargeted = linked.committed.is_some_and(|(_, prev_link)| {
+                linked.committed_leader != Some(linked.leader) || prev_link != linked.link
+            });
+            let animate = retargeted && next.is_some() && linked.shown && shown;
             self.layers.write().set_link(layer, next, animate);
             self.mark(Dirty::Composite);
         }
         if let Some(state) = self.own_mut(id) {
             state.linked = Some(Linked {
                 committed: next,
+                committed_leader: next.map(|_| linked.leader),
                 shown,
                 ..linked
             });
