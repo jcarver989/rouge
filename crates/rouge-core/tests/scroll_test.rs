@@ -732,6 +732,34 @@ fn keyed_rows_refresh_the_view_and_pointer_target_at_the_same_index() -> TestRes
 }
 
 #[rouge_core::test]
+fn a_revised_row_is_built_again_under_the_key_it_keeps() -> TestResult {
+    let revision = signal(0);
+    let (mounts, mount) = counter();
+    let mut ui = TestUi::canvas(move || {
+        let revised = move |index| if index == 0 { revision.get() } else { 0 };
+        let rows = (|| 100).keyed(|index| index).revised(revised);
+        virtual_list(rows, 20.0, move |index| {
+            mount();
+            let fresh = index == 0 && revision.get_untracked() > 0;
+            let color = if fresh { Color::BLUE } else { Color::RED };
+            div().size_full().bg(color)
+        })
+        .size_full()
+    });
+    assert_eq!(ui.pixel(10, 10)?, RED);
+    let built = mounts.get();
+    revision.set(1);
+    ui.update();
+    assert_eq!(ui.pixel(10, 10)?, BLUE);
+    assert_eq!(
+        mounts.get(),
+        built + 1,
+        "only the revised row is built again"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
 fn keyed_edits_keep_mounted_rows_their_focus_and_a_partial_anchor() -> TestResult {
     let KeyedRows {
         mut ui,

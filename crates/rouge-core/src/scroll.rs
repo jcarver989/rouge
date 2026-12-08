@@ -26,7 +26,9 @@ mod rows;
 mod source;
 use heights::Heights;
 use rows::{Rows, Source, follow_rows};
-pub use source::{Keyed, RowHeight, VirtualFn, VirtualItems, VirtualSource, virtual_items};
+pub use source::{
+    Keyed, Revised, RowHeight, VirtualFn, VirtualItems, VirtualSource, virtual_items,
+};
 
 const OVERSCAN: usize = 8;
 const FOLLOW_SLOP: f32 = 2.0;

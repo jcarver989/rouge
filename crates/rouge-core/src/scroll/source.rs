@@ -59,6 +59,16 @@ pub trait VirtualSource: 'static {
     {
         Keyed { source: self, key }
     }
+
+    fn revised<T: Fn(usize) -> u64 + 'static>(self, revision: T) -> Revised<Self, T>
+    where
+        Self: Sized,
+    {
+        Revised {
+            source: self,
+            revision,
+        }
+    }
 }
 
 pub trait VirtualItems<T>: VirtualSource {
@@ -185,5 +195,30 @@ impl<T: VirtualSource, U: Fn(usize) -> V + 'static, V: Clone + Eq + Hash + 'stat
 
     fn key(&self, index: usize) -> Option<V> {
         Some((self.key)(index))
+    }
+}
+
+pub struct Revised<T, U> {
+    source: T,
+    revision: U,
+}
+
+impl<T: VirtualSource, U: Fn(usize) -> u64 + 'static> VirtualSource for Revised<T, U> {
+    type Key = T::Key;
+
+    fn len(&self) -> usize {
+        self.source.len()
+    }
+
+    fn key(&self, index: usize) -> Option<T::Key> {
+        self.source.key(index)
+    }
+
+    fn entry(&self, index: usize) -> Option<(T::Key, u64)> {
+        Some((self.source.key(index)?, (self.revision)(index)))
+    }
+
+    fn index_of(&self, key: &T::Key) -> Option<usize> {
+        self.source.index_of(key)
     }
 }
