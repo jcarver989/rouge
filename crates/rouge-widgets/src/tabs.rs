@@ -4,15 +4,15 @@ use crate::icon::{Icon, IconName};
 use crate::material::{Material, MaterialExt};
 use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, Pace, Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
-use crate::util::{COVER, TestId, focus_ring, follower};
+use crate::util::{COVER, TestId, focus_ring, follower, test_id};
 use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::{
-    Anchor, AnyView, Apply, BuildCx, Color, Cursor, DelegateStyle, Div, Fill, IntoProp, Key, Link,
-    Pose, Prop, Size, Styled, Text, Theme, View, anchor, auto, component, div, each, input,
-    is_compact, keyboard_inset, pct, safe_area, show, text, view,
+    Anchor, AnyView, Apply, BuildCx, Color, Cursor, DelegateStyle, Div, IntoProp, Key, Link, Pose,
+    Prop, Size, Styled, Text, Theme, View, anchor, auto, component, div, each, input, is_compact,
+    keyboard_inset, pct, safe_area, show, text, view,
 };
-use rouge_reactive::{Signal, memo};
+use rouge_reactive::{Selector, Signal, memo, selector};
 use std::rc::Rc;
 
 type Content = Rc<dyn Fn() -> AnyView>;
@@ -21,8 +21,8 @@ type Content = Rc<dyn Fn() -> AnyView>;
 struct Label {
     text: String,
     icon: Option<IconName>,
-    badge: Option<Rc<Prop<usize>>>,
-    dot: Option<Rc<Prop<bool>>>,
+    badge: Option<Prop<usize>>,
+    dot: Option<Prop<bool>>,
 }
 
 pub struct Tabs {
@@ -83,21 +83,16 @@ impl Tabs {
         self
     }
 
-    pub fn test_id(mut self, id: impl Into<String>) -> Self {
-        self.test_id = Some(id.into());
-        self
-    }
-
     pub fn badge<T>(mut self, count: impl IntoProp<usize, T>) -> Self {
         if let Some((label, _)) = self.tabs.last_mut() {
-            label.badge = Some(Rc::new(count.into_prop()));
+            label.badge = Some(count.into_prop());
         }
         self
     }
 
     pub fn dot<T>(mut self, on: impl IntoProp<bool, T>) -> Self {
         if let Some((label, _)) = self.tabs.last_mut() {
-            label.dot = Some(Rc::new(on.into_prop()));
+            label.dot = Some(on.into_prop());
         }
         self
     }
@@ -107,6 +102,8 @@ impl Tabs {
         self
     }
 }
+
+test_id!(Tabs);
 
 impl DelegateStyle for Tabs {
     fn style_target(&mut self) -> &mut (impl Styled + Default) {
@@ -125,6 +122,7 @@ enum Form {
 struct Rail {
     labels: Rc<[Label]>,
     selected: Signal<usize>,
+    active: Selector<usize>,
     accessory: Option<Content>,
     test_id: Option<String>,
 }
@@ -134,7 +132,7 @@ impl Rail {
         let (selected, count) = (self.selected, self.labels.len().max(1));
         view! {
             <div test_id?=self.test_id.part(format_args!("tab-{index}")) role=access::Role::Tab
-                 access_label={self.labels[index].text.clone()} is_selected={move || selected.get() == index}
+                 access_label={self.labels[index].text.clone()} is_selected={self.active.is(index)}
                  relative border=1.0
                  border_color=Color::TRANSPARENT rounded=Radius::Inner focusable anchor=spot
                  cursor=Cursor::Pointer on_click={move |_| selected.set(index)}
@@ -162,18 +160,12 @@ impl Rail {
         layout: fn(Div) -> Div,
         scale: fn(Text) -> Text,
     ) -> impl Iterator<Item = Div> {
-        let selected = self.selected;
         self.labels.iter().enumerate().map(move |(index, label)| {
-            let ink = move || {
-                Fill::Role(if selected.get() == index {
-                    on
-                } else {
-                    Role::TextMuted
-                })
-            };
-            let caption = scale(view! { <text no_wrap color=ink>{label.text.clone()}</text> });
+            let caption = scale(view! { <text no_wrap>{label.text.clone()}</text> });
             let header = layout(self.header(index, spots[index]))
-                .child(label.icon.map(|icon| Icon::new(icon, ink)))
+                .text_color(Role::TextMuted)
+                .selected(move |style| style.text_color(on))
+                .child(label.icon.map(Icon::inherit))
                 .child(caption)
                 .child(self.marker(index, label, floating));
             focus_ring(header)
@@ -190,16 +182,10 @@ impl Rail {
             |tab| Size::new(tab.width, UNDERLINE),
             Link::Align { x: 0.0, y: 1.0 },
             || false,
-            {
-                let id = self.test_id.part("indicator");
-                move |layer| {
-                    layer
-                        .bg(Role::Accent)
-                        .rounded(Radius::Full)
-                        .when_some(id, Div::test_id)
-                }
-            },
-        );
+        )
+        .bg(Role::Accent)
+        .rounded(Radius::Full)
+        .when_some(self.test_id.part("indicator"), Div::test_id);
         let headers = self.headers(
             &spots,
             Role::Text,
@@ -249,7 +235,7 @@ impl Rail {
             return None;
         }
         let (badge, dot) = (label.badge.clone(), label.dot.clone());
-        let count = move || badge.as_ref().map_or(0, |count| count.get());
+        let count = move || badge.as_ref().map_or(0, Prop::get);
         let id = self.test_id.part(format_args!("tab-{index}-badge"));
         let (counted, labelled, pill_id) = (count.clone(), count.clone(), id.clone());
         let pill = show(
@@ -257,7 +243,7 @@ impl Rail {
             move || count_badge(labelled.clone()).when_some(pill_id.clone(), CountBadge::test_id),
         );
         let bare = show(
-            move || count() == 0 && dot.as_ref().is_some_and(|dot| dot.get()),
+            move || count() == 0 && dot.as_ref().is_some_and(Prop::get),
             move || unread_dot().when_some(id.clone(), Div::test_id),
         );
         let marker = view! { <div flex flex_none pass_through>{pill}{bare}</div> };
@@ -272,22 +258,18 @@ impl Rail {
         })
     }
 
-    fn pill(&self, spots: &Rc<[Anchor]>) -> impl View + use<> {
+    fn pill(&self, spots: &Rc<[Anchor]>) -> Div {
         let (theme, selected, spots) = (Theme::current(), self.selected, spots.clone());
-        let id = self.test_id.part("indicator");
         follower(
             move || spots.get(selected.get()).copied(),
             |tab| tab,
             COVER,
             || false,
-            move |layer| {
-                layer
-                    .pass_through()
-                    .bg(move || theme.get().accent.with_alpha(TINT_ALPHA))
-                    .rounded(Radius::Control)
-                    .when_some(id, Div::test_id)
-            },
         )
+        .pass_through()
+        .bg(move || theme.get().accent.with_alpha(TINT_ALPHA))
+        .rounded(Radius::Control)
+        .when_some(self.test_id.part("indicator"), Div::test_id)
     }
 
     fn rail(self) -> Div {
@@ -343,6 +325,7 @@ impl View for Tabs {
         let rail = Rail {
             labels: labels.into(),
             selected,
+            active: selector(move || selected.get()),
             accessory: self.accessory,
             test_id: self.test_id,
         };

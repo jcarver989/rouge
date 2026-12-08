@@ -1,33 +1,19 @@
-use crate::components::ControlSize;
 use crate::icon::IconName;
-use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, HAIRLINE, Hold, Pace, Radius};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, HAIRLINE, Hold, Pace, Radius};
 use crate::typography::UiStyles;
 use rouge_core::access::{Decrement, Increment};
 use rouge_core::view;
 use rouge_core::virtual_row_index;
 use rouge_core::{
     Anchor, Color, Cursor, Div, Editable, Fill, FocusHandle, LayoutTransition, Leader, Link, Prop,
-    Rect, Role, Size, Styled, Theme, Tween, View, anchor, div, editable, input, motion,
+    Rect, Role, Size, Styled, Theme, Tween, anchor, div, editable, input, motion,
 };
 use rouge_reactive::{Memo, Signal, effect, memo, on_cleanup, signal, spawn, use_context};
 use rouge_theme::NoticeTone;
 use std::fmt::Display;
 use std::rc::Rc;
 
-pub(crate) fn shared(prop: &Rc<Prop<bool>>) -> Prop<bool> {
-    match &**prop {
-        Prop::Static(value) => Prop::Static(*value),
-        Prop::Dynamic(_) => {
-            let prop = prop.clone();
-            Prop::Dynamic(Box::new(move || prop.get()))
-        }
-    }
-}
-
-pub(crate) fn row_height() -> impl Fn() -> f32 + Copy + 'static {
-    let input = input();
-    move || ControlSize::of(input.get()).metrics().0
-}
+pub(crate) const SCRIM_BLUR: f32 = 8.0;
 
 pub(crate) fn is_touch() -> bool {
     input().get_untracked().is_touch()
@@ -35,10 +21,6 @@ pub(crate) fn is_touch() -> bool {
 
 pub(crate) fn by_touch<T>(touch: T, pointer: T) -> T {
     if is_touch() { touch } else { pointer }
-}
-
-pub(crate) fn field_height() -> f32 {
-    by_touch(CONTROL_HEIGHT_LARGE, GROUP_HEIGHT)
 }
 
 pub(crate) fn hit_box(glyph: Div) -> Div {
@@ -142,8 +124,7 @@ pub(crate) fn follower(
     shape: fn(Size) -> Size,
     align: Link,
     snap: impl Fn() -> bool + 'static,
-    decorate: impl FnOnce(Div) -> Div + 'static,
-) -> impl View {
+) -> Div {
     let glide = LayoutTransition::new(Pace::Move).size();
     let still = LayoutTransition::new(Tween::new(0.0)).size();
     let leader = memo(target);
@@ -162,7 +143,7 @@ pub(crate) fn follower(
             .get()
             .map_or(Leader::Rect(Rect::ZERO), Leader::Anchor)
     };
-    decorate(layer.linked(leader, align))
+    layer.linked(leader, align)
 }
 
 #[derive(Clone, Copy)]
@@ -192,13 +173,9 @@ impl Spot {
         item.anchor(bounds)
     }
 
-    pub(crate) fn follower(
-        self,
-        snap: impl Fn() -> bool + 'static,
-        decorate: impl FnOnce(Div) -> Div + 'static,
-    ) -> impl View {
+    pub(crate) fn follower(self, snap: impl Fn() -> bool + 'static) -> Div {
         let held = self.held;
-        follower(move || held.get(), |size| size, COVER, snap, decorate)
+        follower(move || held.get(), |size| size, COVER, snap)
     }
 }
 
@@ -251,7 +228,7 @@ macro_rules! labelled {
 }
 pub(crate) use labelled;
 
-macro_rules! chrome {
+macro_rules! test_id {
     (impl[$($generics:tt)*] $widget:ty) => {
         impl<$($generics)*> $widget {
             pub fn test_id(mut self, id: impl Into<String>) -> Self {
@@ -259,6 +236,40 @@ macro_rules! chrome {
                 self
             }
         }
+    };
+    ($widget:ty) => {
+        test_id!(impl[] $widget);
+    };
+}
+pub(crate) use test_id;
+
+macro_rules! slotted {
+    (impl[$($generics:tt)*] $widget:ty) => {
+        impl<$($generics)*> $widget {
+            pub fn child(mut self, child: impl rouge_core::View) -> Self {
+                self.children.push(child.into_any());
+                self
+            }
+
+            pub fn children<T: rouge_core::View>(
+                mut self,
+                children: impl IntoIterator<Item = T>,
+            ) -> Self {
+                self.children
+                    .extend(children.into_iter().map(rouge_core::View::into_any));
+                self
+            }
+        }
+    };
+    ($widget:ty) => {
+        slotted!(impl[] $widget);
+    };
+}
+pub(crate) use slotted;
+
+macro_rules! chrome {
+    (impl[$($generics:tt)*] $widget:ty) => {
+        $crate::util::test_id!(impl[$($generics)*] $widget);
 
         impl<$($generics)*> DelegateStyle for $widget {
             fn style_target(&mut self) -> &mut (impl Styled + Default) {

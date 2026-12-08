@@ -19,7 +19,7 @@ pub struct Artboard {
     focus: Option<FocusHandle>,
     awake: Option<ReadSignal<bool>>,
     selected: bool,
-    region: Option<Anchor>,
+    anchor: Option<Anchor>,
 }
 
 impl Artboard {
@@ -31,7 +31,7 @@ impl Artboard {
             focus: None,
             awake: None,
             selected: false,
-            region: None,
+            anchor: None,
         }
     }
 
@@ -51,7 +51,7 @@ impl Artboard {
     }
 
     pub fn anchor(mut self, anchor: Anchor) -> Self {
-        self.region = Some(anchor);
+        self.anchor = Some(anchor);
         self
     }
 }
@@ -264,7 +264,7 @@ fn card(
         .with_untracked(|(a, _)| a.focus)
         .unwrap_or_else(focus_handle);
     let name = move || item.with(|(a, _)| a.name.clone());
-    let region = item.with_untracked(|(a, _)| a.region);
+    let anchor = item.with_untracked(|(a, _)| a.anchor);
     let selected = move || item.with(|(a, _)| a.selected);
     let screen = memo(move || {
         camera
@@ -285,7 +285,7 @@ fn card(
     );
     view! {
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
-             w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=region>
+             w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=anchor>
             <div absolute left=0.0 right=0.0 top=-22.0 h=22.0
                  on_activate={move || { fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>

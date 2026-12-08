@@ -2,8 +2,8 @@ use crate::common::handheld_test;
 use rouge_core::access::{Action, Role, Toggled};
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near, counter};
 use rouge_core::{
-    Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Size, Styled, Theme,
-    UiPalette, View, div, show, text, view,
+    AnyView, Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Size,
+    Styled, Theme, UiPalette, View, div, show, text, view,
 };
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
@@ -11,54 +11,87 @@ use rouge_widgets::tokens::{Hold, ICON_BUTTON_SIZE, PRESS_SCALE, UNIT};
 use rouge_widgets::*;
 
 #[rouge_core::test]
-fn idle_buttons_cost_no_reactive_nodes_and_no_layers() -> TestResult {
-    let (few, many) = (signal(false), signal(false));
-    let mut ui = component_test().size(900.0, 700.0).build(move || {
-        let row = |count: usize, prefix: &'static str| {
-            let buttons =
-                (0..count).map(move |index| button("Click").test_id(format!("{prefix}-{index}")));
-            div().flex().flex_wrap().children(buttons)
-        };
-        div()
-            .size_full()
-            .child(show(move || few.get(), move || row(1, "few")))
-            .child(show(move || many.get(), move || row(1000, "many")))
-    });
-    assert_eq!(ui.stats().layers, 1, "the window is one root layer");
-    let ((), one) = ui.measure(|_| few.set(true))?;
-    let ((), thousand) = ui.measure(|_| many.set(true))?;
-    assert_eq!(
-        thousand.frame.reactive, one.frame.reactive,
-        "a button adds no signal, memo or effect"
-    );
-    assert_eq!(ui.stats().layers, 1, "and no layer while it rests");
-
-    let rest = ui.rect_of("many-7")?;
-    let (widths, press) = ui.measure(|ui| {
-        ui.pointer_moved(rest.center());
-        ui.pointer_down(PointerButton::Primary);
-        let mut widths = Vec::new();
-        for _ in 0..30 {
-            ui.advance_frames(1);
-            widths.push(ui.rect_of("many-7")?.size.width);
+fn idle_controls_cost_no_reactive_nodes_and_no_layers() -> TestResult {
+    type MakeControl = fn(String) -> AnyView;
+    let cases: [(&str, MakeControl); 3] = [
+        ("button", |id| button("Click").test_id(id).into_any()),
+        ("list_row", |id| {
+            list_row().test_id(id).child(text("Item")).into_any()
+        }),
+        ("chip", |id| chip("Tag".to_owned()).test_id(id).into_any()),
+    ];
+    for (name, make) in cases {
+        let (few, many) = (signal(false), signal(false));
+        let mut ui = component_test().size(900.0, 700.0).build(move || {
+            let row = move |count: usize, prefix: &'static str| {
+                let items = (0..count).map(move |index| make(format!("{prefix}-{index}")));
+                div().flex().flex_wrap().children(items)
+            };
+            div()
+                .size_full()
+                .child(show(move || few.get(), move || row(1, "few")))
+                .child(show(move || many.get(), move || row(1000, "many")))
+        });
+        assert_eq!(ui.stats().layers, 1, "{name}: the window is one root layer");
+        let ((), one) = ui.measure(|_| few.set(true))?;
+        let ((), thousand) = ui.measure(|_| many.set(true))?;
+        assert_eq!(
+            thousand.frame.reactive, one.frame.reactive,
+            "{name} adds no signal, memo or effect"
+        );
+        assert_eq!(ui.stats().layers, 1, "{name} adds no layer while it rests");
+        if name == "button" {
+            let rest = ui.rect_of("many-7")?;
+            let (widths, press) = ui.measure(|ui| {
+                ui.pointer_moved(rest.center());
+                ui.pointer_down(PointerButton::Primary);
+                let mut widths = Vec::new();
+                for _ in 0..30 {
+                    ui.advance_frames(1);
+                    widths.push(ui.rect_of("many-7")?.size.width);
+                }
+                let lifted = ui.stats().layers;
+                ui.pointer_up(PointerButton::Primary);
+                ui.pointer_left();
+                ui.wait_for_idle()?;
+                Ok::<_, TestError>((widths, lifted))
+            })?;
+            let (widths, lifted) = widths?;
+            assert_eq!(lifted, 2, "a press lifts one button");
+            let pressed = rest.size.width * PRESS_SCALE;
+            assert!(
+                widths[0] < rest.size.width && widths[1] < widths[0] && widths[1] > pressed,
+                "the press eases in over several frames: {widths:?}"
+            );
+            assert!((widths[29] - pressed).abs() < 0.1, "{widths:?}");
+            press.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
+            assert_eq!(ui.stats().layers, 1);
+            assert_eq!(ui.rect_of("many-7")?, rest);
         }
-        let lifted = ui.stats().layers;
-        ui.pointer_up(PointerButton::Primary);
-        ui.pointer_left();
-        ui.wait_for_idle()?;
-        Ok::<_, TestError>((widths, lifted))
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn inherited_icon_repaints_on_hover_without_reactive_work() -> TestResult {
+    let mut ui = component_test().size(200.0, 100.0).build(|| {
+        view! {
+            <div size_full flex items_center justify_center>
+                <icon_button icon=IconName::Search label="Find" test_id="find"/>
+            </div>
+        }
+    });
+    let bounds = ui.rect_of("find")?;
+    let before = ui.render_of("find")?;
+    let ((), work) = ui.measure(|ui| {
+        ui.pointer_moved(bounds.center());
     })?;
-    let (widths, lifted) = widths?;
-    assert_eq!(lifted, 2, "a press lifts one button");
-    let pressed = rest.size.width * PRESS_SCALE;
+    let after = ui.render_of("find")?;
     assert!(
-        widths[0] < rest.size.width && widths[1] < widths[0] && widths[1] > pressed,
-        "the press eases in over several frames: {widths:?}"
+        !before.diff(&after, 2).is_empty(),
+        "hover repaints the icon"
     );
-    assert!((widths[29] - pressed).abs() < 0.1, "{widths:?}");
-    press.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
-    assert_eq!(ui.stats().layers, 1);
-    assert_eq!(ui.rect_of("many-7")?, rest);
+    work.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
     Ok(())
 }
 
@@ -986,8 +1019,7 @@ fn modal_covers_the_window_traps_focus_and_dismisses() -> TestResult {
         let dialog = move || {
             let confirm = confirm.clone();
             view! {
-                <modal open={move || open.get()} test_id="dialog" title="Confirm"
-                       on_dismiss={move || open.set(false)}>
+                <modal open=open test_id="dialog" title="Confirm">
                     <div flex gap=8.0>
                         <button test_id="cancel" label="Cancel" on_click={move || open.set(false)}/>
                         <button test_id="ok" label="OK" on_click={confirm.clone()}/>
@@ -1039,8 +1071,7 @@ fn modal_covers_the_window_traps_focus_and_dismisses() -> TestResult {
 fn a_modal_scales_and_fades_in_then_idles() -> TestResult {
     let open = signal(false);
     let mut ui = component_test().size(600.0, 400.0).build(move || {
-        let dialog =
-            move || view! { <modal open={move || open.get()} test_id="dialog" title="Confirm"><div h=40.0/></modal> };
+        let dialog = move || view! { <modal open=open test_id="dialog" title="Confirm"><div h=40.0/></modal> };
         view! {
             <div size_full>
                 {dialog()}
@@ -1076,7 +1107,7 @@ fn a_modal_fades_out_before_it_leaves() -> TestResult {
     let mut ui = component_test().size(600.0, 400.0).build(move || {
         view! {
             <div size_full>
-                <modal open={move || open.get()} test_id="dialog" title="Confirm"><div h=40.0/></modal>
+                <modal open=open test_id="dialog" title="Confirm"><div h=40.0/></modal>
             </div>
         }
     });
@@ -1106,8 +1137,7 @@ fn an_open_modal_turns_into_a_sheet_and_back_as_the_window_crosses_the_compact_w
         let confirm = confirm.clone();
         view! {
             <div size_full>
-                <modal open={move || open.get()} test_id="dialog" title="Confirm"
-                       on_dismiss={move || open.set(false)}>
+                <modal open=open test_id="dialog" title="Confirm">
                     <button test_id="ok" label="OK" on_click={confirm.clone()}/>
                 </modal>
             </div>
@@ -1144,8 +1174,7 @@ fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
         let dialog = move || {
             let confirm = confirm.clone();
             view! {
-                <modal open={move || open.get()} test_id="dialog" title="Confirm"
-                       on_dismiss={move || open.set(false)}>
+                <modal open=open test_id="dialog" title="Confirm">
                     <button test_id="ok" label="OK" on_click={confirm.clone()}/>
                 </modal>
             }
@@ -1165,10 +1194,13 @@ fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
     );
     ui.tap_on("ok")?;
     assert_eq!(confirmed.get(), 1, "its content is live");
-    ui.press("escape");
-    assert!(open.get(), "it slides away before it reports the dismissal");
+    ui.swipe_over(Point::new(195.0, 200.0), Point::new(195.0, 620.0), 0.2);
+    assert!(!open.get(), "a swipe-dismiss clears open at once");
+    assert!(
+        ui.is_animating() && ui.bounds_of("dialog").is_some(),
+        "the sheet is still animating out"
+    );
     ui.run(2.0);
-    assert!(!open.get());
     assert_eq!(ui.bounds_of("dialog"), None);
     Ok(())
 }

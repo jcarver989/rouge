@@ -4,10 +4,20 @@ use crate::length::Length;
 use rouge_reactive::{ReadSignal, Signal, memo};
 use rouge_render::{Color, EffectInstance, ShaderEffect};
 use std::borrow::Cow;
+use std::rc::Rc;
 
 pub enum Prop<T> {
     Static(T),
-    Dynamic(Box<dyn Fn() -> T>),
+    Dynamic(Rc<dyn Fn() -> T>),
+}
+
+impl<T: Clone> Clone for Prop<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Prop::Static(value) => Prop::Static(value.clone()),
+            Prop::Dynamic(compute) => Prop::Dynamic(compute.clone()),
+        }
+    }
 }
 
 impl<T: Clone> Prop<T> {
@@ -23,7 +33,7 @@ impl<T: 'static> Prop<T> {
     pub fn map<U>(self, f: impl Fn(T) -> U + 'static) -> Prop<U> {
         match self {
             Prop::Static(value) => Prop::Static(f(value)),
-            Prop::Dynamic(compute) => Prop::Dynamic(Box::new(move || f(compute()))),
+            Prop::Dynamic(compute) => Prop::Dynamic(Rc::new(move || f(compute()))),
         }
     }
 }
@@ -33,8 +43,8 @@ impl<T: Clone + PartialEq + 'static> Prop<T> {
         match self {
             Prop::Static(value) => Prop::Static(value),
             Prop::Dynamic(compute) => {
-                let shared = memo(compute);
-                Prop::Dynamic(Box::new(move || shared.get()))
+                let shared = memo(move || compute());
+                Prop::Dynamic(Rc::new(move || shared.get()))
             }
         }
     }
@@ -144,13 +154,13 @@ impl<T: PropFrom<U>, U> IntoProp<T, markers::Value> for U {
 
 impl<T: PropFrom<U>, U, V: Fn() -> U + 'static> IntoProp<T, markers::Func> for V {
     fn into_prop(self) -> Prop<T> {
-        Prop::Dynamic(Box::new(move || T::prop_from(self())))
+        Prop::Dynamic(Rc::new(move || T::prop_from(self())))
     }
 }
 
 impl<T: PropFrom<U>, U: Clone + 'static> IntoProp<T, markers::Reactive> for ReadSignal<U> {
     fn into_prop(self) -> Prop<T> {
-        Prop::Dynamic(Box::new(move || T::prop_from(self.get())))
+        Prop::Dynamic(Rc::new(move || T::prop_from(self.get())))
     }
 }
 

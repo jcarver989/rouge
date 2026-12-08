@@ -4,13 +4,13 @@ use crate::icon::Icon;
 use crate::material::{Material, MaterialExt};
 use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::{chrome, focus_ring};
+use crate::util::{chrome, focus_ring, slotted};
 use rouge_core::{
     AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Div, Role, StyleDelta, Styled, View,
-    anchor, component, div, keyboard_inset, safe_area, text, view,
+    anchor, component, div, dynamic, keyboard_inset, safe_area, text, view,
 };
 use rouge_theme::ButtonVariant;
-use std::mem::take;
+use std::rc::Rc;
 
 pub struct ActionBar {
     actions: Vec<RowAction>,
@@ -34,20 +34,10 @@ impl ActionBar {
         self.actions.push(action);
         self
     }
-
-    pub fn child(mut self, child: impl View) -> Self {
-        self.children.push(child.into_any());
-        self
-    }
-
-    pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.children
-            .extend(children.into_iter().map(View::into_any));
-        self
-    }
 }
 
 chrome!(ActionBar);
+slotted!(ActionBar);
 
 fn labelled(action: RowAction) -> AnyView {
     let variant = if action.destructive {
@@ -83,8 +73,14 @@ fn cell(action: RowAction) -> Div {
         .on_activate(move || on_select.call())
 }
 
-impl ActionBar {
-    fn docked(self) -> Div {
+struct BarSpec {
+    actions: Vec<RowAction>,
+    test_id: Option<String>,
+    style: StyleDelta,
+}
+
+impl BarSpec {
+    fn docked(&self, children: Vec<AnyView>) -> Div {
         let (dock, keyboard, safe) = (Dock::current(), keyboard_inset(), safe_area());
         let covers = !self.actions.is_empty();
         if covers {
@@ -105,35 +101,56 @@ impl ActionBar {
             if height > 0.0 { bottom() + height } else { 0.0 }
         });
         let spacing = if covers { Space::X1 } else { Space::X2 };
-        let cells = self.actions.into_iter().map(cell);
-        let shared = self
-            .children
+        let cells = self.actions.iter().cloned().map(cell);
+        let shared = children
             .into_iter()
             .map(|child| view! { <div flex col flex_1 min_w=0.0>{child}</div> });
         view! {
-            <div test_id?=self.test_id absolute left=BAR_INSET right=BAR_INSET bottom=bottom flex items_center
+            <div test_id?={self.test_id.clone()} absolute left=BAR_INSET right=BAR_INSET bottom=bottom flex items_center
                  gap=spacing p=spacing material=Material::Glass anchor=size>
                 {..cells}
                 {..shared}
             </div>
         }
     }
+
+    fn inline(&self, children: Vec<AnyView>) -> Div {
+        let actions = self.actions.iter().cloned().map(labelled);
+        let root = view! {
+            <div test_id?={self.test_id.clone()} flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
+                 bg=Role::Chrome>
+                {..actions}
+                {children}
+            </div>
+        };
+        self.style.clone().apply(root)
+    }
 }
 
 impl View for ActionBar {
-    fn build(mut self, cx: &mut BuildCx<'_>) {
-        if Container::overlay_host().is_compact().get_untracked() {
-            return self.docked().build(cx);
-        }
-        let style = take(&mut self.style);
-        let actions = self.actions.into_iter().map(labelled);
-        let root = view! {
-            <div test_id?=self.test_id flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
-                 bg=Role::Chrome>
-                {..actions}
-                {self.children}
-            </div>
+    fn build(self, cx: &mut BuildCx<'_>) {
+        let compact = Container::overlay_host().is_compact();
+        let spec = BarSpec {
+            actions: self.actions,
+            test_id: self.test_id,
+            style: self.style,
         };
-        style.apply(root).build(cx);
+        if self.children.is_empty() {
+            let bar = Rc::new(spec);
+            dynamic(move || {
+                if compact.get() {
+                    bar.docked(Vec::new())
+                } else {
+                    bar.inline(Vec::new())
+                }
+            })
+            .build(cx);
+            return;
+        }
+        if compact.get_untracked() {
+            spec.docked(self.children).build(cx);
+        } else {
+            spec.inline(self.children).build(cx);
+        }
     }
 }

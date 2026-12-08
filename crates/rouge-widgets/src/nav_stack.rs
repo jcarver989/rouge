@@ -1,6 +1,6 @@
 use crate::snap::PROJECTION;
 use crate::tokens::Pace;
-use crate::util::TestId;
+use crate::util::{TestId, test_id};
 use rouge_core::{
     AnyView, Apply, BoxShadow, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Key, Motion,
     MotionProp, Pose, Role, Styled, Timing, View, component, container_size, div, each, motion,
@@ -80,12 +80,7 @@ impl NavStack {
     }
 }
 
-impl NavStack {
-    pub fn test_id(mut self, id: impl Into<String>) -> Self {
-        self.test_id = Some(id.into());
-        self
-    }
-}
+test_id!(NavStack);
 
 impl DelegateStyle for NavStack {
     fn style_target(&mut self) -> &mut (impl Styled + Default) {

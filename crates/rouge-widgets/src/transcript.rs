@@ -9,8 +9,8 @@ use crate::util::{TestId, chrome, focus_ring};
 use rouge_core::access;
 use rouge_core::{
     Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop, Role,
-    StyleDelta, Styled, View, component, div, dynamic, pct, show, text, view, virtual_list,
-    virtual_list_handle, window_focused,
+    StyleDelta, Styled, View, VirtualItems, component, div, dynamic, pct, show, text, view,
+    virtual_list, virtual_list_handle, window_focused,
 };
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{Callback, KeyedList, ReadSignal, Signal, effect, memo, signal, untrack};
@@ -150,9 +150,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
             <virtual_list rows=messages row_height=ROW_HEIGHT let:index handle=handle
                  measure_rows follow_end=following flex_1 min_h=0.0>
                 {
-                    let row = keys
-                        .with_untracked(|keys| keys.get(index).cloned())
-                        .and_then(|key| untrack(|| messages.with(&key, |message| read(message))));
+                    let row = untrack(|| messages.with_item(index, |message| read(message)));
                     div().children(row).when_some(row_id.row("message"), Div::test_id)
                 }
             </virtual_list>
@@ -179,17 +177,14 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
                 }
             });
         }
-        let unread = Rc::new(self.unread);
+        let unread = self.unread;
         let jump_id = id.part("jump");
         let jump = move || {
+            let label = unread.clone().map(|count| match count {
+                0 => "Jump to latest".to_owned(),
+                count => format!("{count} new"),
+            });
             let unread = unread.clone();
-            let label = {
-                let unread = unread.clone();
-                move || match unread.get() {
-                    0 => "Jump to latest".to_owned(),
-                    count => format!("{count} new"),
-                }
-            };
             let count = dynamic(move || {
                 let count = unread.get();
                 (count > 0).then(|| view! { <text label primary no_wrap pr=Space::X2>{format!("{count} new")}</text> })

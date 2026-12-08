@@ -11,7 +11,6 @@ use rouge_core::{
 };
 use rouge_reactive::use_context;
 use std::cell::Cell;
-use std::rc::Rc;
 
 pub struct NavBar {
     title: Prop<String>,
@@ -62,7 +61,7 @@ chrome!(NavBar);
 
 impl View for NavBar {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (title, id, large) = (Rc::new(self.title), self.test_id, self.large);
+        let (title, id, large) = (self.title, self.test_id, self.large);
         let scrolled = self.scroll.map(|scroll| {
             let was = Cell::new(false);
             scroll.fenced_memo(move |offset| {
@@ -86,15 +85,12 @@ impl View for NavBar {
                 .into_any()
         });
         let back = back.or_else(|| PaneNav::button(id.part("back")));
-        let inline = {
-            let title = title.clone();
-            view! {
-                <div test_id?=id.part("title") absolute left=TITLE_INSET right=TITLE_INSET top=0.0 bottom=0.0 flex
-                     items_center justify_center pass_through
-                     opacity={move || if folded() { 1.0 } else { 0.0 }} transition=Pace::Move>
-                    <text title primary truncate min_w=0.0>{move || title.get()}</text>
-                </div>
-            }
+        let inline = view! {
+            <div test_id?=id.part("title") absolute left=TITLE_INSET right=TITLE_INSET top=0.0 bottom=0.0 flex
+                 items_center justify_center pass_through
+                 opacity={move || if folded() { 1.0 } else { 0.0 }} transition=Pace::Move>
+                <text title primary truncate min_w=0.0>{title.clone()}</text>
+            </div>
         };
         let headline = large.then(|| {
             view! {
@@ -102,7 +98,7 @@ impl View for NavBar {
                      h={move || if scrolled() { 0.0 } else { LARGE_HEIGHT }}
                      opacity={move || if scrolled() { 0.0 } else { 1.0 }} transition=Pace::Move
                      layout_transition=LayoutTransition::new(Pace::Layout).size()>
-                    <text display primary no_wrap>{move || title.get()}</text>
+                    <text display primary no_wrap>{title}</text>
                 </div>
             }
         });

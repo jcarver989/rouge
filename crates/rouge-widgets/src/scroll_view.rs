@@ -250,6 +250,12 @@ fn scrollbar(handle: ScrollHandle, axis: Axis) -> Div {
             horizontal: matches!(axis, Axis::Horizontal),
         }
     };
+    let ratio = move || {
+        let current = untrack(|| handle.extent());
+        let range = (axis.content(current) - axis.viewport(current)).max(0.0);
+        let travel = (axis.viewport(current) - length.get_untracked()).max(1.0);
+        range / travel
+    };
     let origin = Cell::new(0.0);
     let thumb = div()
         .absolute()
@@ -257,17 +263,15 @@ fn scrollbar(handle: ScrollHandle, axis: Axis) -> Div {
         .bg(move || theme.get().text_muted.with_alpha(0.5))
         .on_pointer_down(PointerEvent::stop_propagation)
         .on_drag(move |event| {
-            let current = untrack(|| handle.extent());
             if event.phase == DragPhase::Start {
                 origin.set(axis.point(untrack(|| handle.offset())));
             }
-            let range = (axis.content(current) - axis.viewport(current)).max(0.0);
-            let travel = (axis.viewport(current) - length.get_untracked()).max(1.0);
             axis.scroll_to(
                 handle,
-                origin.get() + axis.point(event.translation) * range / travel,
+                origin.get() + axis.point(event.translation) * ratio(),
             );
-        });
+        })
+        .linked(handle, link);
     let (track, thumb) = match axis {
         Axis::Vertical => (
             div()
@@ -281,8 +285,7 @@ fn scrollbar(handle: ScrollHandle, axis: Axis) -> Div {
                 .top(0.0)
                 .right(THUMB_INSET)
                 .w(THUMB_WIDTH)
-                .h(move || length.get())
-                .linked(handle, link),
+                .h(move || length.get()),
         ),
         Axis::Horizontal => (
             div()
@@ -296,8 +299,7 @@ fn scrollbar(handle: ScrollHandle, axis: Axis) -> Div {
                 .left(0.0)
                 .bottom(THUMB_INSET)
                 .h(THUMB_WIDTH)
-                .w(move || length.get())
-                .linked(handle, link),
+                .w(move || length.get()),
         ),
     };
     track
@@ -305,12 +307,9 @@ fn scrollbar(handle: ScrollHandle, axis: Axis) -> Div {
         .preserve_focus()
         .on_pointer_down(move |event| {
             if event.button == PointerButton::Primary {
-                let current = untrack(|| handle.extent());
-                let range = (axis.content(current) - axis.viewport(current)).max(0.0);
-                let travel = (axis.viewport(current) - length.get_untracked()).max(1.0);
                 axis.scroll_to(
                     handle,
-                    (axis.point(event.local()) - length.get_untracked() / 2.0) * range / travel,
+                    (axis.point(event.local()) - length.get_untracked() / 2.0) * ratio(),
                 );
                 event.stop_propagation();
             }

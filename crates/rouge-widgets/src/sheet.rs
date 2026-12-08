@@ -9,7 +9,7 @@ use rouge_core::{
     AnyView, BuildCx, Color, Container, Cursor, DragAxis, Key, MotionProp, PointerEvent, Role,
     Styled, View, anchor, component, div, motion, on_back, overlay, show,
 };
-use rouge_reactive::{Callback, Signal, effect, signal, spawn, untrack};
+use rouge_reactive::{Signal, effect, signal, spawn, untrack};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -56,7 +56,6 @@ pub(crate) struct Presenter {
     pub(crate) open: Signal<bool>,
     pub(crate) detents: Vec<Detent>,
     pub(crate) test_id: Option<String>,
-    pub(crate) on_closed: Callback,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +72,6 @@ impl Presenter {
             open,
             detents: Vec::new(),
             test_id: None,
-            on_closed: Callback::default(),
         }
     }
 
@@ -82,7 +80,6 @@ impl Presenter {
             open,
             mut detents,
             test_id,
-            on_closed,
         } = self;
         if detents.is_empty() {
             detents.push(Detent::default());
@@ -151,7 +148,6 @@ impl Presenter {
                         if left.await && phase.get_untracked() == Phase::Leaving {
                             phase.set(Phase::Closed);
                             shown.set(false);
-                            on_closed.call();
                         }
                     });
                 }

@@ -1,4 +1,4 @@
-use crate::util::{TestId, chrome};
+use crate::util::{TestId, chrome, slotted};
 use crate::{
     components::{ListRow, activate, chevron, list_row},
     icon::{Icon, IconName},
@@ -12,7 +12,6 @@ use rouge_core::{
 };
 use rouge_reactive::Callback;
 use rouge_theme::SelectionState;
-use std::rc::Rc;
 
 #[allow(clippy::cast_precision_loss)]
 pub fn indent(depth: usize) -> f32 {
@@ -27,7 +26,7 @@ pub struct TreeRow {
     icon_color: Prop<Fill>,
     label_color: Prop<Fill>,
     leading: Option<AnyView>,
-    trailing: Vec<AnyView>,
+    children: Vec<AnyView>,
     selection: Prop<SelectionState>,
     on_click: Callback,
     on_toggle: Callback,
@@ -45,7 +44,7 @@ pub fn tree_row(#[prop(into)] label: String) -> TreeRow {
         icon_color: Prop::Static(Fill::Role(Role::TextMuted)),
         label_color: Prop::Static(Fill::Role(Role::Text)),
         leading: None,
-        trailing: Vec::new(),
+        children: Vec::new(),
         selection: Prop::Static(SelectionState::None),
         on_click: Callback::default(),
         on_toggle: Callback::default(),
@@ -99,20 +98,10 @@ impl TreeRow {
         self.on_toggle = on_toggle.into();
         self
     }
-
-    pub fn child(mut self, child: impl View) -> Self {
-        self.trailing.push(child.into_any());
-        self
-    }
-
-    pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.trailing
-            .extend(children.into_iter().map(View::into_any));
-        self
-    }
 }
 
 chrome!(TreeRow);
+slotted!(TreeRow);
 
 impl View for TreeRow {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -124,14 +113,14 @@ impl View for TreeRow {
             icon_color,
             label_color,
             leading,
-            trailing,
+            children,
             selection,
             on_click,
             on_toggle,
             test_id,
             style,
         } = self;
-        let selection = Rc::new(selection.memo());
+        let selection = selection.memo();
         let slot = || {
             div()
                 .size(ICON_SIZE)
@@ -143,10 +132,9 @@ impl View for TreeRow {
         let caret = match expanded {
             Some(expanded) => {
                 let toggle = test_id.part("toggle");
-                let enabled = {
-                    let selection = selection.clone();
-                    move || selection.get() != SelectionState::Disabled
-                };
+                let enabled = selection
+                    .clone()
+                    .map(|state| state != SelectionState::Disabled);
                 let caret = slot()
                     .when_some(toggle, Div::test_id)
                     .child(chevron(expanded))
@@ -162,7 +150,7 @@ impl View for TreeRow {
         let row = list_row()
             .role(access::Role::TreeItem)
             .depth(depth)
-            .selection(move || selection.get())
+            .selection(selection)
             .on_click(on_click)
             .h(ROW_HEIGHT)
             .when_some(test_id, ListRow::test_id)
@@ -176,7 +164,7 @@ impl View for TreeRow {
                     </text>
                 </div>
             })
-            .children(trailing);
+            .children(children);
         style.apply(row).build(cx);
     }
 }

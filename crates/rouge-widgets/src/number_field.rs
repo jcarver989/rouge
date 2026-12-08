@@ -1,7 +1,7 @@
 use crate::icon::{Icon, IconName};
-use crate::tokens::{CONTROL_HEIGHT_LARGE, PRESS_SCALE, Pace, Space};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, PRESS_SCALE, Pace, Space};
 use crate::typography::UiStyles;
-use crate::util::{Name, TestId, chrome, entry, entry_frame, field_height, is_touch, labelled};
+use crate::util::{Name, TestId, chrome, entry, entry_frame, is_touch, labelled};
 use rouge_core::access;
 use rouge_core::{
     Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Editable, Key, PointerEvent, Role,
@@ -124,13 +124,14 @@ impl View for NumberField {
             .suffix
             .map(|suffix| view! { <div flex_none pr=Space::X2><text small muted no_wrap>{suffix}</text></div> });
         let root = view! {
-            <div test_id?=id flex flex_none items_center h={field_height()} min_w=120.0 overflow_hidden>
+            <div test_id?=id flex flex_none items_center h=GROUP_HEIGHT min_w=120.0 overflow_hidden>
                 {label}
                 <div flex_1 min_w=0.0 px=Space::X2>{field}</div>
                 {suffix}
                 {steppers.map(|steppers| view! { <div flex flex_none h_full border_l=1.0 border_color=Role::BorderSubtle>{..steppers}</div> })}
             </div>
-        };
+        }
+        .touch(|style| style.h(CONTROL_HEIGHT_LARGE));
         self.style.apply(entry_frame(root, focus)).build(cx);
     }
 }

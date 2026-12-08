@@ -303,7 +303,7 @@ impl DelegateStyle for Tooltip {
 
 impl View for Tooltip {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (label, delay, anchor) = (Rc::new(self.label), self.delay, self.anchor);
+        let (label, delay, anchor) = (self.label, self.delay, self.anchor);
         let (shortcut, content) = (self.shortcut, self.content);
         let open = signal(false);
         let pending = Rc::new(Cell::new(None::<Task>));
@@ -320,8 +320,7 @@ impl View for Tooltip {
             move || {
                 let body = content.as_ref().map_or_else(
                     || {
-                        let label = label.clone();
-                        view! { <text small color=Role::Text no_wrap>{move || label.get()}</text> }
+                        view! { <text small color=Role::Text no_wrap>{label.clone()}</text> }
                             .into_any()
                     },
                     |content| content(),

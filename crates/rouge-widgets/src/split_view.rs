@@ -4,7 +4,7 @@ use crate::popover::{FADED, dismiss_layer};
 use crate::resizable_panel::{Side, Sizing};
 use crate::snap::PROJECTION;
 use crate::tokens::Pace;
-use crate::util::{TestId, chrome};
+use crate::util::{TestId, chrome, test_id};
 use rouge_core::{
     AnyView, Apply, BoxShadow, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase,
     Key, LayoutTransition, Motion, Role, StyleDelta, Styled, Timing, Tween, View, anchor,
@@ -111,12 +111,9 @@ impl Pane {
         self.home = true;
         self
     }
-
-    pub fn test_id(mut self, id: impl Into<String>) -> Self {
-        self.test_id = Some(id.into());
-        self
-    }
 }
+
+test_id!(Pane);
 
 #[derive(Clone, Copy)]
 struct Placement(Memo<PanePlace>);

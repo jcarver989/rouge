@@ -120,13 +120,12 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
         let chosen = selector(move || selection.get());
         let sort = self.sort.unwrap_or_else(|| signal(None));
         let columns: Rc<[Column<T>]> = self.columns.into();
-        let part = |name: String| id.part(format_args!("{name}"));
         let headers = columns.iter().enumerate().map(|(index, column)| {
             let heading = header(column, index, sort)
-                .when_some(part(format!("column-{index}")), Div::test_id);
-            let grip = column
-                .width
-                .map(|width| grip(width).when_some(part(format!("resize-{index}")), Div::test_id));
+                .when_some(id.part(format_args!("column-{index}")), Div::test_id);
+            let grip = column.width.map(|width| {
+                grip(width).when_some(id.part(format_args!("resize-{index}")), Div::test_id)
+            });
             column.sized(view! {
                 <div relative flex items_center>
                     {heading}

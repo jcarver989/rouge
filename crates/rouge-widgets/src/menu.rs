@@ -4,9 +4,11 @@ use crate::kbd::kbd;
 use crate::material::{Material, MaterialExt};
 use crate::popover::AnchoredOverlay;
 use crate::roving::RovingFocus;
-use crate::tokens::{ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space};
+use crate::tokens::{
+    CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space,
+};
 use crate::typography::UiStyles;
-use crate::util::{Name, field_height, field_name, focus_ring, is_touch, labelled, long_press};
+use crate::util::{Name, field_name, focus_ring, is_touch, labelled, long_press};
 use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::{
@@ -220,32 +222,19 @@ impl DelegateStyle for ContextMenu {
 impl View for ContextMenu {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (items, focus, dropdown) = (self.items, self.focus, self.dropdown);
-        let (open, at, spot) = (signal(false), signal(Point::ZERO), anchor());
+        let open = signal(false);
         let body =
             move |panel| render_items(panel, &items, open, focus, Rc::new(move || open.set(false)));
-        let overlay = if dropdown {
-            AnchoredOverlay::beside(spot)
-        } else {
-            AnchoredOverlay::at(at)
-        };
-        let frame = move |menu: Div| {
-            let menu = floating_menu(menu);
-            if dropdown {
-                let window = Container::overlay_host().size();
-                let width = move || spot.size().width.min(window.get().width.floor());
-                menu.min_w(width)
-            } else {
-                menu
-            }
-        };
         let name = if dropdown {
             field_name(self.name, None)
         } else {
             self.name
         };
         let root = self.root.when_some(name, Div::access_label);
-        let root = if dropdown {
-            root.anchor(spot)
+        let (root, popup) = if dropdown {
+            let spot = anchor();
+            let root = root
+                .anchor(spot)
                 .role(self.role)
                 .expanded(move || open.get())
                 .focusable()
@@ -258,8 +247,18 @@ impl View for ContextMenu {
                         event.stop_propagation();
                         open.set(true);
                     }
-                })
+                });
+            let frame = move |menu: Div| {
+                let window = Container::overlay_host().size();
+                let width = move || spot.size().width.min(window.get().width.floor());
+                floating_menu(menu).min_w(width)
+            };
+            let popup = AnchoredOverlay::beside(spot)
+                .popup(open, |layer| layer, frame, body)
+                .into_any();
+            (root, popup)
         } else {
+            let at = signal(Point::ZERO);
             let root = root.on_pointer_down(move |event| {
                 at.set(event.position);
                 if event.button == PointerButton::Secondary {
@@ -267,14 +266,17 @@ impl View for ContextMenu {
                     event.stop_propagation();
                 }
             });
-            if is_touch() {
+            let root = if is_touch() {
                 long_press(root, move || open.set(true))
             } else {
                 root
-            }
+            };
+            let popup = AnchoredOverlay::at(at)
+                .popup(open, |layer| layer, floating_menu, body)
+                .into_any();
+            (root, popup)
         };
-        root.child(overlay.popup(open, |layer| layer, frame, body))
-            .build(cx);
+        root.child(popup).build(cx);
     }
 }
 
@@ -311,7 +313,8 @@ pub fn select<T: Clone + PartialEq + 'static>(
         .flex()
         .items_center()
         .px(Space::X3)
-        .h(field_height())
+        .h(GROUP_HEIGHT)
+        .touch(|style| style.h(CONTROL_HEIGHT_LARGE))
         .min_w(120.0)
         .border(1.0)
         .border_color(Role::Border)

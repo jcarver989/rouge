@@ -515,7 +515,7 @@ impl Div {
     ) -> Self {
         let pair = match (leader.into_prop(), link.into_prop()) {
             (Prop::Static(leader), Prop::Static(link)) => Prop::Static((leader, link)),
-            (leader, link) => Prop::Dynamic(Box::new(move || (leader.get(), link.get()))),
+            (leader, link) => Prop::Dynamic(Rc::new(move || (leader.get(), link.get()))),
         };
         self.layer()
             .bind(pair, |(leader, link)| Op::Link(leader, link))

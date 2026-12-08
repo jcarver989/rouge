@@ -1,5 +1,5 @@
 use super::layers::Slot;
-use super::{Element, ElementId, Interaction, PendingStyle, STATES, Tree, Trigger};
+use super::{Element, ElementId, Interaction, Kind, PendingStyle, STATES, Tree, Trigger};
 use crate::animation::LayerProp;
 use crate::style::{Declaration, Dirty, TextProperties};
 use crate::text::TextStyle;
@@ -346,6 +346,13 @@ impl Tree {
                     text.color = color;
                 });
             }
+        } else if let Kind::Canvas(canvas) = &element.kind
+            && canvas.text_color != properties.text_color
+        {
+            if let Some(Kind::Canvas(canvas)) = self.elements.get_mut(id).map(|e| &mut e.kind) {
+                canvas.text_color = properties.text_color;
+            }
+            self.mark_element(id, Dirty::Paint);
         }
         for child in children {
             self.refresh_text(child, &properties);

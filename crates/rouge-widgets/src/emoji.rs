@@ -72,10 +72,11 @@ pub fn emoji_picker(
         on_pick,
     };
     let keys = move |key: &Key| grid.step(key, searching());
+    let active = selector(move || (!searching()).then(|| category.get()));
     let tabs = sections.iter().enumerate().map(|(index, (name, icon, _))| {
         icon_button(*icon, (*name).to_owned())
             .control_size(ControlSize::Small)
-            .selected(move || !searching() && category.get() == index)
+            .selected(active.is(Some(index)))
             .focus_policy(FocusPolicy::None)
             .on_click(move || {
                 query.set(String::new());

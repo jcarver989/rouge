@@ -1,7 +1,7 @@
 use crate::common::handheld_test;
 use rouge_core::testing::TestResult;
 use rouge_core::view;
-use rouge_core::{Styled, div, show};
+use rouge_core::{Size, Styled, div, show};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{ButtonVariant, IconName, action_bar, button, row_action, tabs};
@@ -141,5 +141,34 @@ fn two_bars_on_one_handheld_window_settle_instead_of_chasing_each_other() -> Tes
     });
     ui.run(0.5);
     assert_eq!(ui.rect_of("first")?, ui.rect_of("second")?);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_action_bar_switches_between_inline_and_docked_across_the_compact_width() -> TestResult {
+    let archived = signal(0);
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        view! {
+            <div relative flex col size_full>
+                <action_bar test_id="bar"
+                     action={row_action("Archive", move || archived.update(|count| *count += 1)).icon(IconName::Archive).test_id("archive")}/>
+            </div>
+        }
+    });
+    let inline = ui.rect_of("bar")?;
+    assert_eq!((inline.origin.x, inline.size.width), (0.0, 600.0));
+    ui.set_size(Size::new(390.0, 700.0));
+    ui.run(0.5);
+    let docked = ui.rect_of("bar")?;
+    assert_eq!((docked.origin.x, docked.max().x), (12.0, 378.0));
+    assert!(
+        docked.origin.y > 500.0,
+        "docked near the bottom: {docked:?}"
+    );
+    ui.click_on("archive")?;
+    assert_eq!(archived.get(), 1);
+    ui.set_size(Size::new(600.0, 400.0));
+    ui.run(0.5);
+    assert_eq!(ui.rect_of("bar")?, inline);
     Ok(())
 }

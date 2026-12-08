@@ -1,14 +1,10 @@
-use crate::components::{Button, RowAction, button, muted_text};
+use crate::components::{Backdrop, Button, RowAction, backdrop, button, muted_text};
 use crate::material::{Material, MaterialExt};
-use crate::popover::{FADED, floating};
 use crate::tokens::Space;
 use crate::typography::UiStyles;
-use crate::util::TestId;
+use crate::util::{TestId, test_id};
 use rouge_core::access;
-use rouge_core::{
-    Apply, BackdropBlur, BuildCx, Key, PointerEvent, Role, Styled, View, component, div, pct, text,
-    view,
-};
+use rouge_core::{Apply, BuildCx, Styled, View, component, div, pct, text, view};
 use rouge_reactive::Signal;
 use rouge_theme::ButtonVariant;
 use std::rc::Rc;
@@ -49,12 +45,9 @@ impl Alert {
         self.cancel = Some(cancel.into());
         self
     }
-
-    pub fn test_id(mut self, id: impl Into<String>) -> Self {
-        self.test_id = Some(id.into());
-        self
-    }
 }
+
+test_id!(Alert);
 
 impl View for Alert {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -62,6 +55,7 @@ impl View for Alert {
         let (title, message, cancel) = (self.title, self.message, self.cancel);
         let actions: Rc<[RowAction]> = self.actions.into();
         let escapes = cancel.is_some();
+        let scrim_id = id.part("scrim");
         let panel = move || {
             let leave = cancel.clone().map(|label| {
                 button(label)
@@ -92,7 +86,7 @@ impl View for Alert {
             let buttons = buttons
                 .into_iter()
                 .map(|button| view! { <div flex col flex_none min_w=0.0 when:flex_1={!stacked}>{button}</div> });
-            let panel = view! {
+            view! {
                 <div test_id?={id.clone()} role=access::Role::AlertDialog access_label={title.clone()}
                      flex col gap=Space::X1 p=Space::X4 w=WIDTH max_w=pct(100.0)
                      material=Material::Glass>
@@ -100,26 +94,18 @@ impl View for Alert {
                     {message.clone().map(|message| view! { <muted_text>{message}</muted_text> })}
                     <div flex gap=Space::X2 pt=Space::X3 when:col=stacked>{..buttons}</div>
                 </div>
-            };
-            view! {
-                <div test_id?=id.part("scrim") absolute inset=0.0 flex items_center justify_center p=Space::X4
-                     bg=Role::Scrim backdrop=BackdropBlur::new(SCRIM_BLUR) focus_scope autofocus tab_index=-1
-                     on_pointer_down=PointerEvent::stop_propagation
-                     on_key_down={move |event| {
-                         if event.key == Key::Escape && escapes {
-                             open.set(false);
-                         }
-                         if event.key != Key::Tab {
-                             event.stop_propagation();
-                         }
-                     }}>
-                    {panel}
-                </div>
             }
         };
-        floating(move || open.get(), FADED, panel).build(cx);
+        let shell = backdrop(move || open.get(), panel)
+            .dismiss_outside(false)
+            .when_some(scrim_id, Backdrop::test_id);
+        let shell = if escapes {
+            shell.on_dismiss(move || open.set(false))
+        } else {
+            shell
+        };
+        shell.build(cx);
     }
 }
 
 const WIDTH: f32 = 272.0;
-const SCRIM_BLUR: f32 = 8.0;

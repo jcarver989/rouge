@@ -1,5 +1,5 @@
-use crate::tokens::{HAIRLINE, Space};
-use crate::util::{Name, by_touch, chrome, entry, entry_frame, field_height, labelled};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, HAIRLINE, Space};
+use crate::util::{Name, chrome, entry, entry_frame, labelled};
 use rouge_core::Role;
 use rouge_core::{
     Apply, BuildCx, DelegateStyle, Editable, InputHints, StyleDelta, Styled, View, component, div,
@@ -115,14 +115,21 @@ impl View for TextInput {
             .when_some(min_rows, Editable::min_rows)
             .when_some(max_rows, Editable::max_rows);
         let fixed = min_rows.is_some() || max_rows.is_some();
-        let (height, inset) = (field_height(), by_touch(Space::X3, Space::X2));
         let root = view! {
-            <div test_id?=test_id flex px=inset py={Space::X1.px() - HAIRLINE} overflow_hidden
+            <div test_id?=test_id flex px=Space::X2 py={Space::X1.px() - HAIRLINE} overflow_hidden
                  when:items_start=multiline when:items_center={!multiline}
-                 when:min_h=(multiline && !fixed, 72.0) when:min_h=(!multiline, height)>
+                 when:min_h=(multiline && !fixed, 72.0) when:min_h=(!multiline, GROUP_HEIGHT)>
                 {div().flex_1().min_w(0.0).child(field)}
             </div>
-        };
+        }
+        .touch(move |style| {
+            let style = style.px(Space::X3);
+            if multiline {
+                style
+            } else {
+                style.min_h(CONTROL_HEIGHT_LARGE)
+            }
+        });
         style.apply(entry_frame(root, focus)).build(cx);
     }
 }

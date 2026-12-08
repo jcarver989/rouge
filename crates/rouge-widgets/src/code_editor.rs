@@ -10,10 +10,9 @@ use rouge_core::{
 };
 use rouge_reactive::{Memo, Selector, Signal, memo, selector};
 use rouge_syntax::{DocumentHighlights, SyntaxTheme};
-use std::rc::Rc;
 use std::sync::Arc;
 
-type Highlights = Rc<Prop<Arc<DocumentHighlights>>>;
+type Highlights = Prop<Arc<DocumentHighlights>>;
 
 pub struct CodeEditor {
     editor: Signal<Editor>,
@@ -46,7 +45,7 @@ pub fn code_editor(binding: (Signal<Editor>, ViewId)) -> CodeEditor {
 
 impl CodeEditor {
     pub fn highlights<T>(mut self, highlights: impl IntoProp<Arc<DocumentHighlights>, T>) -> Self {
-        self.highlights = Some(Rc::new(highlights.into_prop()));
+        self.highlights = Some(highlights.into_prop());
         self
     }
 

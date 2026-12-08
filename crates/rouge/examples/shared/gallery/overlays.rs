@@ -81,8 +81,8 @@ fn modals() -> Cell {
     let open = signal(false);
     let close = move || open.set(false);
     let dialog = view! {
-        <modal open={move || open.get()} title="Remove 3 albums from your library?".to_owned()
-             test_id="dialog" hint="Downloads are deleted from this device." on_dismiss=close>
+        <modal open=open title="Remove 3 albums from your library?".to_owned()
+             test_id="dialog" hint="Downloads are deleted from this device.">
             <div flex justify_end gap=8.0 pt=8.0>
                 <button label="Keep albums" variant=ButtonVariant::Secondary on_click=close/>
                 <button label="Remove albums" variant=ButtonVariant::Destructive on_click=close/>

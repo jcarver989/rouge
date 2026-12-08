@@ -6,7 +6,7 @@ use crate::tokens::{
     BAR_HEIGHT, HAIRLINE, ICON_SIZE, ICON_SIZE_SMALL, MotionScale, Radius, Space, TINT_ALPHA,
 };
 use crate::typography::UiStyles;
-use crate::util::{TestId, by_touch, chrome};
+use crate::util::{SCRIM_BLUR, TestId, by_touch, chrome};
 use rouge_core::{
     Anchor, AnyView, BackdropBlur, BoxShadow, BuildCx, Color, Corners, Cursor, DelegateStyle, Div,
     Ease, Edges, Fill, FocusHandle, IntoProp, Key, Motion, Prop, Rect, Role, Size, StyleDelta,
@@ -24,7 +24,7 @@ pub struct WebCard {
     page: WebPage,
     name: String,
     icon: IconName,
-    tag: Option<Rc<Prop<String>>>,
+    tag: Option<Prop<String>>,
     page_size: Size,
     fill: bool,
     focus: Option<FocusHandle>,
@@ -66,7 +66,7 @@ impl WebCard {
     }
 
     pub fn tag<T>(mut self, tag: impl IntoProp<String, T>) -> Self {
-        self.tag = Some(Rc::new(tag.into_prop()));
+        self.tag = Some(tag.into_prop());
         self
     }
 
@@ -303,7 +303,7 @@ struct Header {
     page: WebPage,
     name: String,
     icon: IconName,
-    tag: Option<Rc<Prop<String>>>,
+    tag: Option<Prop<String>>,
     open: Callback,
     actions: Rc<[Action]>,
     footer: Option<Action>,
@@ -546,7 +546,7 @@ fn full_screen(
     view! { <overlay><show when={move || morph.shown.get()} children=screen/></overlay> }
 }
 
-fn title(icon: IconName, name: String, label: Option<Rc<Prop<String>>>) -> Div {
+fn title(icon: IconName, name: String, label: Option<Prop<String>>) -> Div {
     view! {
         <div flex items_center gap=Space::X2 min_w=0.0>
             {Icon::new(icon, Role::TextSecondary).size(ICON_SIZE_SMALL)}
@@ -556,7 +556,7 @@ fn title(icon: IconName, name: String, label: Option<Rc<Prop<String>>>) -> Div {
     }
 }
 
-fn tag(tag: Rc<Prop<String>>) -> Div {
+fn tag(tag: Prop<String>) -> Div {
     let theme = Theme::current();
     let tint = move || {
         theme
@@ -565,7 +565,7 @@ fn tag(tag: Rc<Prop<String>>) -> Div {
     };
     view! {
         <div flex_none px=Space::X1 rounded=Radius::Inner bg=tint>
-            <text caption secondary no_wrap>{move || tag.get()}</text>
+            <text caption secondary no_wrap>{tag}</text>
         </div>
     }
 }
@@ -592,7 +592,6 @@ const LEAVES: [f32; 2] = [0.0, 0.3];
 const ENTERS: [f32; 2] = [0.3, 0.9];
 const SCRIM_RISES: [f32; 2] = [0.0, 0.5];
 const VEILS: [Role; 4] = [Role::Scrim, Role::Canvas, Role::Canvas, Role::Canvas];
-const SCRIM_BLUR: f32 = 8.0;
 const LIFT_Y: f32 = 12.0;
 const LIFT_BLUR: f32 = 36.0;
 const LIFT_ALPHA: f32 = 0.24;

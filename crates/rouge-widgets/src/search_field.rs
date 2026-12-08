@@ -4,8 +4,8 @@ use crate::components::{
 };
 use crate::icon::{Icon, IconName};
 use crate::popover::POPPED;
-use crate::tokens::{Pace, Space};
-use crate::util::{Name, TestId, chrome, entry, entry_frame, field_height, is_touch, labelled};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, Pace, Space};
+use crate::util::{Name, TestId, chrome, entry, entry_frame, is_touch, labelled};
 use rouge_core::{
     Apply, BuildCx, DelegateStyle, Editable, KeyEvent, Role, StyleDelta, Styled, View, component,
     div, focus_handle, show, view,
@@ -99,13 +99,14 @@ impl View for SearchField {
             }
         });
         let frame = view! {
-            <div test_id?=id.part("frame") flex flex_1 min_w=0.0 items_center gap=Space::X2 h={field_height()} pl=Space::X3
+            <div test_id?=id.part("frame") flex flex_1 min_w=0.0 items_center gap=Space::X2 h=GROUP_HEIGHT pl=Space::X3
                  pr=Space::X2>
                 {Icon::new(IconName::Search, Role::TextMuted)}
                 <div flex_1 min_w=0.0>{field}</div>
                 {clear}
             </div>
-        };
+        }
+        .touch(|style| style.h(CONTROL_HEIGHT_LARGE));
         let cancel = touch.then(|| {
             let id = id.part("cancel");
             let cancel = move || {

@@ -57,13 +57,14 @@ pub fn rail<T>(ink: impl IntoProp<Fill, T>) -> Div {
 
 #[component]
 pub fn progress<T>(value: impl IntoProp<f32, T>) -> Div {
-    let value = std::rc::Rc::new(value.into_prop());
-    let share = value.clone();
+    let value = value.into_prop();
+    let numeric = value.clone().map(|v| f64::from(v.clamp(0.0, 1.0)));
+    let width = value.map(|v| pct(v.clamp(0.0, 1.0) * 100.0));
     view! {
         <div role=access::Role::ProgressIndicator value_range=(0.0, 1.0)
-             numeric_value={move || f64::from(share.get().clamp(0.0, 1.0))}
+             numeric_value=numeric
              h=4.0 min_w=40.0 rounded=Radius::Full bg=Role::SurfaceSelected overflow_hidden>
-            <div h_full bg=Role::Accent w={move || pct(value.get().clamp(0.0, 1.0) * 100.0)}/>
+            <div h_full bg=Role::Accent w=width/>
         </div>
     }
 }

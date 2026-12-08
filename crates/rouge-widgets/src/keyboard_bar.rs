@@ -3,7 +3,7 @@ use crate::dock::{BAR_INSET, Dock, Tier};
 use crate::icon::IconName;
 use crate::material::{Material, MaterialExt};
 use crate::tokens::{CONTROL_HEIGHT_LARGE, Space};
-use crate::util::TestId;
+use crate::util::{TestId, test_id};
 use rouge_core::{
     AnyView, Apply, BuildCx, PointerEvent, Styled, View, auto, component, div, keyboard_inset,
     overlay, show, view,
@@ -54,16 +54,13 @@ impl KeyboardBar {
         self
     }
 
-    pub fn test_id(mut self, id: impl Into<String>) -> Self {
-        self.test_id = Some(id.into());
-        self
-    }
-
     pub fn trailing<T: View>(mut self, trailing: impl Fn() -> T + 'static) -> Self {
         self.trailing = Some(Rc::new(move || trailing().into_any()));
         self
     }
 }
+
+test_id!(KeyboardBar);
 
 impl View for KeyboardBar {
     fn build(self, cx: &mut BuildCx<'_>) {

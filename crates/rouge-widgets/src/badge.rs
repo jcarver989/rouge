@@ -7,7 +7,6 @@ use rouge_core::{
     div, text, view,
 };
 use rouge_theme::NoticeTone;
-use std::rc::Rc;
 
 #[component]
 pub fn badge(#[prop(into)] children: String, tone: NoticeTone) -> Div {
@@ -58,8 +57,7 @@ chrome!(CountBadge);
 
 impl View for CountBadge {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let count = Rc::new(self.count);
-        let empty = count.clone();
+        let count = self.count;
         let (fill, ink) = if self.quiet {
             (Role::SurfaceSelected, Role::TextSecondary)
         } else {
@@ -68,8 +66,8 @@ impl View for CountBadge {
         let root = view! {
             <div flex flex_none items_center justify_center min_w=COUNT_HEIGHT h=COUNT_HEIGHT px=Space::X1
                  rounded=Radius::Full bg=fill text_color=ink test_id?=self.test_id
-                 when=(move || empty.get() == 0, Styled::invisible)>
-                <text caption_strong no_wrap>{move || count_label(count.get())}</text>
+                 when=(count.clone().map(|n| n == 0), Styled::invisible)>
+                <text caption_strong no_wrap>{count.map(count_label)}</text>
             </div>
         };
         self.style.apply(root).build(cx);

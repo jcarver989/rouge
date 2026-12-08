@@ -611,7 +611,7 @@ impl From<Interaction> for StyleState {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct StyleDelta {
     pub(crate) declarations: Vec<Prop<Declaration>>,
     pub(crate) states: Vec<(StyleState, StyleDelta)>,

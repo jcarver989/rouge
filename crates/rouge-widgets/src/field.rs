@@ -7,7 +7,6 @@ use rouge_core::{
     component, div, show, text,
 };
 use rouge_reactive::memo;
-use std::rc::Rc;
 
 pub struct Field {
     label: String,
@@ -46,7 +45,7 @@ chrome!(Field);
 
 impl View for Field {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let error = Rc::new(self.error.memo());
+        let error = self.error.memo();
         let invalid = memo({
             let error = error.clone();
             move || error.get().is_some()

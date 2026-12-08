@@ -156,9 +156,8 @@ fn about() -> impl View {
                     <text color=Role::TextMuted text_size=12.0 pt=8.0>
                         "Right-click this card for more actions."
                     </text>
-                    <modal open={move || confirm.get()} test_id="confirm" title="Reset all settings?"
-                           hint="This cannot be undone." modal_size=ModalSize::Compact
-                           on_dismiss={move || confirm.set(false)}>
+                    <modal open=confirm test_id="confirm" title="Reset all settings?"
+                           hint="This cannot be undone." modal_size=ModalSize::Compact>
                         <div flex justify_end gap=8.0>
                             <button test_id="cancel" label="Cancel" on_click={move || confirm.set(false)}/>
                             <button test_id="confirm-reset" label="Reset" variant=ButtonVariant::Primary

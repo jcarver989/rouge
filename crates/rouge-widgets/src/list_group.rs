@@ -2,7 +2,7 @@ use crate::components::Grouped;
 use crate::icon::{Icon, IconName};
 use crate::tokens::{Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
-use crate::util::chrome;
+use crate::util::{chrome, slotted};
 use rouge_core::{
     AnyView, Apply, BuildCx, DelegateStyle, Div, Role, StyleDelta, Styled, Theme, View, component,
     div, text, view,
@@ -10,7 +10,7 @@ use rouge_core::{
 
 pub struct ListGroup {
     title: Option<String>,
-    rows: Vec<AnyView>,
+    children: Vec<AnyView>,
     test_id: Option<String>,
     style: StyleDelta,
 }
@@ -19,7 +19,7 @@ pub struct ListGroup {
 pub fn list_group() -> ListGroup {
     ListGroup {
         title: None,
-        rows: Vec::new(),
+        children: Vec::new(),
         test_id: None,
         style: StyleDelta::default(),
     }
@@ -30,23 +30,14 @@ impl ListGroup {
         self.title = Some(title.into());
         self
     }
-
-    pub fn child(mut self, child: impl View) -> Self {
-        self.rows.push(child.into_any());
-        self
-    }
-
-    pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.rows.extend(children.into_iter().map(View::into_any));
-        self
-    }
 }
 
 chrome!(ListGroup);
+slotted!(ListGroup);
 
 impl View for ListGroup {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let rows = self.rows.into_iter().enumerate().map(|(index, row)| {
+        let rows = self.children.into_iter().enumerate().map(|(index, row)| {
             let rule = (index > 0).then(|| {
                 view! {
                     <div absolute top=0.0 left=Space::X3 right=0.0 pass_through border_t=1.0

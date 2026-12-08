@@ -1,16 +1,16 @@
 use crate::snap::Snap;
 use crate::tokens::{Pace, Radius, Space};
-use crate::util::{Name, TestId, chrome, labelled};
+use crate::util::{Name, TestId, chrome, labelled, slotted};
 use rouge_core::access;
 use rouge_core::{
     AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, LayoutTransition, Prop, Role, StyleDelta,
     Styled, View, anchor, component, div, view,
 };
-use rouge_reactive::Signal;
+use rouge_reactive::{Signal, selector};
 
 pub struct Pager {
     page: Signal<usize>,
-    pages: Vec<AnyView>,
+    children: Vec<AnyView>,
     peek: Space,
     name: Name,
     test_id: Option<String>,
@@ -21,7 +21,7 @@ pub struct Pager {
 pub fn pager(page: Signal<usize>) -> Pager {
     Pager {
         page,
-        pages: Vec::new(),
+        children: Vec::new(),
         peek: Space::X4,
         name: None,
         test_id: None,
@@ -34,35 +34,26 @@ impl Pager {
         self.peek = peek;
         self
     }
-
-    pub fn child(mut self, child: impl View) -> Self {
-        self.pages.push(child.into_any());
-        self
-    }
-
-    pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.pages.extend(children.into_iter().map(View::into_any));
-        self
-    }
 }
 
 chrome!(Pager);
+slotted!(Pager);
 labelled!(Pager);
 
 impl View for Pager {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (id, peek, size) = (self.test_id, self.peek.px(), anchor());
-        let (page, count) = (self.page, self.pages.len());
+        let (page, count) = (self.page, self.children.len());
         let snap = Snap {
             axis: DragAxis::Horizontal,
             selected: self.page,
-            last: self.pages.len().saturating_sub(1),
+            last: self.children.len().saturating_sub(1),
             lead: 0.0,
             reach: 1.0,
         };
         let width = move || (size.size().width - 2.0 * peek).max(0.0);
         let pages: Vec<_> = self
-            .pages
+            .children
             .into_iter()
             .enumerate()
             .map(|(index, content)| {
@@ -96,11 +87,12 @@ impl View for Pager {
 
 #[component]
 pub fn page_dots(page: Signal<usize>, count: usize) -> Div {
+    let active = selector(move || page.get());
     let dots = (0..count).map(|index| {
-        let on = move || page.get() == index;
+        let on = active.is(index);
         let dot = view! {
-            <div flex_none h=DOT rounded=Radius::Full w={move || if on() { DOT_ON } else { DOT }}
-                 bg={move || Fill::Role(if on() { Role::Accent } else { Role::SurfaceSelected })}
+            <div flex_none h=DOT rounded=Radius::Full w={move || if on.get() { DOT_ON } else { DOT }}
+                 bg={move || Fill::Role(if on.get() { Role::Accent } else { Role::SurfaceSelected })}
                  layout_transition=LayoutTransition::new(Pace::Move).size()/>
         };
         view! {

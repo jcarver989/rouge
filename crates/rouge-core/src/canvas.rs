@@ -30,6 +30,7 @@ pub(crate) struct CanvasData {
     pub tracked: FxHashMap<Anchor, Rect>,
     pub measure: Option<CanvasMeasure>,
     pub overflow: Option<Signal<f32>>,
+    pub text_color: Option<Fill>,
 }
 
 impl CanvasMeasure {
@@ -231,7 +232,7 @@ pub(crate) enum PaintOp {
     Path {
         path: Path,
         stroke: Option<(f32, bool)>,
-        color: Color,
+        color: Option<Color>,
     },
     Text(ShapedRun),
     Region {
@@ -259,19 +260,11 @@ impl Painter {
     }
 
     pub fn fill(&mut self, path: &Path, color: Color) {
-        self.ops.push(PaintOp::Path {
-            path: path.clone(),
-            stroke: None,
-            color,
-        });
+        self.path(path, None, Some(color));
     }
 
     pub fn stroke(&mut self, path: &Path, width: f32, color: Color) {
-        self.ops.push(PaintOp::Path {
-            path: path.clone(),
-            stroke: Some((width, false)),
-            color,
-        });
+        self.path(path, Some((width, false)), Some(color));
     }
 
     pub fn image(&mut self, image: &ImageData, rect: Rect) {
@@ -280,9 +273,13 @@ impl Painter {
     }
 
     pub fn stroke_round(&mut self, path: &Path, width: f32, color: Color) {
+        self.path(path, Some((width, true)), Some(color));
+    }
+
+    fn path(&mut self, path: &Path, stroke: Option<(f32, bool)>, color: Option<Color>) {
         self.ops.push(PaintOp::Path {
             path: path.clone(),
-            stroke: Some((width, true)),
+            stroke,
             color,
         });
     }
@@ -401,7 +398,7 @@ pub struct Icon {
     canvas: Div,
     path: Path,
     view_box: Size,
-    color: Prop<Fill>,
+    color: Option<Prop<Fill>>,
     stroke: Option<(f32, bool)>,
 }
 
@@ -411,7 +408,7 @@ pub fn icon(path: Path) -> Icon {
         canvas: div(),
         path,
         view_box: Size::new(24.0, 24.0),
-        color: Prop::Static(Fill::Role(Role::Text)),
+        color: Some(Prop::Static(Fill::Role(Role::Text))),
         stroke: None,
     }
 }
@@ -423,7 +420,12 @@ impl Icon {
     }
 
     pub fn color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
-        self.color = color.into_prop();
+        self.color = Some(color.into_prop());
+        self
+    }
+
+    pub fn inherit_color(mut self) -> Self {
+        self.color = None;
         self
     }
 
@@ -467,12 +469,11 @@ impl View for Icon {
                 },
             );
             let scale = (size.width / view_box.width).min(size.height / view_box.height);
-            let color = theme.map_or(Color::BLACK, |theme| theme.resolve(color.get()));
-            match stroke {
-                Some((width, true)) => painter.stroke_round(&fitted, width * scale, color),
-                Some((width, false)) => painter.stroke(&fitted, width * scale, color),
-                None => painter.fill(&fitted, color),
-            }
+            let color = color
+                .as_ref()
+                .map(|fill| theme.map_or(Color::BLACK, |theme| theme.resolve(fill.get())));
+            let stroke = stroke.map(|(width, round)| (width * scale, round));
+            painter.path(&fitted, stroke, color);
         };
         Canvas {
             div: canvas,

@@ -2,7 +2,7 @@ use super::content::TextData;
 use super::edit::{CARET_WIDTH, Shown};
 use super::layers::{LayerRef, LayerState, Slot};
 use super::{Element, ElementId, Kind, Tree, theme_at};
-use crate::canvas::{PaintOp, ShapedRun};
+use crate::canvas::{CanvasData, PaintOp, ShapedRun};
 use crate::compositor::{Content, Layers, Nested};
 use crate::image::{Fit, ImageSpec};
 use crate::path::Path;
@@ -11,11 +11,12 @@ use crate::text::{
     GlyphImage, GlyphKey, TextLayout, TextRect, TextSelection, TextStyle, TextSystem, TextWrap,
     boundary,
 };
-use crate::theme::Palette;
+use crate::theme::{Fill as ThemeFill, Palette};
 use rouge_render::{
     Atlas, AtlasError, Color, Corners, DrawList, Edges, ImageData, ImageQuad, Pixels, Point, Quad,
     Rect, Shadow, Size, Sprite,
 };
+use rouge_theme::Role;
 use rustc_hash::FxHashMap;
 use slotmap::SlotMap;
 use std::mem::{replace, take};
@@ -510,7 +511,7 @@ fn paint_element(
                 });
             }
         }
-        Kind::Canvas(canvas) => paint_canvas(&canvas.ops, bounds.origin, clip, target.out(), cx),
+        Kind::Canvas(canvas) => paint_canvas(canvas, bounds.origin, clip, target.out(), cx),
         Kind::Text(text) => {
             let scope = text.edit.as_deref().and_then(|leaf| {
                 let owner = leaf.scope.unwrap_or(id);
@@ -714,13 +715,13 @@ fn paint_path(
 }
 
 fn paint_canvas(
-    ops: &[PaintOp],
+    canvas: &CanvasData,
     origin: Point,
     clip: Rect,
     out: &mut DrawList,
     cx: &mut PaintCx<'_>,
 ) {
-    for op in ops {
+    for op in &canvas.ops {
         match op {
             PaintOp::Quad(quad) => {
                 let clip = clip.intersect(&quad.clip.translate(origin));
@@ -743,7 +744,13 @@ fn paint_canvas(
                 stroke,
                 color,
             } => {
-                paint_path(path, *stroke, origin, *color, clip, out, cx.cache);
+                let color = color.unwrap_or_else(|| {
+                    canvas
+                        .text_color
+                        .unwrap_or(ThemeFill::Role(Role::Text))
+                        .resolve(&cx.palette)
+                });
+                paint_path(path, *stroke, origin, color, clip, out, cx.cache);
             }
             PaintOp::Text(ShapedRun {
                 run,

@@ -228,7 +228,6 @@ impl View for PickerList {
         } = self;
         let columns = Columns::new(&items);
         let picker = PickerState::new(items).unfiltered();
-        let highlighted = Rc::new(highlighted);
         let spot = Spot::new();
         let (pointed, snap) = pointer_led({
             let highlighted = highlighted.clone();
@@ -349,13 +348,12 @@ fn pointer_led(
 }
 
 fn spotlight(spot: Spot, snap: impl Fn() -> bool + 'static) -> Div {
-    let layer = view! { <div absolute inset=0.0 pass_through/> };
-    layer.child(spot.follower(snap, |layer| {
-        layer
-            .test_id("picker-highlight")
-            .material(Material::Pigment)
-            .rounded(tokens::Radius::Inner)
-    }))
+    let highlight = spot
+        .follower(snap)
+        .test_id("picker-highlight")
+        .material(Material::Pigment)
+        .rounded(tokens::Radius::Inner);
+    view! { <div absolute inset=0.0 pass_through>{highlight}</div> }
 }
 
 fn item_row(

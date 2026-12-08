@@ -357,14 +357,7 @@ fn layers_animation(bench: &mut Bench) -> Outcome {
         });
         (div().size_full().bg(0x1e1e2e).children(layers), on)
     })?;
-    bench.warm_up(|_, _| {})?;
-    for toggle in 0..TOGGLES {
-        bench.measure(|_| on.set(toggle.is_multiple_of(2)))?;
-        while bench.is_moving()? {
-            bench.measure(|_| {})?;
-        }
-    }
-    Ok(())
+    toggle_until_still(bench, on)
 }
 
 fn static_layers_animation(bench: &mut Bench) -> Outcome {
@@ -386,22 +379,14 @@ fn static_layers_animation(bench: &mut Bench) -> Outcome {
             .child(mover);
         (view, on)
     })?;
-    bench.warm_up(|_, _| {})?;
-    for toggle in 0..TOGGLES {
-        bench.measure(|_| on.set(toggle.is_multiple_of(2)))?;
-        while bench.is_moving()? {
-            bench.measure(|_| {})?;
-        }
-    }
-    Ok(())
+    toggle_until_still(bench, on)
 }
 
 fn static_layers_fling(bench: &mut Bench) -> Outcome {
     let count = bench.size();
     let half = SIZE.width / 2.0;
-    let row = |index: usize| striped(Color::rgb(0x1e1e2e)).child(text(format!("Row {index}")));
     bench.mount(|| {
-        let list = virtual_list(|| 10_000, ROW_HEIGHT, row)
+        let list = virtual_list(|| 10_000, ROW_HEIGHT, plain_row)
             .absolute()
             .left(half)
             .top(0.0)
@@ -603,9 +588,8 @@ fn data_table_scroll(bench: &mut Bench) -> Outcome {
 
 fn scroll_fling(bench: &mut Bench) -> Outcome {
     let count = bench.size();
-    let row = |index: usize| striped(Color::rgb(0x1e1e2e)).child(text(format!("Row {index}")));
     bench.mount(|| {
-        let list = virtual_list(move || count, ROW_HEIGHT, row);
+        let list = virtual_list(move || count, ROW_HEIGHT, plain_row);
         (list.size_full(), ())
     })?;
     fling(bench, CENTER)
@@ -759,6 +743,21 @@ fn scroll_by(bench: &mut Bench, pointer: Point, frames: u64) -> Outcome {
         ui.pointer_moved(pointer);
         ui.scroll(Point::new(0.0, -40.0));
     })
+}
+
+fn toggle_until_still(bench: &mut Bench, on: Signal<bool>) -> Outcome {
+    bench.warm_up(|_, _| {})?;
+    for toggle in 0..TOGGLES {
+        bench.measure(|_| on.set(toggle.is_multiple_of(2)))?;
+        while bench.is_moving()? {
+            bench.measure(|_| {})?;
+        }
+    }
+    Ok(())
+}
+
+fn plain_row(index: usize) -> Div {
+    striped(Color::rgb(0x1e1e2e)).child(text(format!("Row {index}")))
 }
 
 fn striped(color: Color) -> Div {
