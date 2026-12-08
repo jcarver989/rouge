@@ -102,9 +102,11 @@ div()
 
 ### Brand shared widgets
 
-Shared widgets wear Aptos, a design system with two themes: Nisene, the green of a redwood creek, and Rio, the blue of the bay. Each has a light and a dark palette. `Scheme::Nisene.palette(Appearance::Dark)` gives one to `Theme::provide` or `Theme::set`, and `UiPalette::light()` and `UiPalette::dark()` are Nisene.
+Shared widgets wear Aptos, a design system with two themes: Nisene, the green of a redwood creek, and Rio, the blue of the bay. Each has a light and a dark palette. A window wears Nisene and follows the system between light and dark. `scheme().set(Scheme::Rio)` changes the theme of the window and keeps following the system. For a palette of your own, `Scheme::Nisene.palette(Appearance::Dark)` gives one to change and pass to `Theme::provide` or `Theme::set`; the window then leaves it alone. `UiPalette::light()` and `UiPalette::dark()` are Nisene.
 
 Surfaces are a `Material`, ordered by how much of what is behind them shows through: `Shore` is the page, `Foam` is cards and dialogs, `SeaGlass` is menus, popovers and toasts, `Mist` is bars and controls, `Dew` is clear water that bends what is behind it, and `Deep` is the scrim behind a dialog. An `Elevation` is one of four shadows mixed from the theme's deep water: `Rest`, `Raised`, `Floating` and `Overlay`.
+
+Aptos is still at rest and behaves like water when you act. A press sends one ripple across a `button`, an `icon_button` or a `fab`, and `.ripple(false)` turns it off for one control. A menu, a popover and a dialog pour from where they open and drain away. A side pane, in a `split_view` or a `resizable_panel` with `.open(signal)`, pours the same way: clear water runs out from its side over the page, the page follows it, and the pane clouds in as the water stills. Closing drains it back. `MotionScale::None` turns all of it off. Sizes and spacing are multiples of 4 px; `mise run style-check` reports a literal that is not.
 
 Install `UiStyle` inside the window's root view, before constructing its children. For example, `UiStyle { radii: Radii::SHARP, materials: Materials::Solid, ..UiStyle::default() }.provide()` gives shared panels square corners and opaque surfaces. Set `fonts.ui`, `fonts.code` and `fonts.display` to family names registered with `App::fonts`. The style is chosen at mount; the palette and a `floating_panel`’s emphasis remain reactive. Without a provider, widgets use the rounded corners, the water materials and the bundled font families.
 

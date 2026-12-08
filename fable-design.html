@@ -71,7 +71,7 @@ canvas[data-water]{position:absolute;inset:0;width:100%;height:100%;display:bloc
 .elev div{height:84px;border-radius:var(--r-panel);background:var(--surface);padding:12px;font-size:12px;display:flex;flex-direction:column;justify-content:flex-end}
 .pad{position:relative;height:150px;border-radius:var(--r-panel);background:var(--surface);box-shadow:var(--sh1);display:grid;place-items:center;overflow:hidden;color:var(--text-3);font-size:12px;user-select:none}
 .pace{display:grid;grid-template-columns:88px 64px 1fr;gap:6px 14px;align-items:center;font-size:12px}
-.pace i{display:block;height:6px;border-radius:6px;background:var(--accent);width:calc(var(--ms)/7*1%)}
+.pace i{display:block;height:6px;border-radius:6px;background:var(--accent);width:calc(var(--ms)/10*1%)}
 .maptbl{width:100%;border-collapse:collapse;font-size:12.5px}
 .maptbl th{text-align:left;font:var(--f-caption);color:var(--text-3);padding:0 12px 8px 0}
 .maptbl td{padding:8px 12px 8px 0;border-top:1px solid var(--border-2);vertical-align:top}
@@ -269,16 +269,20 @@ canvas[data-water]{position:absolute;inset:0;width:100%;height:100%;display:bloc
       <header><h3>Pace</h3><code>tokens::Pace</code></header>
       <div class="stage"><div class="pace">
         <b>Press</b><span class="c-3 num">100 ms</span><i style="--ms:100"></i>
+        <b>Pour</b><span class="c-3 num">100 ms</span><i style="--ms:100"></i>
         <b>Drain</b><span class="c-3 num">120 ms</span><i style="--ms:120"></i>
-        <b>Pour</b><span class="c-3 num">150 ms</span><i style="--ms:150"></i>
         <b>Move</b><span class="c-3 num">160 ms</span><i style="--ms:160"></i>
+        <b>Pour, large</b><span class="c-3 num">160 ms</span><i style="--ms:160"></i>
         <b>Drain, large</b><span class="c-3 num">180 ms</span><i style="--ms:180"></i>
-        <b>Pour, large</b><span class="c-3 num">240 ms</span><i style="--ms:240"></i>
+        <b>Ebb</b><span class="c-3 num">200 ms</span><i style="--ms:200"></i>
+        <b>Tide</b><span class="c-3 num">240 ms</span><i style="--ms:240"></i>
         <b>Layout</b><span class="c-3 num">300 ms</span><i style="--ms:300"></i>
-        <b>Still</b><span class="c-3 num">+180 ms</span><i style="--ms:180;opacity:.4"></i>
-        <b>Ripple</b><span class="c-3 num">480 ms</span><i style="--ms:480;opacity:.4"></i>
+        <b>Stretch</b><span class="c-3 num">340 ms</span><i style="--ms:340"></i>
+        <b>Still</b><span class="c-3 num">+100 ms</span><i style="--ms:100;opacity:.4"></i>
+        <b>Slack</b><span class="c-3 num">+120 ms</span><i style="--ms:120;opacity:.4"></i>
+        <b>Ripple</b><span class="c-3 num">1000 ms</span><i style="--ms:1000;opacity:.4"></i>
       </div>
-      <p class="note">Things leave faster than they arrive, and larger things take longer. A menu takes input from the first frame, shows its first rows inside 60 ms and is complete at 150. A dialog or a side panel is complete at 240. Material, Carbon and Fluent all put small components at 150 to 200 ms and large ones at 240 to 300, and Aptos sits at the fast end of both. The faded bars are decoration: the last streaks of a pour settle over a surface you can already use, closing water goes on falling after the surface under it is live again, and a ripple starts after the click has happened. Nothing waits for any of them.</p></div>
+      <p class="note">Things leave faster than they arrive, and larger things take longer. A menu takes input from the first frame, falls in 100 ms and is still by 200. A dialog falls in 160. A side pane rides in on the tide for 240 ms and goes out on the ebb in 200. A move is a spring; a water pace has a fixed length because its shader runs on a clock. Material, Carbon and Fluent all put small components at 150 to 200 ms and large ones at 240 to 300, and Aptos sits at the fast end of both. The faded bars are decoration: the last streaks of a pour settle over a surface you can already use, closing water goes on falling after the surface under it is live again, and a ripple starts after the click has happened. Nothing waits for any of them.</p></div>
     </article>
     <article class="spec w6">
       <header><h3>Rules for water</h3></header>
@@ -1090,12 +1094,12 @@ canvas[data-water]{position:absolute;inset:0;width:100%;height:100%;display:bloc
       <tbody>
         <tr><td>Themes</td><td class="c-2">One grey palette, accent swapped for Green, Blue, Rose</td><td>Nisene and Rio, each a full <code>UiPalette</code> for light and dark, with tinted neutrals</td></tr>
         <tr><td>Roles</td><td class="c-2">20 roles</td><td>The same 20, plus <code>sunken</code>, <code>accent_hover</code>, <code>accent_tint</code>, <code>glass</code>, <code>deep</code></td></tr>
-        <tr><td>Radii</td><td class="c-2"><code>inner 4 · control 8 · floating 12</code></td><td><code>inner 6 · control 10 · panel 16 · window 22</code>, <code>floating_inset</code> 6</td></tr>
-        <tr><td>Control height</td><td class="c-2">24 · 28 · 44</td><td>24 · 32 · 44, rows 30</td></tr>
+        <tr><td>Radii</td><td class="c-2"><code>inner 4 · control 8 · floating 12</code></td><td><code>inner 6 · control 10 · panel 16 · window 22</code>, <code>floating_inset</code> 4, on the 4 px grid like every size and space</td></tr>
+        <tr><td>Control height</td><td class="c-2">24 · 28 · 44</td><td>24 · 32 · 44, rows 32</td></tr>
         <tr><td>Material</td><td class="c-2"><code>Glass · GlassControl · Lens · Clear · Surface · Pigment · Bare</code></td><td><code>Shore · Foam · SeaGlass · Mist · Dew · Deep · Pigment · Bare</code>. Glass becomes SeaGlass, GlassControl becomes Mist, Lens and Clear merge into Dew, Surface splits into Shore and Foam, the scrim becomes a material</td></tr>
         <tr><td>Shadows</td><td class="c-2"><code>BoxShadow::md()</code>, black</td><td>Four named steps mixed from <code>deep</code>: Rest, Raised, Floating, Overlay</td></tr>
-        <tr><td>Type</td><td class="c-2">Inter and Lilex, Display 20/28 semibold</td><td>Inter and Lilex, Heading 17/24, Display 28/34 in Newsreader</td></tr>
-        <tr><td>Pace</td><td class="c-2"><code>Press · Move · Enter · Exit · Layout · Gesture · Slide · Pop</code></td><td>The same eight, plus <code>Pour</code> (150 ms, 240 for dialogs and panels) with <code>Drain</code> (120 and 180) and a per-edge spring pair for Tension</td></tr>
+        <tr><td>Type</td><td class="c-2">Inter and Lilex, Display 20/28 semibold</td><td>Inter and Lilex, Heading 17/24, Display 28/36 in Newsreader</td></tr>
+        <tr><td>Pace</td><td class="c-2"><code>Press · Move · Enter · Exit · Layout · Gesture · Slide · Pop</code></td><td>The same eight, plus the water paces: <code>Pour</code> (100 ms, 160 for dialogs), <code>Still</code>, <code>Drain</code> (120 and 180), <code>Tide</code>, <code>Slack</code> and <code>Ebb</code> for side panes, <code>Ripple</code>, and <code>Stretch</code> for the trailing edge of a selection</td></tr>
         <tr><td>Shaders</td><td class="c-2"><code>ripple.wgsl</code> floods ink, <code>shimmer.wgsl</code>, <code>sheen.wgsl</code></td><td><code>ripple.wgsl</code> becomes one refracting ring, shallow on controls and deeper on large surfaces. New <code>pour.wgsl</code> on <code>Inputs::BACKDROP</code>, one falling sheet shared by menus, dialogs and side panels. <code>shimmer</code> slows to a swell. <code>sheen</code> is retired</td></tr>
         <tr><td>Spinner</td><td class="c-2">Rotating arc</td><td>Two rings spreading from a point</td></tr>
         <tr><td>Selection</td><td class="c-2">Indicator slides with <code>Pace::Move</code></td><td>Indicator stretches: leading edge 180 ms, trailing edge 340 ms</td></tr>
