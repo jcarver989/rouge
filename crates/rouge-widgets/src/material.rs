@@ -45,7 +45,7 @@ impl Material {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Materials {
     #[default]
-    Glass,
+    Water,
     Solid,
 }
 
@@ -73,7 +73,7 @@ impl MaterialExt for Div {
     }
 
     fn focusable_glass(self, focused: impl Fn() -> bool + 'static) -> Self {
-        Materials::Glass.apply(self, Material::SeaGlass, focused)
+        Materials::Water.apply(self, Material::SeaGlass, focused)
     }
 }
 
@@ -113,7 +113,7 @@ impl Materials {
                     None => div.border(1.0).border_color(Role::BorderSubtle),
                 }
             }
-            Self::Glass => {
+            Self::Water => {
                 let theme = Theme::current();
                 div.backdrop(move || {
                     let (rest, lit) = water.highlight;

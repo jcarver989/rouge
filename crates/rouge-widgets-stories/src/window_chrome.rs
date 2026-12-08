@@ -1,6 +1,6 @@
-use rouge::core::{BoxShadow, Mask, Role, Styled, View, div, text, view};
+use rouge::core::{Mask, Role, Styled, View, div, text, view};
 use rouge::widgets::tokens::{Radius, Space};
-use rouge::widgets::{Slotted, UiStyles, list_row, window_chrome};
+use rouge::widgets::{Elevation, ElevationExt, Slotted, UiStyles, list_row, window_chrome};
 use rouge_stories::{Controls, Stories};
 
 const WIDTH: f32 = 640.0;
@@ -32,7 +32,7 @@ fn playground(controls: Controls) -> impl View {
         </div>
     };
     view! {
-        <div relative w_full max_w=WIDTH h=HEIGHT rounded=Radius::Panel shadow=BoxShadow::lg()>
+        <div relative w_full max_w=WIDTH h=HEIGHT rounded=Radius::Panel elevation=Elevation::Floating>
             <div size_full rounded=Radius::Panel overflow_hidden mask=Mask::shape()>
                 {window_chrome(title, content)}
             </div>

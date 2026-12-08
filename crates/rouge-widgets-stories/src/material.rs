@@ -21,8 +21,8 @@ fn playground(controls: Controls) -> impl View {
     let material = controls.choice("material", Material::ALL, Material::SeaGlass);
     let materials = controls.choice(
         "materials",
-        [Materials::Glass, Materials::Solid],
-        Materials::Glass,
+        [Materials::Water, Materials::Solid],
+        Materials::Water,
     );
     let slab = dynamic(move || {
         UiStyle {
@@ -56,8 +56,8 @@ fn panels(controls: Controls) -> impl View {
     let emphasized = controls.bool("emphasized", false);
     let materials = controls.choice(
         "materials",
-        [Materials::Glass, Materials::Solid],
-        Materials::Glass,
+        [Materials::Water, Materials::Solid],
+        Materials::Water,
     );
     dynamic(move || {
         UiStyle {

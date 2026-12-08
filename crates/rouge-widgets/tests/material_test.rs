@@ -13,7 +13,7 @@ fn each_water_lets_through_more_of_the_page_than_the_one_before() -> TestResult 
         Material::Mist,
         Material::Dew,
     ]
-    .map(|material| centre(material, Materials::Glass));
+    .map(|material| centre(material, Materials::Water));
     let (foam, sea_glass, mist, dew) = (foam?, sea_glass?, mist?, dew?);
     assert_eq!(
         foam,
@@ -30,7 +30,7 @@ fn each_water_lets_through_more_of_the_page_than_the_one_before() -> TestResult 
 
 #[test]
 fn deep_drains_the_colour_of_the_page_instead_of_going_black() -> TestResult {
-    let [red, green, blue, _] = centre(Material::Deep, Materials::Glass)?;
+    let [red, green, blue, _] = centre(Material::Deep, Materials::Water)?;
     assert!(red < 230, "the page sinks: {red}");
     assert!(
         green > 16 && blue > 16,
