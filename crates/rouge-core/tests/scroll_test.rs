@@ -2302,3 +2302,44 @@ fn coast_rows(
         late,
     })
 }
+
+#[rouge_core::test]
+fn a_following_list_keeps_following_when_rows_are_inserted_before_a_measured_footer() {
+    use rouge_core::VirtualSource;
+    let (items, following) = (signal(3_usize), signal(true));
+    let mut ui = TestUiBuilder::default().size(100.0, 200.0).build(move || {
+        let rows = (move || items.get() + 1).keyed(move |index| {
+            if index == items.get() {
+                usize::MAX
+            } else {
+                index
+            }
+        });
+        virtual_list(rows, 20.0, move |index| {
+            let footer = index == items.get_untracked();
+            div()
+                .test_id(if footer {
+                    "footer".to_owned()
+                } else {
+                    format!("row-{index}")
+                })
+                .h(if footer { 100.0 } else { 30.0 })
+        })
+        .measure_rows()
+        .follow_end(following)
+        .size_full()
+    });
+    ui.advance(0.0);
+    for turn in 0..20 {
+        items.update(|items| *items += 2);
+        ui.advance(0.0);
+        ui.advance(0.0);
+        assert!(
+            following.get_untracked(),
+            "turn {turn}: the list stopped following on its own"
+        );
+    }
+    ui.advance(0.0);
+    let footer = ui.bounds_of("footer").map(|bounds| bounds.max().y);
+    assert_eq!(footer, Some(200.0), "the footer stays at the bottom");
+}

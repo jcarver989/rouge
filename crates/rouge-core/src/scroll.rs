@@ -671,7 +671,9 @@ fn attach<T: VirtualSource>(
                 Align::Visible => current.y,
             };
             let max = (rows.top(rows.count()) - viewport.height).max(0.0);
-            Some((index, y.clamp(0.0, max)))
+            let to_end = matches!(align, Align::Bottom) && index + 1 == rows.count();
+            let y = y.clamp(0.0, max);
+            Some((index, if to_end { y.max(current.y) } else { y }))
         });
         let Some((index, y)) = target else {
             handle.request.set(None);
