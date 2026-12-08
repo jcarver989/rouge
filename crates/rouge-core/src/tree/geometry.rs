@@ -2,7 +2,7 @@ use super::layers::Slot;
 use super::{ElementId, Tree, Walk};
 use crate::anchor::Geometry;
 use crate::canvas::{PaintOp, TextHit};
-use crate::compositor::LayerModel;
+use crate::compositor::{LayerId, LayerModel, Lead};
 use crate::event::DragAxis;
 use crate::scroll::ScrollHandle;
 use rouge_reactive::batch;
@@ -10,6 +10,7 @@ use rouge_render::{Affine, Corners, Point, Rect, Size};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::iter::successors;
+use std::mem::take;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaintRegion {
@@ -63,68 +64,56 @@ impl Tree {
         });
     }
 
-    fn with_chain<T>(&self, id: ElementId, f: impl FnOnce(&[ElementId]) -> T) -> T {
-        let mut stack = [id; 64];
-        let mut len = 0;
-        let mut current = Some(id);
-        while let Some(node) = current {
-            if len == stack.len() {
-                let chain = self.chain(id);
-                return f(&chain);
-            }
-            stack[len] = node;
-            len += 1;
-            current = self.elements.get(node).and_then(|element| element.parent);
-        }
-        stack[..len].reverse();
-        f(&stack[..len])
-    }
-
     pub(crate) fn fill_geometry(&self, id: ElementId, geometry: &mut Geometry) {
-        let window = Rect::new(0.0, 0.0, self.size.width, self.size.height);
-        geometry.element = id;
-        geometry.revision = self.revision;
-        geometry.window = window;
-        geometry.hidden = false;
-        geometry.occluded = false;
-        geometry.steps.clear();
+        *geometry = Geometry {
+            element: id,
+            revision: self.revision,
+            window: Rect::new(0.0, 0.0, self.size.width, self.size.height),
+            clips: take(&mut geometry.clips),
+            ..Geometry::default()
+        };
         geometry.clips.clear();
         let Some(target) = self.elements.get(id) else {
-            geometry.bounds = Rect::ZERO;
-            geometry.corners = Corners::ZERO;
-            geometry.order = 0;
             return;
         };
         geometry.bounds = target.bounds;
         geometry.corners = target.effective_style().corner_radii;
         geometry.order = target.order;
-        self.with_chain(id, |chain| {
-            for (index, &node) in chain.iter().enumerate() {
-                let element = &self.elements[node];
-                let last = index + 1 == chain.len();
-                if let Some(layer) = element.layer(Slot::Own) {
-                    geometry.steps.push((layer.id, element.bounds));
-                }
-                let depth = geometry.steps.len();
-                if !last && let Some(layer) = element.layer(Slot::Content) {
-                    geometry.steps.push((layer.id, element.bounds));
-                }
-                geometry.hidden |= element.hidden();
-                geometry.occluded |= element.unseen();
-                if !last && element.clips_children() {
-                    let (r, b) = (element.bounds, element.border);
-                    geometry.clips.push((
-                        depth,
-                        Rect::new(
-                            r.origin.x + b.left,
-                            r.origin.y + b.top,
-                            r.size.width - b.left - b.right,
-                            r.size.height - b.top - b.bottom,
-                        ),
-                    ));
-                }
+        geometry.hidden = target.hidden();
+        geometry.occluded = target.unseen();
+        let own = target.layer(Slot::Own).map(|layer| layer.id);
+        let outer = own.or_else(|| Some(self.space_of(id)?.1));
+        geometry.lead = outer.map(|layer| Lead(layer, target.painted));
+        let mut open: Option<Rect> = None;
+        let mut clip = |layer: LayerId, rect: Rect| match geometry.clips.last_mut() {
+            Some(Lead(last, held)) if *last == layer => *held = held.intersect(&rect),
+            _ => geometry.clips.push(Lead(layer, rect)),
+        };
+        let ancestors = successors(target.parent, |id| self.elements[*id].parent);
+        for element in ancestors.map(|id| &self.elements[id]) {
+            geometry.hidden |= element.hidden();
+            geometry.occluded |= element.unseen();
+            let [own, content] = [Slot::Own, Slot::Content].map(|slot| element.layer(slot));
+            if let Some(layer) = content.or(own)
+                && let Some(rect) = open.take()
+            {
+                clip(layer.id, rect);
             }
-        });
+            if !element.clips_children() {
+                continue;
+            }
+            let (r, b) = (element.painted, element.border);
+            let rect = Rect::new(
+                r.origin.x + b.left,
+                r.origin.y + b.top,
+                r.size.width - b.left - b.right,
+                r.size.height - b.top - b.bottom,
+            );
+            match own {
+                Some(layer) => clip(layer.id, rect),
+                None => open = Some(open.map_or(rect, |open| open.intersect(&rect))),
+            }
+        }
     }
 
     fn with_geometry<T>(
@@ -394,11 +383,7 @@ impl Tree {
             return;
         };
         for (anchor, range) in element.anchors() {
-            anchor.publish(
-                self,
-                id,
-                range.map(|rect| rect.translate(element.bounds.origin)),
-            );
+            anchor.publish(self, id, range);
         }
         if let Some(scope) = element.edit_scope()
             && let Some(observer) = scope.selection_signal.filter(|o| o.is_alive())

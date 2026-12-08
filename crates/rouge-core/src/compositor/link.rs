@@ -1,4 +1,7 @@
 use super::model::LayerId;
+use crate::anchor::Anchor;
+use crate::prop::PropFrom;
+use crate::scroll::ScrollHandle;
 use rouge_render::{Point, Rect, Size};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,3 +80,28 @@ impl Link {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Lead(pub(crate) LayerId, pub(crate) Rect);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Leader {
+    Scroll(ScrollHandle),
+    Anchor(Anchor),
+    Rect(Rect),
+}
+
+impl PropFrom<ScrollHandle> for Leader {
+    fn prop_from(handle: ScrollHandle) -> Self {
+        Leader::Scroll(handle)
+    }
+}
+
+impl PropFrom<Anchor> for Leader {
+    fn prop_from(anchor: Anchor) -> Self {
+        Leader::Anchor(anchor)
+    }
+}
+
+impl PropFrom<Rect> for Leader {
+    fn prop_from(rect: Rect) -> Self {
+        Leader::Rect(rect)
+    }
+}

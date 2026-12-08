@@ -36,7 +36,7 @@ mod ui;
 mod view;
 mod window;
 
-pub use anchor::{Anchor, Leader, anchor};
+pub use anchor::{Anchor, anchor};
 pub use animation::{
     Decay, Ease, Keyframes, LayerProp, LayoutTransition, Pose, RectFence, SpanFence, Spring,
     Timing, Tween,
@@ -47,8 +47,8 @@ pub use clipboard::{Clipboard, ClipboardMedia, MemoryClipboard, PasteRequest};
 #[cfg(not(target_arch = "wasm32"))]
 pub use compositor::{Captured, ThreadError, spawn};
 pub use compositor::{
-    Commit, CompositorActor, CompositorEvent, Credit, Events, Frame, Link, Mailbox, Message,
-    Pacing, ScrollExtent, WindowConfig, WindowId, mailbox,
+    Commit, CompositorActor, CompositorEvent, Credit, Events, Frame, Leader, Link, Mailbox,
+    Message, Pacing, ScrollExtent, WindowConfig, WindowId, mailbox,
 };
 pub use container::{
     COMPACT_WIDTH, Container, InputKind, container_size, input, is_compact, keyboard_inset,

@@ -1,8 +1,7 @@
 use super::paint::Segment;
 use super::{ElementId, Extras, Tree};
-use crate::anchor::Leader;
 use crate::animation::{Keyframes, LayerProp, LayoutTransition, Pose, Timing};
-use crate::compositor::{EffectSlot, LayerId, Lead, Link, MotionId};
+use crate::compositor::{EffectSlot, LayerId, Lead, Leader, Link, MotionId};
 use crate::motion::{MotionOp, MotionProp};
 use crate::scroll::ScrollHandle;
 use crate::style::{Declaration, Dirty, POSED, REST, Style};
@@ -192,12 +191,12 @@ impl Tree {
         }
     }
 
-    fn space_of(&self, id: ElementId) -> Option<Point> {
+    pub(super) fn space_of(&self, id: ElementId) -> Option<(Point, LayerId)> {
         let mut current = self.elements.get(id)?.parent;
         while let Some(id) = current {
             let element = &self.elements[id];
-            if element.layers.iter().any(Option::is_some) {
-                return Some(element.bounds.origin);
+            if let Some(layer) = element.layer(Slot::Content).or(element.layer(Slot::Own)) {
+                return Some((element.bounds.origin, layer.id));
             }
             current = element.parent;
         }
@@ -205,7 +204,7 @@ impl Tree {
     }
 
     fn seat_of(&self, id: ElementId) -> Option<Rect> {
-        let origin = self.space_of(id)?;
+        let (origin, _) = self.space_of(id)?;
         let element = &self.elements[id];
         Some(Rect {
             origin: element.bounds.origin - origin,
@@ -213,7 +212,7 @@ impl Tree {
         })
     }
 
-    fn rebase(&mut self, id: ElementId, by: Point) {
+    fn rebase(&mut self, id: ElementId, by: Point, parent: LayerId) {
         let mut pending = vec![id];
         let mut top = true;
         while let Some(node) = pending.pop() {
@@ -226,10 +225,12 @@ impl Tree {
             }
             let nested = own.or(content.as_deref_mut());
             if let Some(layer) = nested {
+                let mut layers = self.layers.write();
+                layers.set_parent(layer.id, Some(parent));
                 if let Some(frame) = layer.frame {
                     let frame = frame.translate(by);
                     layer.frame = Some(frame);
-                    self.layers.write().rebase_frame(layer.id, frame);
+                    layers.rebase_frame(layer.id, frame);
                 }
                 continue;
             }
@@ -250,7 +251,9 @@ impl Tree {
         let mut layer = self.new_layer(spec, pinned, extras.as_deref());
         self.elements[id].extras = extras;
         if let Some(frame) = seat {
-            self.rebase(id, Point::ZERO - frame.origin);
+            let outer = self.space_of(id).map(|(_, outer)| outer);
+            self.layers.write().set_parent(layer.id, outer);
+            self.rebase(id, Point::ZERO - frame.origin, layer.id);
             self.elements[id].painted.origin = Point::ZERO;
             if !frame.is_empty() {
                 layer.frame = Some(frame);
@@ -278,9 +281,9 @@ impl Tree {
         let Some(layer) = self.elements[id].layers[Slot::Own as usize].take() else {
             return;
         };
-        if let Some(origin) = self.space_of(id) {
+        if let Some((origin, outer)) = self.space_of(id) {
             let at = self.elements[id].bounds.origin - origin;
-            self.rebase(id, at);
+            self.rebase(id, at, outer);
             self.elements[id].painted.origin = at;
         }
         self.relink();

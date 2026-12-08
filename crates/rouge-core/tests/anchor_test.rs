@@ -34,6 +34,28 @@ fn paint_order_follows_the_tree_through_siblings_nesting_and_overlays() -> TestR
 }
 
 #[rouge_core::test]
+fn bounds_compose_nested_rotations_instead_of_growing_at_every_layer() -> TestResult {
+    let spot = anchor();
+    let _ui = TestUi::new(move || {
+        let inner = div().size(40.0).rotate(-45.0).anchor(spot);
+        let outer = div().size(100.0).flex().items_center().justify_center();
+        div().size_full().child(outer.rotate(45.0).child(inner))
+    });
+    let (bounds, upright) = (spot.bounds(), Rect::new(30.0, 30.0, 40.0, 40.0));
+    let off = [
+        bounds.origin.x - upright.origin.x,
+        bounds.origin.y - upright.origin.y,
+        bounds.size.width - upright.size.width,
+        bounds.size.height - upright.size.height,
+    ];
+    assert!(
+        off.iter().all(|off| off.abs() < 0.01),
+        "opposite turns about one centre cancel: {bounds:?}"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
 fn paint_order_is_refreshed_when_an_earlier_sibling_mounts() -> TestResult {
     let (shown, before, after) = (signal(false), anchor(), anchor());
     let mut ui = TestUi::new(move || {

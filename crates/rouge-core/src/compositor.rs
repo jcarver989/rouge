@@ -25,7 +25,7 @@ pub(crate) use commit::SurfaceOp;
 pub use commit::{Commit, CompositorEvent, Credit, Frame};
 pub(crate) use layers::Layers;
 pub(crate) use link::Lead;
-pub use link::Link;
+pub use link::{Leader, Link};
 pub use mailbox::{Events, Mailbox, mailbox};
 pub use model::ScrollExtent;
 pub(crate) use model::{

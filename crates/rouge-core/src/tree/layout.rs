@@ -3,7 +3,7 @@ use super::layers::{LayerRef, LayerState, Slot};
 use super::paint::layer_mut;
 use super::{Element, ElementId, Kind, RowSink, Tree};
 use crate::canvas::CanvasMeasure;
-use crate::compositor::ScrollExtent;
+use crate::compositor::{LayerId, ScrollExtent};
 use crate::image::ImageSpec;
 use crate::style::{Dirty, base_layout};
 use crate::text::TextSystem;
@@ -124,7 +124,7 @@ impl Tree {
             containing: Offset::ZERO,
         };
         if self
-            .resolve_bounds(self.root, parent, Point::ZERO, &mut cx)
+            .resolve_bounds(self.root, parent, Point::ZERO, None, &mut cx)
             .0
         {
             cx.moved.push((self.root, Slot::Own));
@@ -165,6 +165,7 @@ impl Tree {
         id: ElementId,
         parent: Parent,
         mut space: Point,
+        mut outer: Option<LayerId>,
         cx: &mut LayoutCx<'_>,
     ) -> (bool, bool) {
         self.stats.bounds_visited += 1;
@@ -237,7 +238,8 @@ impl Tree {
             if layer.frame.replace(frame) != Some(frame) {
                 self.layers.write().set_frame(layer.id, frame);
             }
-            *space = origin;
+            self.layers.write().set_parent(layer.id, outer);
+            (*space, outer) = (origin, Some(layer.id));
             Some(layer.id)
         };
         let [own, content] = &mut element.layers;
@@ -281,7 +283,7 @@ impl Tree {
         let (mut inner, mut reshaped) = (false, false);
         for i in 0..count {
             let child = self.elements[id].children[i];
-            let (moved, changed) = self.resolve_bounds(child, parent, space, cx);
+            let (moved, changed) = self.resolve_bounds(child, parent, space, outer, cx);
             (inner, reshaped) = (inner || moved, reshaped || changed);
         }
         if resized || reshaped {

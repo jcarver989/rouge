@@ -1,12 +1,10 @@
 use crate::animation::RectFence;
-use crate::compositor::{LayerId, LayerModel};
+use crate::compositor::{LayerModel, Lead};
 use crate::handle::{Demand, Handle, Watch, Watches, wake};
 use crate::motion::UiContext;
-use crate::prop::PropFrom;
-use crate::scroll::ScrollHandle;
 use crate::tree::{ElementId, PaintRegion, Tree};
 use rouge_reactive::{Memo, memo, use_context};
-use rouge_render::{Corners, Point, Rect, Size};
+use rouge_render::{Affine, Corners, Point, Rect, Size};
 use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
@@ -14,42 +12,58 @@ pub(crate) struct Geometry {
     pub(crate) element: ElementId,
     pub(crate) revision: u64,
     pub(crate) bounds: Rect,
+    pub(crate) range: Option<Rect>,
+    pub(crate) lead: Option<Lead>,
     pub(crate) window: Rect,
     pub(crate) corners: Corners,
     pub(crate) hidden: bool,
     pub(crate) occluded: bool,
     pub(crate) order: u32,
-    pub(crate) steps: Vec<(LayerId, Rect)>,
-    pub(crate) clips: Vec<(usize, Rect)>,
+    pub(crate) clips: Vec<Lead>,
 }
 
 impl Geometry {
-    fn lift(&self, depth: usize, rect: Rect, layers: &LayerModel, at: f64) -> Rect {
-        layers.transform_rect(&self.steps[..depth], rect, at)
+    fn ranged(&self, whole: Rect) -> Rect {
+        (self.range).map_or(whole, |range| range.translate(whole.origin))
+    }
+
+    fn world(&self, layers: &LayerModel, at: f64) -> Option<(Affine, Rect)> {
+        let Lead(layer, painted) = self.lead?;
+        Some((layers.to_window(layer, at)?, self.ranged(painted)))
     }
 
     pub(crate) fn to_window(&self, rect: Rect, layers: &LayerModel, at: f64) -> Rect {
-        self.lift(self.steps.len(), rect, layers, at)
+        let world = self.lead.and_then(|Lead(layer, painted)| {
+            let local = rect.translate(painted.origin - self.bounds.origin);
+            Some(layers.to_window(layer, at)?.apply_rect(&local))
+        });
+        world.unwrap_or(rect)
     }
 
     pub(crate) fn to_local(&self, point: Point, layers: &LayerModel, at: f64) -> Point {
-        let inverses = self
-            .steps
-            .iter()
-            .filter_map(|&(layer, pivot)| layers.pose(layer, at)?.transform(pivot).inverse());
-        inverses.fold(point, |point, inverse| inverse.apply(point)) - self.bounds.origin
+        let local = self
+            .world(layers, at)
+            .and_then(|(world, painted)| Some(world.inverse()?.apply(point) - painted.origin));
+        local.unwrap_or(point - self.bounds.origin)
     }
 
     pub(crate) fn window_bounds(&self, layers: &LayerModel, at: f64) -> Rect {
-        self.to_window(self.bounds, layers, at)
+        self.world(layers, at)
+            .map_or(self.ranged(self.bounds), |(world, painted)| {
+                world.apply_rect(&painted)
+            })
     }
 
     fn size(&self, _: &LayerModel, _: f64) -> Size {
-        self.bounds.size
+        self.ranged(self.bounds).size
     }
 
     fn layout(&self, _: &LayerModel, _: f64) -> Rect {
-        if self.hidden { Rect::ZERO } else { self.bounds }
+        if self.hidden {
+            Rect::ZERO
+        } else {
+            self.ranged(self.bounds)
+        }
     }
 
     pub(crate) fn shown_bounds(&self, layers: &LayerModel, at: f64) -> Rect {
@@ -70,14 +84,14 @@ impl Geometry {
             corners: self.corners,
             ..PaintRegion::default()
         };
-        let bounds =
-            (self.clips.iter()).fold(frame.intersect(&self.window), |bounds, (depth, clip)| {
-                if bounds.is_empty() {
-                    bounds
-                } else {
-                    bounds.intersect(&self.lift(*depth, *clip, layers, at))
-                }
-            });
+        let clips = self.clips.iter();
+        let bounds = clips.fold(
+            frame.intersect(&self.window),
+            |bounds, Lead(layer, clip)| match layers.to_window(*layer, at) {
+                Some(world) if !bounds.is_empty() => bounds.intersect(&world.apply_rect(clip)),
+                _ => bounds,
+            },
+        );
         if self.occluded || bounds.is_empty() {
             return region;
         }
@@ -158,7 +172,7 @@ impl Anchor {
             if geometry.hidden {
                 return None;
             }
-            layers.origin_crossing(&geometry.steps, bounds.origin, fence, at)
+            layers.origin_crossing(geometry.lead?.0, bounds.origin, fence, at)
         });
         crossing.flatten()
     }
@@ -228,9 +242,7 @@ impl Anchor {
                 if stale {
                     tree.fill_geometry(id, geometry);
                 }
-                if let Some(rect) = within {
-                    geometry.bounds = rect;
-                }
+                geometry.range = within;
             }
             shared.size.publish(|| self.sample(Geometry::size));
             shared.layout.publish(|| self.sample(Geometry::layout));
@@ -244,30 +256,5 @@ impl Anchor {
             })
         });
         wake(crossed);
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Leader {
-    Scroll(ScrollHandle),
-    Anchor(Anchor),
-    Rect(Rect),
-}
-
-impl PropFrom<ScrollHandle> for Leader {
-    fn prop_from(handle: ScrollHandle) -> Self {
-        Leader::Scroll(handle)
-    }
-}
-
-impl PropFrom<Anchor> for Leader {
-    fn prop_from(anchor: Anchor) -> Self {
-        Leader::Anchor(anchor)
-    }
-}
-
-impl PropFrom<Rect> for Leader {
-    fn prop_from(rect: Rect) -> Self {
-        Leader::Rect(rect)
     }
 }

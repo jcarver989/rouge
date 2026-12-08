@@ -1,9 +1,9 @@
 use crate::access::{AccessOp, Live, Role, Semantics};
-use crate::anchor::{Anchor, Leader, anchor};
+use crate::anchor::{Anchor, anchor};
 use crate::animation::{Keyframes, LayerProp, LayoutTransition, Timing};
 use crate::canvas::{PaintOp, TextHit};
 use crate::clipboard::{ClipboardTarget, Pasted};
-use crate::compositor::{EffectSlot, Link, MotionId};
+use crate::compositor::{EffectSlot, Leader, Link, MotionId};
 use crate::container::{COMPACT_WIDTH, Container, InputKind, input};
 use crate::event::{
     Cursor, DragAxis, DragEvent, FileDropEvent, FocusEvent, ImeEvent, IntoChord, Key, KeyEvent,

@@ -7,6 +7,7 @@ use rouge_render::{Affine, Corners, EffectInstance, Point, Rect, Size, SurfaceId
 use rustc_hash::FxHashMap;
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter::successors;
 use std::mem::{replace, take};
 
 const RUBBER_BAND: f32 = 0.25;
@@ -483,15 +484,16 @@ impl LayerModel {
 
     pub(crate) fn origin_crossing(
         &self,
-        steps: &[(LayerId, Rect)],
+        layer: LayerId,
         origin: Point,
         fence: RectFence,
         at: f64,
     ) -> Option<f64> {
-        let mut moving = steps.iter().filter(|(id, _)| self.is_layer_moving(*id));
-        let &(mover, _) = moving.next()?;
-        let rigid = steps.iter().all(|(id, _)| {
-            self.pose(*id, at)
+        let chain = || successors(Some(layer), |id| self.layers.get(*id)?.core.parent);
+        let mut moving = chain().filter(|id| self.is_layer_moving(*id));
+        let mover = moving.next()?;
+        let rigid = chain().all(|id| {
+            self.pose(id, at)
                 .is_some_and(|pose| pose.scale == 1.0 && pose.rotate == 0.0)
         });
         let flung = self.layers.get(mover)?.core.link.is_none()
@@ -521,6 +523,10 @@ impl LayerModel {
         Some(Point::new(x, y))
     }
 
+    pub(crate) fn to_window(&self, id: LayerId, at: f64) -> Option<Affine> {
+        self.world(id, at, 0)
+    }
+
     fn world(&self, id: LayerId, at: f64, depth: u8) -> Option<Affine> {
         let mut transform = Affine::IDENTITY;
         let mut current = Some(id);
@@ -531,13 +537,6 @@ impl LayerModel {
             current = layer.core.parent;
         }
         Some(transform)
-    }
-
-    pub(crate) fn transform_rect(&self, steps: &[(LayerId, Rect)], rect: Rect, at: f64) -> Rect {
-        steps.iter().rev().fold(rect, |rect, &(layer, pivot)| {
-            self.pose(layer, at)
-                .map_or(rect, |pose| pose.transform(pivot).apply_rect(&rect))
-        })
     }
 
     pub(crate) fn motion(&self, id: MotionId, at: f64) -> Option<f32> {
@@ -1121,6 +1120,12 @@ impl LayerModel {
                 }
             }
         });
+    }
+
+    pub(crate) fn set_parent(&mut self, id: LayerId, parent: Option<LayerId>) {
+        if (self.layers.get(id)).is_some_and(|layer| layer.core.parent != parent) {
+            self.edit(id, |core| core.parent = parent);
+        }
     }
 
     pub(crate) fn rebase_frame(&mut self, id: LayerId, frame: Rect) {
