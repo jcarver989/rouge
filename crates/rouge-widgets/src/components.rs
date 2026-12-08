@@ -2,7 +2,7 @@ use crate::{
     effects::{self, RIPPLE_SECONDS, Ripple},
     icon::{Icon, IconName},
     material::{Material, MaterialExt},
-    popover::{FADED, Hint, POPPED, Tooltip, dismiss_layer, floating},
+    popover::{AnchoredOverlay, FADED, Hint, POPPED, Tooltip, dismiss_layer, floating},
     progress::spinner,
     sheet::{Detent, Presenter},
     tokens::{self, Hold, MotionScale, Pace, Space},
@@ -14,8 +14,8 @@ use crate::{
 use rouge_core::Role;
 use rouge_core::access::{Role as AccessRole, Toggled};
 use rouge_core::{
-    AnyView, Apply, BackdropBlur, BuildCx, Chord, Color, Container, Cursor, DelegateStyle, Div,
-    DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
+    Anchor, AnyView, Apply, BackdropBlur, BuildCx, Chord, Color, Container, Cursor, DelegateStyle,
+    Div, DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
     MotionProp, Path, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text, Theme,
     Timing, View, anchor, auto, canvas, component, div, dynamic, motion, pct, px, show, text, view,
 };
@@ -1406,22 +1406,25 @@ const DETAIL_HEIGHT: f32 = 12.0;
 const SWIPE_RESISTANCE: f32 = 0.2;
 const SWIPE_PROJECTION: f32 = 0.2;
 
-pub(crate) struct Backdrop {
+pub struct Backdrop {
     open: Rc<dyn Fn() -> bool>,
     align_top: bool,
+    anchor_below: Option<Anchor>,
     dismiss_outside: bool,
     on_dismiss: Callback,
     test_id: Option<Prop<String>>,
     content: Rc<dyn Fn() -> AnyView>,
 }
 
-pub(crate) fn backdrop<T: View>(
+#[component]
+pub fn backdrop<T: View>(
     open: impl Fn() -> bool + 'static,
     children: impl Fn() -> T + 'static,
 ) -> Backdrop {
     Backdrop {
         open: Rc::new(open),
         align_top: false,
+        anchor_below: None,
         dismiss_outside: true,
         on_dismiss: Callback::default(),
         test_id: None,
@@ -1430,22 +1433,27 @@ pub(crate) fn backdrop<T: View>(
 }
 
 impl Backdrop {
-    pub(crate) fn align_top(mut self) -> Self {
+    pub fn align_top(mut self) -> Self {
         self.align_top = true;
         self
     }
 
-    pub(crate) fn dismiss_outside(mut self, allow: bool) -> Self {
+    pub fn anchor_below(mut self, anchor: Anchor) -> Self {
+        self.anchor_below = Some(anchor);
+        self
+    }
+
+    pub fn dismiss_outside(mut self, allow: bool) -> Self {
         self.dismiss_outside = allow;
         self
     }
 
-    pub(crate) fn on_dismiss(mut self, on_dismiss: impl Into<Callback>) -> Self {
+    pub fn on_dismiss(mut self, on_dismiss: impl Into<Callback>) -> Self {
         self.on_dismiss = on_dismiss.into();
         self
     }
 
-    pub(crate) fn test_id<T>(mut self, id: impl IntoProp<String, T>) -> Self {
+    pub fn test_id<T>(mut self, id: impl IntoProp<String, T>) -> Self {
         self.test_id = Some(id.into_prop());
         self
     }
@@ -1456,6 +1464,7 @@ impl View for Backdrop {
         let Backdrop {
             open,
             align_top,
+            anchor_below,
             dismiss_outside,
             on_dismiss,
             test_id,
@@ -1464,27 +1473,38 @@ impl View for Backdrop {
         let scrim = move || {
             let content = content.clone();
             let panel = move || {
-                view! {
+                let panel = view! {
                     <div flex col min_h=0.0 max_h=pct(100.0) max_w=pct(100.0)
                          on_pointer_down=PointerEvent::stop_propagation>
                         {content()}
                     </div>
+                };
+                match anchor_below {
+                    Some(anchor) => AnchoredOverlay::beside(anchor).place(panel),
+                    None => panel,
                 }
             };
             let root = view! {
-                <div flex col items_center p=Space::X4 bg=Role::Scrim
-                     backdrop={BackdropBlur::new(SCRIM_BLUR)} focus_scope autofocus tab_index=-1
-                     test_id?={test_id.clone()}
+                <div flex col focus_scope autofocus tab_index=-1 test_id?={test_id.clone()}
                      on_key_down={move |event| {
                          if event.key != Key::Tab {
                              event.stop_propagation();
                          }
                      }}/>
             };
-            let root = if align_top {
-                root.justify_start().pt(tokens::MODAL_TOP_OFFSET)
+            let root = if anchor_below.is_some() {
+                root
             } else {
-                root.justify_center()
+                let root = root
+                    .items_center()
+                    .p(Space::X4)
+                    .bg(Role::Scrim)
+                    .backdrop(BackdropBlur::new(SCRIM_BLUR));
+                if align_top {
+                    root.justify_start().pt(tokens::MODAL_TOP_OFFSET)
+                } else {
+                    root.justify_center()
+                }
             };
             let root = if dismiss_outside {
                 dismiss_layer(root, move || on_dismiss.call())

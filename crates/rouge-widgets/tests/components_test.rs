@@ -3,7 +3,7 @@ use rouge_core::access::{Action, Role, Toggled};
 use rouge_core::testing::{TestError, TestResult, TestUi, TestUiBuilder, assert_near, counter};
 use rouge_core::{
     AnyView, Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Size,
-    Styled, Theme, UiPalette, View, div, show, text, view,
+    Styled, Theme, UiPalette, View, anchor, div, dynamic, show, text, view,
 };
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
@@ -1089,6 +1089,65 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
         (false, 0),
         "a scrim click dismisses and never reaches the page"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_backdrop_presents_any_panel_over_a_scrim_or_below_an_anchor_and_reports_dismissal()
+-> TestResult {
+    let (open, anchored) = (signal(true), signal(false));
+    let (dismissed, dismiss) = counter();
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        let spot = anchor();
+        let dismiss = dismiss.clone();
+        let panel = || view! { <div test_id="panel" w=120.0 h=80.0/> };
+        let shell = move || {
+            let shell = backdrop(move || open.get(), panel).on_dismiss(dismiss.clone());
+            if anchored.get() {
+                shell.anchor_below(spot)
+            } else {
+                shell.align_top()
+            }
+        };
+        view! {
+            <div size_full>
+                <div test_id="spot" absolute left=200.0 top=100.0 w=60.0 h=20.0 anchor=spot/>
+                {dynamic(shell)}
+            </div>
+        }
+    });
+    ui.run(1.0);
+    assert_ne!(ui.pixel(590, 390)?, [0; 4], "the scrim dims the page");
+    let panel = ui.rect_of("panel")?;
+    assert!((panel.center().x - 300.0).abs() < 0.5, "centred: {panel:?}");
+    assert!(panel.origin.y < 200.0, "held to the top: {panel:?}");
+    ui.click_at(panel.center().x, panel.center().y);
+    assert_eq!(dismissed.get(), 0, "a press on the panel is not outside");
+    ui.click_at(590.0, 390.0);
+    ui.press("escape");
+    assert_eq!(
+        dismissed.get(),
+        2,
+        "outside presses and escape ask to dismiss"
+    );
+
+    anchored.set(true);
+    ui.run(1.0);
+    let (panel, spot) = (ui.rect_of("panel")?, ui.rect_of("spot")?);
+    assert_eq!(panel.origin.x, spot.origin.x);
+    assert!(
+        panel.origin.y >= spot.max().y,
+        "below its anchor: {panel:?}"
+    );
+    assert_eq!(
+        ui.pixel(590, 390)?,
+        [0; 4],
+        "an anchored panel dims nothing"
+    );
+
+    open.set(false);
+    ui.run(1.0);
+    assert!(ui.rect_of("panel").is_err(), "it leaves when it closes");
     Ok(())
 }
 
