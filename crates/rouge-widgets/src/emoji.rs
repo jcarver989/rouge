@@ -16,6 +16,7 @@ use rouge_core::{
 use rouge_reactive::{
     Callback, Memo, ReadSignal, Selector, Signal, effect, memo, selector, signal, untrack,
 };
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 #[component]
@@ -138,9 +139,12 @@ impl Grid {
         self.shown.with(|(_, emoji)| row_of(emoji, row).to_vec())
     }
 
-    fn row_key(self, row: usize) -> (usize, Vec<&'static str>) {
-        let codes = self.row(row).iter().map(|emoji| emoji.as_str()).collect();
-        (row, codes)
+    fn row_revision(self, row: usize) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        for emoji in self.row(row) {
+            emoji.as_str().hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     fn step(self, key: &Key, searching: bool) -> bool {
@@ -188,7 +192,7 @@ fn emoji_grid(grid: Grid, test_id: Option<Prop<String>>) -> impl View {
             <show when={move || grid.rows() > 0} otherwise=no_results>
                 <text caption muted>{name}</text>
             </show>
-            <virtual_list rows={(move || grid.rows()).keyed(move |row| grid.row_key(row))}
+            <virtual_list rows={(move || grid.rows()).revised(move |row| grid.row_revision(row))}
                  row_height=CELL let:row handle=grid.scroll overscan=OVERSCAN
                  w=GRID_WIDTH max_h=px(GRID_HEIGHT)>
                 {grid_row(grid, row, test_id.clone())}

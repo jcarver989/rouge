@@ -75,7 +75,7 @@ pub use prop::{AnyEffect, IntoProp, Prop, PropFrom};
 pub use rouge_editor as editor;
 pub use rouge_theme::{Rgba, Role, UiPalette};
 pub use scroll::{
-    Align, Keyed, Revised, RowHeight, ScrollHandle, Scrollable, VirtualFn, VirtualItems,
+    Align, Keyed, KeyedBy, Revised, RowHeight, ScrollHandle, Scrollable, VirtualFn, VirtualItems,
     VirtualList, VirtualListHandle, VirtualSource, scroll, scroll_handle, virtual_items,
     virtual_list, virtual_list_handle, virtual_row_index,
 };

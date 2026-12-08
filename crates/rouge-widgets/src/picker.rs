@@ -15,8 +15,8 @@ use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     AnyView, BuildCx, Color, DelegateStyle, Div, Fill, IntoProp, Key, Length, Prop, ScrollHandle,
-    Scrollable, StyleDelta, Styled, View, VirtualSource, component, div, dynamic, editable, pct,
-    px, scroll, show, text, view, virtual_list, virtual_list_handle,
+    Scrollable, StyleDelta, Styled, View, VirtualItems, VirtualSource, component, div, dynamic,
+    editable, pct, px, scroll, show, text, view, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
 use rouge_theme::SelectionState;
@@ -771,7 +771,7 @@ fn results(
         }
     });
     let rows = view! {
-        <virtual_list rows={(move || entries.with(Vec::len)).keyed(move |position| (entries.with(|rows| rows[position]), revision.get()))}
+        <virtual_list rows={entries.keyed_by(|row| *row).revised(move |_| revision.get())}
              row_height=tokens::ROW_HEIGHT let:position
              measure_rows underlay=spotlight(spot, snap) handle=list max_h=list_height>
             {

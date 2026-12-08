@@ -7,12 +7,12 @@ use rouge_core::view;
 use rouge_core::{
     Align, Color, DragAxis, DragEvent, IntoProp, Point, Pose, RectFence, RowHeight, ScrollEvent,
     ScrollExtent, ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View,
-    VirtualListHandle, VirtualSource, div, dynamic, scroll, scroll_handle, show, text,
-    virtual_list, virtual_list_handle, virtual_row_index,
+    VirtualItems, VirtualListHandle, VirtualSource, div, dynamic, scroll, scroll_handle, show,
+    text, virtual_list, virtual_list_handle, virtual_row_index,
 };
 use rouge_reactive::{KeyedList, Runtime, Signal, batch, effect, keyed_list, on_cleanup, signal};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::error::Error;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -697,7 +697,7 @@ fn rows_from_a_superseded_presentation_are_not_mounted() {
     let count = signal(1);
     let mut ui = TestUi::canvas(move || {
         virtual_list(
-            (move || count.get()).keyed(|index| index),
+            (move || count.get()).keyed(|index| index, |&key| Some(key)),
             20.0,
             move |index| {
                 assert!(index < count.get_untracked());
@@ -720,7 +720,17 @@ fn keyed_rows_refresh_the_view_and_pointer_target_at_the_same_index() -> TestRes
             let replaced = replacement.get() && (index == 0 || index == 50);
             (if replaced && index == 50 { 1000 } else { index }, replaced)
         };
-        virtual_list((|| 100).keyed(identity), 20.0, move |index| {
+        let index_of = move |&(id, replaced): &(usize, bool)| {
+            let active = replacement.get();
+            match (active, id, replaced) {
+                (true, 0, true) => Some(0),
+                (true, 1000, true) => Some(50),
+                (false, 0 | 50, false) => Some(id),
+                (_, id, false) if id != 0 && id != 50 && id < 100 => Some(id),
+                _ => None,
+            }
+        };
+        virtual_list((|| 100).keyed(identity, index_of), 20.0, move |index| {
             if replacement.get_untracked() && (index == 0 || index == 50) {
                 div()
                     .size_full()
@@ -755,7 +765,7 @@ fn a_revised_row_is_built_again_under_the_key_it_keeps() -> TestResult {
     let (mounts, mount) = counter();
     let mut ui = TestUi::canvas(move || {
         let revised = move |index| if index == 0 { revision.get() } else { 0 };
-        let rows = (|| 100).keyed(|index| index).revised(revised);
+        let rows = (|| 100).revised(revised);
         virtual_list(rows, 20.0, move |index| {
             mount();
             let fresh = index == 0 && revision.get_untracked() > 0;
@@ -1415,10 +1425,13 @@ fn hidden_rows_and_zero_viewports_do_not_mount_offscreen_content() {
 fn scrolling_a_large_measured_list_only_identifies_and_mounts_nearby_rows() {
     let (identities, identify) = counter();
     let (mounts, mount) = counter();
-    let rows = (|| 100_000).keyed(move |index| {
-        identify();
-        index
-    });
+    let rows = (|| 100_000).keyed(
+        move |index| {
+            identify();
+            index
+        },
+        |&key| Some(key),
+    );
     let mut list = List::measured(rows, 20.0, move |index| {
         mount();
         div().h(if index % 2 == 0 { 20.0 } else { 24.0 })
@@ -1665,10 +1678,13 @@ fn a_large_virtual_list_builds_and_updates_without_work_for_every_row() {
         let (keys, key) = counter();
         let (estimates, estimate) = counter();
         let tall = signal(3_usize);
-        let rows = (move || count).keyed(move |index| {
-            key();
-            index
-        });
+        let rows = (move || count).keyed(
+            move |index| {
+                key();
+                index
+            },
+            |&key| Some(key),
+        );
         let height = move |index: usize| {
             estimate();
             if index == tall.get() { 40.0 } else { 20.0 }
@@ -1965,6 +1981,124 @@ fn a_scroll_handle_read_after_its_scope_is_disposed_reads_as_resting() -> TestRe
     assert!(!below.get_untracked());
     assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
     Ok(())
+}
+
+#[rouge_core::test]
+fn measured_keyed_by_rows_keep_onscreen_and_offscreen_heights_across_edits() {
+    let items = signal(
+        (0_u32..60)
+            .map(|id| {
+                let height = match id {
+                    2 => 50.0,
+                    30 => 45.0,
+                    55 => 60.0,
+                    _ => 20.0,
+                };
+                (id, height)
+            })
+            .collect::<Vec<_>>(),
+    );
+    let mut list = List::measured(items.keyed_by(|(id, _)| *id), 20.0, move |index| {
+        let height = items.with_untracked(|rows| rows[index].1);
+        div().h(height)
+    });
+    let row_height =
+        |handle: VirtualListHandle, index: usize| handle.row_top(index + 1) - handle.row_top(index);
+    assert_eq!(row_height(list.handle, 2), 50.0);
+
+    list.go(30, Align::Top);
+    assert_eq!(row_height(list.handle, 30), 45.0);
+
+    list.go(55, Align::Top);
+    assert_eq!(list.handle.top_row().get_untracked(), 55);
+    assert_eq!(row_height(list.handle, 2), 50.0);
+    assert_eq!(row_height(list.handle, 30), 45.0);
+    assert_eq!(row_height(list.handle, 55), 60.0);
+
+    items.update(|rows| {
+        rows.splice(0..0, [(100, 20.0), (101, 20.0), (102, 20.0)]);
+    });
+    assert_eq!(list.handle.top_row().get_untracked(), 58);
+    assert_eq!(row_height(list.handle, 5), 50.0);
+    assert_eq!(row_height(list.handle, 33), 45.0);
+    assert_eq!(row_height(list.handle, 58), 60.0);
+
+    items.update(|rows| {
+        rows.splice(20..20, [(200, 20.0), (201, 20.0)]);
+    });
+    assert_eq!(list.handle.top_row().get_untracked(), 60);
+    assert_eq!(row_height(list.handle, 5), 50.0);
+    assert_eq!(row_height(list.handle, 35), 45.0);
+    assert_eq!(row_height(list.handle, 60), 60.0);
+
+    items.update(|rows| {
+        rows.drain(10..14);
+    });
+    assert_eq!(list.handle.top_row().get_untracked(), 56);
+    assert_eq!(row_height(list.handle, 5), 50.0);
+    assert_eq!(row_height(list.handle, 31), 45.0);
+    assert_eq!(row_height(list.handle, 56), 60.0);
+
+    items.update(|rows| {
+        rows.retain(|(id, _)| *id % 2 == 0 || *id == 55);
+        rows.reverse();
+    });
+    let index_of = |target: u32| {
+        items.with_untracked(|rows| {
+            rows.iter()
+                .position(|(id, _)| *id == target)
+                .expect("target row remains")
+        })
+    };
+    let (at_2, at_30, at_55) = (index_of(2), index_of(30), index_of(55));
+    assert_eq!(list.handle.top_row().get_untracked(), at_55);
+    assert_eq!(row_height(list.handle, at_2), 50.0);
+    assert_eq!(row_height(list.handle, at_30), 45.0);
+    assert_eq!(row_height(list.handle, at_55), 60.0);
+}
+
+#[test]
+fn prepending_to_a_large_measured_keyed_by_list_is_constant_work_and_keeps_anchor_and_heights() {
+    let [small, large] = [1_000_usize, 100_000].map(|count| {
+        let _rt = Runtime::new().enter();
+        let keys = signal((0..count).collect::<VecDeque<_>>());
+        let reads = Rc::new(Cell::new(0_u64));
+        let counted = reads.clone();
+        let rows = keys.keyed_by(move |key| {
+            counted.set(counted.get() + 1);
+            *key
+        });
+        let mut list = List::measured(rows, 20.0, move |index| {
+            let key = keys.with_untracked(|rows| rows[index]);
+            let height = if key == count / 2 { 45.0 } else { 20.0 };
+            div().h(height)
+        });
+        list.go(count / 2, Align::Top);
+        list.ui.advance(0.0);
+        assert_eq!(list.handle.top_row().get_untracked(), count / 2);
+        let anchor_height = list.handle.row_top(count / 2 + 1) - list.handle.row_top(count / 2);
+        assert_eq!(anchor_height, 45.0);
+
+        let before_reads = reads.get();
+        let before_reactive = list.ui.stats().reactive;
+        for added in 0..5 {
+            keys.update(|rows| rows.push_front(count + added));
+            let expected_index = count / 2 + added + 1;
+            assert_eq!(list.handle.top_row().get_untracked(), expected_index);
+            assert_eq!(
+                list.handle.row_top(expected_index + 1) - list.handle.row_top(expected_index),
+                45.0
+            );
+        }
+        let delta_reads = reads.get() - before_reads;
+        let delta_reactive = list.ui.stats().reactive - before_reactive;
+        (delta_reads, delta_reactive)
+    });
+    assert!(
+        large.0 < 1_000 && small.0 < 1_000,
+        "key reads on prepend are O(1): {small:?} vs {large:?}"
+    );
+    assert_eq!(small.1, large.1);
 }
 
 fn follow_fenced(
@@ -2307,14 +2441,25 @@ fn coast_rows(
 fn a_following_list_keeps_following_when_rows_are_inserted_before_a_measured_footer() {
     use rouge_core::VirtualSource;
     let (items, following) = (signal(3_usize), signal(true));
+    let handle = virtual_list_handle();
     let mut ui = TestUiBuilder::default().size(100.0, 200.0).build(move || {
-        let rows = (move || items.get() + 1).keyed(move |index| {
-            if index == items.get() {
-                usize::MAX
-            } else {
-                index
-            }
-        });
+        let rows = (move || items.get() + 1).keyed(
+            move |index| {
+                if index == items.get() {
+                    usize::MAX
+                } else {
+                    index
+                }
+            },
+            move |&key| {
+                let end = items.get();
+                if key == usize::MAX {
+                    Some(end)
+                } else {
+                    (key < end).then_some(key)
+                }
+            },
+        );
         virtual_list(rows, 20.0, move |index| {
             let footer = index == items.get_untracked();
             div()
@@ -2326,12 +2471,19 @@ fn a_following_list_keeps_following_when_rows_are_inserted_before_a_measured_foo
                 .h(if footer { 100.0 } else { 30.0 })
         })
         .measure_rows()
+        .handle(handle)
         .follow_end(following)
         .size_full()
     });
     ui.advance(0.0);
     for turn in 0..20 {
         items.update(|items| *items += 2);
+        let end = items.get_untracked();
+        assert_eq!(
+            handle.row_top(end + 1) - handle.row_top(end),
+            100.0,
+            "turn {turn}: the measured footer keeps its height immediately across insertions"
+        );
         ui.advance(0.0);
         ui.advance(0.0);
         assert!(

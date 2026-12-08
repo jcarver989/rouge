@@ -182,29 +182,60 @@ impl<T: VirtualSource> Source<T> {
         fit(height, self.minimum)
     }
 
-    fn relocate(&self, index: usize, key: &Entry<T>) -> Option<usize> {
-        if self.key(index).as_ref() == Some(key) {
-            return Some(index);
+    fn relocate_with(
+        &self,
+        index: usize,
+        key: &Entry<T>,
+        shift: &mut isize,
+        delta: isize,
+    ) -> Option<usize> {
+        let mut tested = [None; 3];
+        let mut count = 0;
+        for offset in [*shift, 0, delta] {
+            let Some(candidate) = index.checked_add_signed(offset) else {
+                continue;
+            };
+            if tested[..count].contains(&Some(candidate)) {
+                continue;
+            }
+            tested[count] = Some(candidate);
+            count += 1;
+            if self.key(candidate).as_ref() == Some(key) {
+                *shift = offset;
+                return Some(candidate);
+            }
         }
         let found = self.data.index_of(&key.0)?;
-        (self.key(found).as_ref() == Some(key)).then_some(found)
+        if tested[..count].contains(&Some(found)) {
+            return None;
+        }
+        (self.key(found).as_ref() == Some(key)).then(|| {
+            *shift = found.cast_signed() - index.cast_signed();
+            found
+        })
     }
 
-    fn anchor(&self, index: usize, resized: bool) -> Option<usize> {
+    fn anchor(&self, index: usize, resized: bool, delta: isize) -> Option<usize> {
         let window = self.items.get_untracked();
         let split = window.partition_point(|(at, _)| *at < index);
         let (before, after) = window.split_at(split);
-        if let Some((at, key)) = after.first().filter(|(at, _)| *at == index) {
-            let found = self.relocate(*at, key);
+        let mut shift = 0;
+        let rest = if let Some((at, key)) = after.first().filter(|(at, _)| *at == index) {
+            let found = self.relocate_with(*at, key, &mut shift, delta);
             if found.is_some() || !resized {
                 return found.or(Some(index));
             }
-        }
-        let mut candidates = after.iter().chain(before.iter().rev());
-        candidates.find_map(|(at, key)| self.relocate(*at, key))
+            &after[1..]
+        } else {
+            after
+        };
+        let mut candidates = rest.iter().chain(before.iter().rev());
+        candidates.find_map(|(at, key)| self.relocate_with(*at, key, &mut shift, delta))
     }
 
-    fn rebuild(&self, count: usize, height: RowHeight, resized: bool) {
+    fn rebuild(&self, count: usize, height: RowHeight, before: Option<usize>) {
+        let resized = before.is_some_and(|before| before != count);
+        let delta = count.cast_signed() - before.unwrap_or(count).cast_signed();
         *self.height.borrow_mut() = height;
         let estimates: Vec<f32> = untrack(|| match &*self.height.borrow() {
             RowHeight::Uniform(_) => Vec::new(),
@@ -221,10 +252,12 @@ impl<T: VirtualSource> Source<T> {
         for (index, height) in estimates.into_iter().enumerate() {
             next.set(index, height);
         }
-        let carried = take(&mut *self.measured.borrow_mut());
+        let mut carried: Vec<_> = take(&mut *self.measured.borrow_mut()).into_iter().collect();
+        carried.sort_unstable_by_key(|(_, (index, _))| *index);
+        let mut shift = 0;
         let carried: FxHashMap<_, _> = (carried.into_iter())
             .filter_map(|(key, (index, height))| {
-                let target = self.relocate(index, &key)?;
+                let target = self.relocate_with(index, &key, &mut shift, delta)?;
                 next.set(target, height);
                 Some((key, (target, height)))
             })
@@ -232,7 +265,7 @@ impl<T: VirtualSource> Source<T> {
         *self.measured.borrow_mut() = carried;
         self.rows.update(
             self.scroll,
-            |index| self.anchor(index, resized),
+            |index| self.anchor(index, resized, delta),
             |current| {
                 *current = next;
                 true
@@ -281,10 +314,7 @@ pub(super) fn follow_rows<T: VirtualSource>(source: Rc<Source<T>>, row_height: P
     effect(move || {
         let (count, height) = (rows.count.get(), heights.get());
         structure.get();
-        let resized = previous
-            .replace(count)
-            .is_some_and(|before| before != count);
-        rows.rebuild(count, height, resized);
+        rows.rebuild(count, height, previous.replace(count));
     });
     effect(move || {
         let height = row_height.get();

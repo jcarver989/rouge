@@ -345,7 +345,7 @@ fn two_texts() -> impl View {
 fn rows(list: VirtualListHandle, revision: Signal<u64>) -> impl View {
     div().h(LIST_HEIGHT).w_full().child(
         virtual_list(
-            (|| ROWS).keyed(move |row| (row, revision.get())),
+            (|| ROWS).revised(move |_| revision.get()),
             ROW_HEIGHT,
             |row| {
                 div()

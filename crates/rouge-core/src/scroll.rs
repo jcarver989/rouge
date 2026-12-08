@@ -27,7 +27,7 @@ mod source;
 use heights::Heights;
 use rows::{Rows, Source, follow_rows};
 pub use source::{
-    Keyed, Revised, RowHeight, VirtualFn, VirtualItems, VirtualSource, virtual_items,
+    Keyed, KeyedBy, Revised, RowHeight, VirtualFn, VirtualItems, VirtualSource, virtual_items,
 };
 
 const OVERSCAN: usize = 8;

@@ -537,8 +537,7 @@ fn row_identity_prepend(bench: &mut Bench) -> Outcome {
     let (keys, handle) = bench.mount(|| {
         let keys = signal((0..count).collect::<VecDeque<_>>());
         let handle = virtual_list_handle();
-        let rows =
-            (move || keys.with(VecDeque::len)).keyed(move |index| keys.with(|keys| keys[index]));
+        let rows = keys.keyed_by(|key| *key);
         let view = virtual_list(rows, ROW_HEIGHT, move |index| {
             let key = keys.with_untracked(|keys| keys[index]);
             div().size_full().child(text(format!("Message {key}")))
@@ -550,6 +549,11 @@ fn row_identity_prepend(bench: &mut Bench) -> Outcome {
     bench.setup(|_| handle.scroll_to_row(count / 2, Align::Top))?;
     bench.warm_up(|_, _| {})?;
     for added in 0..100 {
+        let top = handle.top_row().get_untracked();
+        assert_eq!(
+            keys.with_untracked(|keys| keys.get(top).copied()),
+            Some(count / 2)
+        );
         bench.measure(|_| keys.update(|keys| keys.push_front(count + added)))?;
     }
     Ok(())
