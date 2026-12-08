@@ -524,15 +524,26 @@ impl LayerModel {
     }
 
     pub(crate) fn to_window(&self, id: LayerId, at: f64) -> Option<Affine> {
-        self.world(id, at, 0)
+        self.world(id, at, 0, false)
     }
 
-    fn world(&self, id: LayerId, at: f64, depth: u8) -> Option<Affine> {
+    fn world(&self, id: LayerId, at: f64, depth: u8, resting: bool) -> Option<Affine> {
         let mut transform = Affine::IDENTITY;
         let mut current = Some(id);
         while let Some(layer_id) = current {
             let layer = self.layers.get(layer_id)?;
-            let pose = self.posed(layer_id, layer, at, depth).pose;
+            let mut pose = self.posed(layer_id, layer, at, depth).pose;
+            if resting && !layer.core.exiting {
+                let rest = |prop: LayerProp, value: f32| {
+                    let key = Key::Layer(layer_id, Channel::Prop(prop));
+                    match self.tracks.get(&key) {
+                        Some(Track::Curve(_)) => layer.core.props[prop as usize],
+                        _ => value,
+                    }
+                };
+                pose.scale = rest(LayerProp::Scale, pose.scale);
+                pose.rotate = rest(LayerProp::Rotate, pose.rotate);
+            }
             transform = transform.then(&layer.local(&pose));
             current = layer.core.parent;
         }
@@ -656,17 +667,25 @@ impl LayerModel {
             let scroll = self.scroll_offset(source, at);
             return scroll.map_or(Point::ZERO, |scroll| link.scrolled(scroll));
         }
-        let local = (layer.core.parent)
-            .and_then(|id| self.world(id, at, depth + 1))
-            .unwrap_or(Affine::IDENTITY)
-            .inverse()
-            .unwrap_or(Affine::IDENTITY);
+        let parent = |resting| {
+            (layer.core.parent)
+                .and_then(|id| self.world(id, at, depth + 1, resting))
+                .unwrap_or(Affine::IDENTITY)
+        };
+        let inverse = |world: Affine| world.inverse().unwrap_or(Affine::IDENTITY);
+        let (posed, resting) = (parent(false), parent(true));
         let target = self
-            .world(source, at, depth + 1)
+            .world(source, at, depth + 1, false)
             .map(|world| world.apply_rect(&rect));
-        let target = local.apply_rect(&target.unwrap_or(Rect::ZERO));
+        let target = inverse(resting).apply_rect(&target.unwrap_or(Rect::ZERO));
         let frame = layer.core.frame.unwrap_or_default();
-        link.origin(target, frame.size) - frame.origin
+        let origin = link.origin(target, frame.size);
+        let origin = if posed == resting {
+            origin
+        } else {
+            inverse(posed).apply(resting.apply(origin))
+        };
+        origin - frame.origin
     }
 
     fn values(

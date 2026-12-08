@@ -262,6 +262,32 @@ fn popover_keeps_its_preferred_side_when_it_only_needs_to_shift() -> TestResult 
 }
 
 #[rouge_core::test]
+fn a_popover_held_at_the_window_edge_opens_where_it_rests() -> TestResult {
+    let open = signal(false);
+    let mut ui = builder().build(move || {
+        let panel = || div().test_id("panel").w(80.0).h(60.0);
+        viewport().child(
+            popover(open, trigger().size(20.0), panel)
+                .material(Material::Bare)
+                .absolute()
+                .right(0.0)
+                .top(100.0),
+        )
+    });
+    open.set(true);
+    ui.advance(0.0);
+    ui.advance(FRAME);
+    assert!(ui.is_animating());
+    let opening = ui.rect_of("panel")?.origin;
+    ui.run(0.6);
+    let resting = ui.rect_of("panel")?;
+    assert_eq!(resting.max().x, ui.rect_of("viewport")?.max().x);
+    let drift = (opening.x - resting.origin.x).hypot(opening.y - resting.origin.y);
+    assert!(drift < 0.01, "it appears in place, {drift} away");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn an_oversized_popover_scrolls_on_the_roomier_side_and_returns_below_after_resize() -> TestResult {
     let (open, clicked) = (signal(true), signal(false));
     let mut ui = builder().build(move || {
