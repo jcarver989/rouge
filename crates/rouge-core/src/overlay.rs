@@ -43,8 +43,8 @@ impl Placement {
         gap: f32,
         avoid: &[Rect],
     ) -> Placed {
-        let space = Space::new(self, target, within, gap);
-        let preferred = space.placed(measured, space.prefers_after(measured));
+        let place = |side: Placement, forced| side.place(forced, target, measured, within, gap);
+        let preferred = place(self, false);
         let clear = |placed: &Placed| {
             let panel = Rect {
                 origin: placed.origin(target),
@@ -66,13 +66,9 @@ impl Placement {
                 && origin.x + measured.width <= within.width
                 && origin.y + measured.height <= within.height
         };
-        let sides = self.fallbacks().into_iter().map(|side| {
-            let space = Space::new(side, target, within, gap);
-            space.placed(measured, space.after_first)
-        });
-        let stepped = sides
-            .into_iter()
-            .find(|placed| inside(placed) && clear(placed));
+        let sides = [self, self.flip(), self.turn(), self.turn().flip()];
+        let mut placed = sides.into_iter().map(|side| place(side, true));
+        let stepped = placed.find(|placed| inside(placed) && clear(placed));
         Placed {
             max_size: preferred.max_size,
             safe: RectFence::at(target.origin),
@@ -80,14 +76,84 @@ impl Placement {
         }
     }
 
-    fn fallbacks(self) -> [Placement; 4] {
+    fn vertical(self) -> bool {
+        matches!(self, Placement::Below | Placement::Above)
+    }
+
+    fn after(self) -> bool {
+        matches!(self, Placement::Below | Placement::Right)
+    }
+
+    fn flip(self) -> Self {
         match self {
-            Placement::Below => [Self::Below, Self::Above, Self::Right, Self::Left],
-            Placement::Above => [Self::Above, Self::Below, Self::Right, Self::Left],
-            Placement::Right => [Self::Right, Self::Left, Self::Below, Self::Above],
-            Placement::Left => [Self::Left, Self::Right, Self::Below, Self::Above],
+            Placement::Below => Placement::Above,
+            Placement::Above => Placement::Below,
+            Placement::Right => Placement::Left,
+            Placement::Left => Placement::Right,
         }
     }
+
+    fn turn(self) -> Self {
+        if self.vertical() {
+            Placement::Right
+        } else {
+            Placement::Below
+        }
+    }
+
+    fn place(self, forced: bool, target: Rect, measured: Size, within: Size, gap: f32) -> Placed {
+        let (vertical, first) = (self.vertical(), self.after());
+        let (start, _) = axes(vertical, (target.origin.x, target.origin.y));
+        let (length, _) = axes(vertical, (target.size.width, target.size.height));
+        let (main, cross) = axes(vertical, (measured.width, measured.height));
+        let (extent, across) = axes(vertical, (within.width, within.height));
+        let before = (start - gap).clamp(0.0, extent);
+        let room = extent - (start + length + gap).clamp(0.0, extent);
+        let limit = before.max(room).floor();
+        let after = if forced {
+            first
+        } else if first {
+            main <= room || room >= before
+        } else {
+            main > before && room > before
+        };
+        let (shift, low) = if after {
+            (length + gap, 0.0)
+        } else {
+            (-gap - main, -main)
+        };
+        let (fits, free) = (main.ceil(), extent - length - gap);
+        let span = match (after, first) {
+            (true, true) => SpanFence::below(free - fits),
+            (true, false) => SpanFence::below((free - fits).min((main + gap).next_down())),
+            (false, false) => SpanFence::above(fits + gap),
+            (false, true) => SpanFence::above((fits + gap).max((free - main).next_up())),
+        };
+        let settled = if main < limit && span.contains(start) {
+            span
+        } else {
+            SpanFence::between(start, start)
+        };
+        let (x, y) = axes(vertical, (shift, 0.0));
+        let (left, top) = axes(vertical, (low, 0.0));
+        let (width, height) = axes(vertical, (extent, (across - cross).max(0.0)));
+        let (max_width, max_height) = axes(vertical, (limit, across.floor()));
+        let (safe_x, safe_y) = axes(vertical, (settled, SpanFence::OPEN));
+        Placed {
+            side: if after == first { self } else { self.flip() },
+            offset: Point::new(x, y),
+            within: Rect::new(left, top, width, height),
+            max_size: Size::new(max_width, max_height),
+            safe: RectFence {
+                x: safe_x,
+                y: safe_y,
+            },
+        }
+    }
+}
+
+fn axes<T>(vertical: bool, (a, b): (T, T)) -> (T, T) {
+    if vertical { (b, a) } else { (a, b) }
 }
 
 fn keep_clear(safe: RectFence, target: Point, panel: Point, size: Size, page: &Rect) -> RectFence {
@@ -112,135 +178,4 @@ fn keep_clear(safe: RectFence, target: Point, panel: Point, size: Size, page: &R
         _ => RectFence::vertical(SpanFence::above(target.y - room)),
     };
     safe.intersect(limit)
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct Space {
-    horizontal: bool,
-    after_first: bool,
-    main_extent: f32,
-    cross_extent: f32,
-    start: f32,
-    length: f32,
-    gap: f32,
-}
-
-impl Space {
-    fn new(placement: Placement, anchor: Rect, window: Size, gap: f32) -> Self {
-        let horizontal = matches!(placement, Placement::Left | Placement::Right);
-        let (start, length, main_extent, cross_extent) = if horizontal {
-            (
-                anchor.origin.x,
-                anchor.size.width,
-                window.width,
-                window.height,
-            )
-        } else {
-            (
-                anchor.origin.y,
-                anchor.size.height,
-                window.height,
-                window.width,
-            )
-        };
-        Self {
-            horizontal,
-            after_first: matches!(placement, Placement::Below | Placement::Right),
-            main_extent,
-            cross_extent,
-            start,
-            length,
-            gap,
-        }
-    }
-
-    fn before(self) -> f32 {
-        (self.start - self.gap).clamp(0.0, self.main_extent)
-    }
-
-    fn after(self) -> f32 {
-        (self.start + self.length + self.gap).clamp(0.0, self.main_extent)
-    }
-
-    fn split(self, size: Size) -> (f32, f32) {
-        if self.horizontal {
-            (size.width, size.height)
-        } else {
-            (size.height, size.width)
-        }
-    }
-
-    fn join<T>(self, main: T, cross: T) -> (T, T) {
-        if self.horizontal {
-            (main, cross)
-        } else {
-            (cross, main)
-        }
-    }
-
-    fn limit(self) -> f32 {
-        self.before().max(self.main_extent - self.after()).floor()
-    }
-
-    fn prefers_after(self, size: Size) -> bool {
-        let (main_size, _) = self.split(size);
-        let (before, after_space) = (self.before(), self.main_extent - self.after());
-        if self.after_first {
-            main_size <= after_space || after_space >= before
-        } else {
-            main_size > before && after_space > before
-        }
-    }
-
-    fn placed(self, panel: Size, after: bool) -> Placed {
-        let (main_size, cross_size) = self.split(panel);
-        let (shift, low) = if after {
-            (self.length + self.gap, 0.0)
-        } else {
-            (-self.gap - main_size, -main_size)
-        };
-        let (x, y) = self.join(shift, 0.0);
-        let (left, top) = self.join(low, 0.0);
-        let (width, height) =
-            self.join(self.main_extent, (self.cross_extent - cross_size).max(0.0));
-        let side = match (self.horizontal, after) {
-            (false, true) => Placement::Below,
-            (false, false) => Placement::Above,
-            (true, true) => Placement::Right,
-            (true, false) => Placement::Left,
-        };
-        let (max_w, max_h) = self.join(self.limit(), self.cross_extent.floor());
-        let (safe_x, safe_y) = self.join(self.settled(main_size, after), SpanFence::OPEN);
-        Placed {
-            side,
-            offset: Point::new(x, y),
-            within: Rect::new(left, top, width, height),
-            max_size: Size::new(max_w, max_h),
-            safe: RectFence {
-                x: safe_x,
-                y: safe_y,
-            },
-        }
-    }
-
-    fn settled(self, main_size: f32, after: bool) -> SpanFence {
-        let still = SpanFence::between(self.start, self.start);
-        if main_size >= self.limit() {
-            return still;
-        }
-        let (fits, room) = (main_size.ceil(), self.main_extent - self.length - self.gap);
-        let span = match (after, self.after_first) {
-            (true, true) => SpanFence::below(room - fits),
-            (true, false) => {
-                SpanFence::below((room - fits).min((main_size + self.gap).next_down()))
-            }
-            (false, false) => SpanFence::above(fits + self.gap),
-            (false, true) => SpanFence::above((fits + self.gap).max((room - main_size).next_up())),
-        };
-        if span.contains(self.start) {
-            span
-        } else {
-            still
-        }
-    }
 }
