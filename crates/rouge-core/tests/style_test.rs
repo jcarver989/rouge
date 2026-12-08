@@ -2,10 +2,23 @@ use rouge_core::Corners;
 use rouge_core::testing::{BLUE, GREEN, RED, TestResult, TestUi, TestUiBuilder};
 use rouge_core::view;
 use rouge_core::{
-    Color, Palette, Point, Rect, Size, Styled, Theme, UiPalette, div, dynamic, editable, rich_text,
-    text,
+    Color, Declaration, LayerProp, Palette, Point, Prop, Rect, Size, Styled, Theme, UiPalette, div,
+    dynamic, editable, rich_text, text,
 };
 use rouge_reactive::{provide_context, signal};
+
+#[rouge_core::test]
+fn a_pose_declaration_for_a_prop_outside_the_pose_is_ignored() -> TestResult {
+    let mut ui = TestUi::new(|| {
+        let posed = LayerProp::ALL.into_iter().fold(div(), |view, prop| {
+            view.declare(Prop::Static(Declaration::Pose(prop, prop.initial())))
+        });
+        div().child(posed.test_id("box").w(40.0).h(20.0))
+    });
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("box")?.size, Size::new(40.0, 20.0));
+    Ok(())
+}
 
 #[rouge_core::test]
 fn ten_props_changed_in_one_batch_resolve_the_element_once() -> TestResult {

@@ -352,10 +352,10 @@ impl Tree {
                 };
                 layer.bound &= !bit;
                 let layer = layer.id;
-                self.elements[id].style.pose[prop as usize] = value;
+                self.elements[id].style.pose(prop, value);
                 let shown = self.varied_pose(id, prop).unwrap_or(value);
                 if let Some(resolved) = self.elements[id].resolved.as_deref_mut() {
-                    resolved.pose[prop as usize] = shown;
+                    resolved.pose(prop, shown);
                 }
                 self.layers.write().set_prop(layer, prop, shown, true);
                 self.release_at_rest(id);

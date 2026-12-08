@@ -315,8 +315,20 @@ impl Style {
             Declaration::Rounded(radii) => self.corner_radii = *radii,
             Declaration::Shadows(shadows) => self.shadows = Rc::clone(shadows),
             Declaration::Invisible(invisible) => self.invisible = *invisible,
-            Declaration::Pose(prop, value) => self.pose[*prop as usize] = *value,
+            Declaration::Pose(prop, value) => {
+                self.pose(*prop, *value);
+            }
             _ => {}
+        }
+    }
+
+    pub(crate) fn pose(&mut self, prop: LayerProp, value: f32) -> bool {
+        match self.pose.get_mut(prop as usize) {
+            Some(slot) => {
+                *slot = value;
+                true
+            }
+            None => false,
         }
     }
 
