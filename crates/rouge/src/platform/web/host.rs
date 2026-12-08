@@ -32,7 +32,8 @@ use web_sys::{
 use web_time::Instant;
 use wgpu::util::new_instance_with_webgpu_detection;
 use wgpu::{
-    Backends, Device, DeviceLostReason, Instance, InstanceDescriptor, Surface, SurfaceTarget,
+    Backends, Device, DeviceLostReason, Error as UncapturedError, Instance, InstanceDescriptor,
+    Surface, SurfaceTarget,
 };
 
 const CANVAS_STYLE: &str = "display:block;touch-action:none;outline:none;\
@@ -46,16 +47,25 @@ type Slot = Rc<OnceCell<Weak<Host>>>;
 thread_local! {
     static HOSTS: RefCell<Vec<(u64, Weak<Host>)>> = const { RefCell::new(Vec::new()) };
     static NEXT_HOST: Cell<u64> = const { Cell::new(0) };
-    static GPU: RefCell<Option<(u64, Instance, Gpu)>> = const { RefCell::new(None) };
-    static LINKING: Cell<bool> = const { Cell::new(false) };
+    static SHARED: RefCell<SharedGpu> = const {
+        RefCell::new(SharedGpu {
+            gpu: None,
+            link: Link::Idle,
+        })
+    };
+}
+
+struct SharedGpu {
+    gpu: Option<(u64, Instance, Gpu)>,
+    link: Link,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Connection {
-    Live(u64),
-    Restoring,
-    Lost,
-    Connecting(u64),
+enum Link {
+    Idle,
+    Running,
+    Abandoned,
+    Failed,
 }
 
 fn next_id() -> u64 {
@@ -211,8 +221,8 @@ async fn link(
     warmup: &Warmup,
 ) -> Result<(u64, Gpu, Surface<'static>), AppError> {
     let target = SurfaceTarget::Canvas(canvas.clone());
-    let cached = GPU.with_borrow(Clone::clone);
-    let existing_id = cached
+    let cached = SHARED.with_borrow(|shared| shared.gpu.clone());
+    let existing = cached
         .as_ref()
         .map(|(id, _, gpu)| (*id, gpu.device.clone()));
     let mut shared = cached.map(|(_, instance, gpu)| (instance, gpu));
@@ -221,38 +231,23 @@ async fn link(
         descriptor.backends = backends;
         new_instance_with_webgpu_detection(descriptor).await
     };
-    let connected = connect(&mut shared, instance, target, warmup).await;
-    let device_id = match &connected {
-        Ok((gpu, _)) => match &existing_id {
-            Some((id, device)) if *device == gpu.device => *id,
-            _ => {
-                let id = next_id();
-                watch_device(id, &gpu.device);
-                id
-            }
-        },
-        Err(_) => existing_id.map_or(0, |(id, _)| id),
+    let (gpu, surface) = connect(&mut shared, instance, target, warmup).await?;
+    let device = match existing {
+        Some((id, device)) if device == gpu.device => id,
+        _ => {
+            let id = next_id();
+            watch_device(id, &gpu.device);
+            id
+        }
     };
-    if let Some((instance, gpu)) = shared {
-        GPU.with_borrow_mut(|slot| {
-            if slot.is_none() {
-                *slot = Some((device_id, instance, gpu));
+    if let Some((instance, cached)) = shared {
+        SHARED.with_borrow_mut(|slot| {
+            if slot.gpu.is_none() && slot.link != Link::Abandoned {
+                slot.gpu = Some((device, instance, cached));
             }
         });
     }
-    connected.map(|(gpu, surface)| (device_id, gpu, surface))
-}
-
-fn reconnect_waiting() {
-    let waiting = HOSTS.with_borrow(|hosts| {
-        hosts
-            .iter()
-            .filter_map(|(_, host)| host.upgrade())
-            .find(|host| host.connection.get() == Connection::Lost)
-    });
-    if let Some(host) = waiting {
-        host.reconnect();
-    }
+    Ok((device, gpu, surface))
 }
 
 fn hosts_for(device: u64) -> Vec<Rc<Host>> {
@@ -260,7 +255,7 @@ fn hosts_for(device: u64) -> Vec<Rc<Host>> {
         hosts
             .iter()
             .filter_map(|(_, host)| host.upgrade())
-            .filter(|host| host.connection.get() == Connection::Live(device))
+            .filter(|host| host.device.get() == Some(device))
             .collect()
     })
 }
@@ -271,23 +266,87 @@ fn watch_device(id: u64, device: &Device) {
             return;
         }
         warn(&format!("the GPU device was lost: {message}"));
-        unshare(id);
+        evict(Some(id));
         for host in hosts_for(id) {
-            host.lose(Connection::Lost);
-            host.reconnect();
+            host.lose();
         }
+        recover();
     });
     device.on_uncaptured_error(Arc::new(move |error| {
         let hosts = hosts_for(id);
-        let lost = hosts.is_empty() || hosts.iter().any(|host| host.lost());
-        assert!(lost, "wgpu error: {error}");
+        if hosts.is_empty() || hosts.iter().any(|host| host.context_lost()) {
+            return;
+        }
+        let message = format!("wgpu error: {error}");
+        let bug = matches!(error, UncapturedError::Validation { .. });
+        assert!(!(bug && cfg!(debug_assertions)), "{message}");
+        warn(&message);
     }));
 }
 
-fn unshare(device: u64) {
-    GPU.with_borrow_mut(|shared| {
-        if shared.as_ref().is_some_and(|(id, ..)| *id == device) {
-            *shared = None;
+fn evict(device: Option<u64>) {
+    let forgotten = SHARED.with_borrow_mut(|shared| {
+        if shared.link == Link::Running {
+            shared.link = Link::Abandoned;
+        }
+        shared.gpu.take_if(|(id, ..)| Some(*id) == device)
+    });
+    drop(forgotten);
+}
+
+fn recover() {
+    SHARED.with_borrow_mut(|shared| {
+        if shared.link == Link::Failed {
+            shared.link = Link::Idle;
+        }
+    });
+    relink();
+}
+
+fn relink() {
+    if SHARED.with_borrow(|shared| shared.link != Link::Idle) {
+        return;
+    }
+    let waiting = HOSTS.with_borrow(|hosts| {
+        hosts
+            .iter()
+            .filter_map(|(_, host)| host.upgrade())
+            .find(|host| host.linkable() && !host.document.hidden())
+    });
+    let Some(waiting) = waiting else { return };
+    SHARED.with_borrow_mut(|shared| shared.link = Link::Running);
+    let (id, canvas, backends, warmup) = (
+        waiting.id,
+        waiting.canvas.clone(),
+        waiting.backends,
+        waiting.warmup.clone(),
+    );
+    spawn_local(async move {
+        let linked = link(&canvas, backends, &warmup).await;
+        let finished = SHARED.with_borrow_mut(|shared| replace(&mut shared.link, Link::Idle));
+        let mut failed = false;
+        if let Some(host) = host(id).filter(|host| finished == Link::Running && host.linkable()) {
+            host.update(|host, state| {
+                match linked.and_then(|(device, gpu, surface)| {
+                    state.driver.reconnect(&gpu, surface)?;
+                    Ok(device)
+                }) {
+                    Ok(device) => {
+                        host.warmed.set(false);
+                        host.resized.set(true);
+                        host.device.set(Some(device));
+                    }
+                    Err(error) => {
+                        warn(&format!("could not reconnect to the GPU: {error}"));
+                        failed = true;
+                    }
+                }
+            });
+        }
+        if failed {
+            SHARED.with_borrow_mut(|shared| shared.link = Link::Failed);
+        } else {
+            relink();
         }
     });
 }
@@ -422,7 +481,7 @@ struct Host {
     observer: ResizeObserver,
     backends: Backends,
     warmup: Warmup,
-    connection: Cell<Connection>,
+    device: Cell<Option<u64>>,
     _measured: Closure<dyn FnMut(Array)>,
     _listeners: Vec<Listener>,
 }
@@ -547,7 +606,7 @@ impl Host {
             observer,
             backends,
             warmup: warmup.clone(),
-            connection: Cell::new(Connection::Live(device)),
+            device: Cell::new(Some(device)),
             _measured: measured,
             _listeners: listeners,
         });
@@ -892,15 +951,19 @@ impl Host {
         state.driver.ui().set_visible(visible);
         if visible {
             self.resized.set(true);
-            self.reconnect();
+            recover();
         }
     }
 
     fn live(&self) -> bool {
-        matches!(self.connection.get(), Connection::Live(..))
+        self.device.get().is_some()
     }
 
-    fn lost(&self) -> bool {
+    fn linkable(&self) -> bool {
+        !self.live() && !self.context_lost()
+    }
+
+    fn context_lost(&self) -> bool {
         self.canvas
             .get_context("webgl2")
             .ok()
@@ -913,64 +976,19 @@ impl Host {
         match event.type_().as_str() {
             "webglcontextlost" => {
                 event.prevent_default();
-                self.lose(Connection::Restoring);
+                self.lose();
             }
-            "webglcontextrestored" if self.connection.get() == Connection::Restoring => {
-                self.connection.set(Connection::Lost);
-                self.reconnect();
-            }
+            "webglcontextrestored" => recover(),
             _ => {}
         }
     }
 
-    fn lose(&self, connection: Connection) {
-        if let Connection::Live(device) = self.connection.replace(connection) {
-            unshare(device);
-        }
+    fn lose(&self) {
+        evict(self.device.take());
         if let Some(frame) = self.frame.take() {
             let _ = self.window.cancel_animation_frame(frame);
         }
         wake(self.id);
-    }
-
-    fn reconnect(&self) {
-        if self.connection.get() != Connection::Lost || LINKING.get() {
-            return;
-        }
-        let attempt = next_id();
-        self.connection.set(Connection::Connecting(attempt));
-        LINKING.set(true);
-        let (id, canvas, backends, warmup) = (
-            self.id,
-            self.canvas.clone(),
-            self.backends,
-            self.warmup.clone(),
-        );
-        spawn_local(async move {
-            let linked = link(&canvas, backends, &warmup).await;
-            LINKING.set(false);
-            if let Some(host) =
-                host(id).filter(|host| host.connection.get() == Connection::Connecting(attempt))
-            {
-                host.update(|host, state| {
-                    match linked.and_then(|(device, gpu, surface)| {
-                        state.driver.reconnect(&gpu, surface)?;
-                        Ok(device)
-                    }) {
-                        Ok(device) => {
-                            host.warmed.set(false);
-                            host.resized.set(true);
-                            host.connection.set(Connection::Live(device));
-                        }
-                        Err(error) => {
-                            warn(&format!("could not reconnect to the GPU: {error}"));
-                            host.connection.set(Connection::Lost);
-                        }
-                    }
-                });
-            }
-            reconnect_waiting();
-        });
     }
 
     fn leave(state: &mut State, event: &Event) {

@@ -18,7 +18,8 @@ const WARMUP: u64 = 10;
 pub(crate) struct Bench {
     size: usize,
     ui: Option<TestUi>,
-    work: BTreeMap<String, u64>,
+    work: BTreeMap<&'static str, u64>,
+    render: BTreeMap<&'static str, u64>,
     cpu: Vec<f64>,
     wait: Vec<f64>,
     timings: Vec<FrameTiming>,
@@ -82,7 +83,6 @@ impl Bench {
         let wait = elapsed(submitted);
         let work = ui.stats() - stats;
         let timing = ui.frame_timing();
-        let render = (render.counters()).map(|(name, n)| (format!("render.{name}"), n));
         let counted = [
             ("frame.layouts", work.layouts),
             ("frame.layout_computations", work.layout_computations),
@@ -97,10 +97,12 @@ impl Bench {
             ("frame.text.breaks", work.text.breaks),
             ("heap.allocations", heap.0 - allocs),
             ("heap.bytes", heap.1 - bytes),
-        ]
-        .map(|(name, n)| (name.to_owned(), n));
-        for (name, n) in counted.into_iter().chain(render) {
+        ];
+        for (name, n) in counted {
             *self.work.entry(name).or_default() += n;
+        }
+        for (name, n) in render.counters() {
+            *self.render.entry(name).or_default() += n;
         }
         self.cpu.push(cpu);
         self.wait.push(wait);
@@ -145,11 +147,11 @@ pub fn play(case: &Case) -> Result<Metrics, BenchError> {
     let ui = bench.ui()?;
     let elements = ui.stats().elements;
     let memory = ui.memory()?;
-    let mut metrics: Metrics = bench
-        .work
-        .into_iter()
-        .map(|(k, v)| (k, v as f64 / frames as f64))
-        .collect();
+    let per_frame = |n: u64| n as f64 / frames as f64;
+    let work = (bench.work.into_iter()).map(|(name, n)| (name.to_owned(), per_frame(n)));
+    let render =
+        (bench.render.into_iter()).map(|(name, n)| (format!("render.{name}"), per_frame(n)));
+    let mut metrics: Metrics = work.chain(render).collect();
     let budget = FRAME * 1000.0;
     let missed = bench.cpu.iter().filter(|cpu| **cpu > budget).count();
     bench.cpu.sort_unstable_by(f64::total_cmp);

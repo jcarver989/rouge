@@ -340,8 +340,7 @@ fn code_editor_typing(bench: &mut Bench) -> Outcome {
 
 fn layers_animation(bench: &mut Bench) -> Outcome {
     let count = bench.size();
-    let on = bench.mount(|| {
-        let on = signal(false);
+    toggle_until_still(bench, |on| {
         let layers = (0..count).map(move |index| {
             div()
                 .absolute()
@@ -355,15 +354,13 @@ fn layers_animation(bench: &mut Bench) -> Outcome {
                 .scale(move || if on.get() { 1.3 } else { 1.0 })
                 .transition(Spring::bouncy())
         });
-        (div().size_full().bg(0x1e1e2e).children(layers), on)
-    })?;
-    toggle_until_still(bench, on)
+        div().size_full().bg(0x1e1e2e).children(layers)
+    })
 }
 
 fn static_layers_animation(bench: &mut Bench) -> Outcome {
     let count = bench.size();
-    let on = bench.mount(|| {
-        let on = signal(false);
+    toggle_until_still(bench, |on| {
         let mover = div()
             .absolute()
             .left(40.0)
@@ -372,34 +369,30 @@ fn static_layers_animation(bench: &mut Bench) -> Outcome {
             .bg(0xf38ba8)
             .translate_x(move || if on.get() { 600.0 } else { 0.0 })
             .transition(Spring::bouncy());
-        let view = div()
+        div()
             .size_full()
             .bg(0x1e1e2e)
             .children(tiles(count, SIZE.width))
-            .child(mover);
-        (view, on)
-    })?;
-    toggle_until_still(bench, on)
+            .child(mover)
+    })
 }
 
 fn static_layers_fling(bench: &mut Bench) -> Outcome {
     let count = bench.size();
     let half = SIZE.width / 2.0;
-    bench.mount(|| {
+    fling(bench, Point::new(half * 1.5, CENTER.y), || {
         let list = virtual_list(|| 10_000, ROW_HEIGHT, plain_row)
             .absolute()
             .left(half)
             .top(0.0)
             .w(half)
             .h_full();
-        let view = div()
+        div()
             .size_full()
             .relative()
             .children(tiles(count, half))
-            .child(list);
-        (view, ())
-    })?;
-    fling(bench, Point::new(half * 1.5, CENTER.y))
+            .child(list)
+    })
 }
 
 fn nested_layers_fling(bench: &mut Bench) -> Outcome {
@@ -411,18 +404,17 @@ fn nested_layers_fling(bench: &mut Bench) -> Outcome {
             .child(text(format!("Row {index}")))
             .layer()
     };
-    bench.mount(|| {
-        let rows = scroll()
+    fling(bench, CENTER, || {
+        scroll()
             .size_full()
             .flex()
             .col()
-            .children((0..count).map(row));
-        (rows, ())
-    })?;
-    fling(bench, CENTER)
+            .children((0..count).map(row))
+    })
 }
 
-fn fling(bench: &mut Bench, pointer: Point) -> Outcome {
+fn fling<T: View>(bench: &mut Bench, pointer: Point, view: impl FnOnce() -> T) -> Outcome {
+    bench.mount(|| (view(), ()))?;
     for _ in 0..DRAGS {
         bench.setup(|ui| {
             ui.pointer_moved(pointer);
@@ -451,34 +443,31 @@ fn glass(bench: &mut Bench, panels: usize) -> Outcome {
             .h(pct(100.0 / panels as f32))
             .backdrop(Glass::new().blur(24.0))
     };
-    bench.mount(|| {
-        let view = div()
+    let pointer = Point::new(SIZE.width - GUTTER / 2.0, CENTER.y);
+    scroll_by(bench, pointer, 300, || {
+        div()
             .size_full()
             .relative()
-            .child(virtual_list(|| 100_000, ROW_HEIGHT, glass_row).size_full())
-            .children((0..panels).map(panel));
-        (view, ())
-    })?;
-    scroll_by(bench, Point::new(SIZE.width - GUTTER / 2.0, CENTER.y), 300)
+            .child(behind_glass())
+            .children((0..panels).map(panel))
+    })
 }
 
 fn glass_caret(bench: &mut Bench, scrolls: bool) -> Outcome {
-    let on = bench.mount(|| {
-        let on = signal(false);
+    let on = toggled(bench, |on| {
         let shade = move || Color::rgb(if on.get() { 0xffffff } else { 0x11111b });
         let caret = div().absolute().left(CENTER.x).top(CENTER.y).w(2.0).h(18.0);
-        let view = div()
+        div()
             .size_full()
             .relative()
-            .child(virtual_list(|| 100_000, ROW_HEIGHT, glass_row).size_full())
+            .child(behind_glass())
             .child(caret.bg(shade))
             .child(
                 div()
                     .absolute()
                     .inset(MARGIN)
                     .backdrop(Glass::new().blur(24.0)),
-            );
-        (view, on)
+            )
     })?;
     bench.frames(300, |ui, frame| {
         if scrolls && frame % 16 < 8 {
@@ -488,6 +477,10 @@ fn glass_caret(bench: &mut Bench, scrolls: bool) -> Outcome {
             on.set(frame.is_multiple_of(2));
         }
     })
+}
+
+fn behind_glass() -> impl View {
+    virtual_list(|| 100_000, ROW_HEIGHT, glass_row).size_full()
 }
 
 fn glass_row(index: usize) -> Div {
@@ -506,11 +499,9 @@ fn scroll_list(bench: &mut Bench) -> Outcome {
         let label = text(format!("Row {index} of a long virtual list")).color(0xcdd6f4);
         striped(Color::rgb(shade)).child(label)
     };
-    bench.mount(|| {
-        let list = virtual_list(move || count, ROW_HEIGHT, row);
-        (list.size_full(), ())
-    })?;
-    scroll_by(bench, CENTER, 1000)
+    scroll_by(bench, CENTER, 1000, || {
+        virtual_list(move || count, ROW_HEIGHT, row).size_full()
+    })
 }
 
 fn keyed_prepend(bench: &mut Bench) -> Outcome {
@@ -566,7 +557,7 @@ fn row_identity_prepend(bench: &mut Bench) -> Outcome {
 
 fn data_table_scroll(bench: &mut Bench) -> Outcome {
     let count = bench.size();
-    bench.mount(|| {
+    scroll_by(bench, CENTER, 1000, || {
         let rows = virtual_items(move || count, |index| index);
         let table = view! {
             <data_table rows=rows
@@ -581,18 +572,15 @@ fn data_table_scroll(bench: &mut Bench) -> Outcome {
                      view! { <text>{format!("{}:{:02}", 2 + index % 5, index % 60)}</text> }
                  })}/>
         };
-        (view! { <div size_full flex col>{table}</div> }, ())
-    })?;
-    scroll_by(bench, CENTER, 1000)
+        view! { <div size_full flex col>{table}</div> }
+    })
 }
 
 fn scroll_fling(bench: &mut Bench) -> Outcome {
     let count = bench.size();
-    bench.mount(|| {
-        let list = virtual_list(move || count, ROW_HEIGHT, plain_row);
-        (list.size_full(), ())
-    })?;
-    fling(bench, CENTER)
+    fling(bench, CENTER, || {
+        virtual_list(move || count, ROW_HEIGHT, plain_row).size_full()
+    })
 }
 
 fn relayout(bench: &mut Bench, nested: bool) -> Outcome {
@@ -730,22 +718,36 @@ fn gallery(bench: &mut Bench) -> Outcome {
     })
 }
 
-fn flip<T: View>(bench: &mut Bench, frames: u64, view: impl FnOnce(Signal<bool>) -> T) -> Outcome {
-    let on = bench.mount(|| {
+fn toggled<T: View>(
+    bench: &mut Bench,
+    view: impl FnOnce(Signal<bool>) -> T,
+) -> Result<Signal<bool>, BenchError> {
+    bench.mount(|| {
         let on = signal(false);
         (view(on), on)
-    })?;
+    })
+}
+
+fn flip<T: View>(bench: &mut Bench, frames: u64, view: impl FnOnce(Signal<bool>) -> T) -> Outcome {
+    let on = toggled(bench, view)?;
     bench.frames(frames, |_, frame| on.set(frame.is_multiple_of(2)))
 }
 
-fn scroll_by(bench: &mut Bench, pointer: Point, frames: u64) -> Outcome {
+fn scroll_by<T: View>(
+    bench: &mut Bench,
+    pointer: Point,
+    frames: u64,
+    view: impl FnOnce() -> T,
+) -> Outcome {
+    bench.mount(|| (view(), ()))?;
     bench.frames(frames, |ui, _| {
         ui.pointer_moved(pointer);
         ui.scroll(Point::new(0.0, -40.0));
     })
 }
 
-fn toggle_until_still(bench: &mut Bench, on: Signal<bool>) -> Outcome {
+fn toggle_until_still<T: View>(bench: &mut Bench, view: impl FnOnce(Signal<bool>) -> T) -> Outcome {
+    let on = toggled(bench, view)?;
     bench.warm_up(|_, _| {})?;
     for toggle in 0..TOGGLES {
         bench.measure(|_| on.set(toggle.is_multiple_of(2)))?;

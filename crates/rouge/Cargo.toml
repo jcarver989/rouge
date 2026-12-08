@@ -151,5 +151,9 @@ name = "platform_web_host_webgl_test"
 path = "tests/platform/web/host_webgl_test.rs"
 
 [[test]]
+name = "platform_web_host_webgpu_test"
+path = "tests/platform/web/host_webgpu_test.rs"
+
+[[test]]
 name = "platform_web_webview_test"
 path = "tests/platform/web/webview_test.rs"
