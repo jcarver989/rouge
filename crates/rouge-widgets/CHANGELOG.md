@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.13.3...rouge-widgets-v0.14.0) - 2026-12-08
+
+### Added
+
+- *(core)* [**breaking**] add content insets to virtual_list ([#59](https://github.com/jcarver989/rouge/pull/59))
+- *(widgets)* Position overlays and moving controls with anchors
+
+### Fixed
+
+- *(widgets)* Bundle Inter italic faces so emphasis renders in true italic ([#62](https://github.com/jcarver989/rouge/pull/62))
+- *(core)* Detect Apple keyboards at runtime so Mac shortcuts work on the web ([#60](https://github.com/jcarver989/rouge/pull/60))
+- *(widgets)* Keep action bar children mounted across docking changes
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+- *(widgets)* Use scroll handles and keyed virtual sources
+- *(widgets)* Share control styling, metadata and slots
+
 ## [0.13.3](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.13.2...rouge-widgets-v0.13.3) - 2026-12-05
 
 ### Fixed

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.10.6...rouge-webview-v0.11.0) - 2026-12-08
+
+### Added
+
+- *(widgets)* Position overlays and moving controls with anchors
+
+### Other
+
+- Describe demand-driven compositing and virtual lists
+
 ## [0.10.6](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.10.5...rouge-webview-v0.10.6) - 2026-12-05
 
 ### Other
