@@ -5,10 +5,10 @@ use rouge_core::testing::{
 };
 use rouge_core::view;
 use rouge_core::{
-    Align, Color, DragAxis, DragEvent, Link, Point, Pose, RectFence, ScrollEvent, ScrollExtent,
-    ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View, VirtualListHandle,
-    VirtualSource, div, dynamic, scroll, scroll_handle, show, text, virtual_list,
-    virtual_list_handle, virtual_row_index,
+    Align, Color, DragAxis, DragEvent, IntoProp, Link, Point, Pose, RectFence, RowHeight,
+    ScrollEvent, ScrollExtent, ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View,
+    VirtualListHandle, VirtualSource, div, dynamic, scroll, scroll_handle, show, text,
+    virtual_list, virtual_list_handle, virtual_row_index,
 };
 use rouge_reactive::{KeyedList, Runtime, Signal, batch, effect, keyed_list, on_cleanup, signal};
 use std::cell::{Cell, RefCell};
@@ -647,7 +647,7 @@ fn estimated_heights_resample_only_mounted_rows_and_preserve_the_anchor() {
             _ => 20.0,
         }
     };
-    let mut list = List::fixed((|| 100).estimated(height), 20.0, |_| div().size_full());
+    let mut list = List::fixed(|| 100, height, |_| div().size_full());
     list.scroll(405.0);
     assert_eq!(list.handle.top_row().get(), 21);
     let before = runs.get();
@@ -917,7 +917,7 @@ fn estimates_use_the_current_presentation_and_keep_the_keyed_anchor() -> TestRes
             key.and_then(|key| model.with(&key, |row| row.1))
                 .unwrap_or_default()
         };
-        virtual_list(model.estimated(height), 20.0, |_| div().size_full())
+        virtual_list(model, height, |_| div().size_full())
             .handle(handle)
             .size_full()
     });
@@ -1221,7 +1221,7 @@ fn offscreen_measurements_follow_identity_but_not_content_revision() {
 
 #[rouge_core::test]
 fn a_measured_row_estimated_at_zero_still_mounts_and_is_measured() -> TestResult {
-    let mut list = List::measured((|| 100).estimated(|_| 0.0), 20.0, |_| div().h(30.0));
+    let mut list = List::measured(|| 100, |_: usize| 0.0, |_| div().h(30.0));
     list.ui.update();
     let first = list
         .handle
@@ -1254,7 +1254,7 @@ fn ten_million_rows_of_one_height_place_and_reveal_any_row() -> TestResult {
 #[rouge_core::test]
 fn sparse_estimates_in_a_million_rows_offset_every_row_after_them() -> TestResult {
     let height = |index: usize| if index % 1000 == 999 { 32.0 } else { 16.0 };
-    let mut list = List::fixed((|| 1_000_000).estimated(height), 16.0, |_| div());
+    let mut list = List::fixed(|| 1_000_000, height, |_| div());
     assert_eq!(list.handle.row_top(999), 15_984.0);
     assert_eq!(list.handle.row_top(1000), 16_016.0);
     assert_eq!(list.handle.row_top(900_000), 14_414_400.0);
@@ -1333,8 +1333,8 @@ fn hidden_rows_and_zero_viewports_do_not_mount_offscreen_content() {
     let handle = virtual_list_handle();
     let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
         virtual_list(
-            (move || count.get()).estimated(|i| if i == 0 || i == 99_999 { 20.0 } else { 0.0 }),
-            0.0,
+            move || count.get(),
+            |i: usize| if i == 0 || i == 99_999 { 20.0 } else { 0.0 },
             move |_| {
                 bump();
                 div().size_full()
@@ -1672,16 +1672,15 @@ fn a_large_virtual_list_builds_and_updates_without_work_for_every_row() {
         let (keys, key) = counter();
         let (estimates, estimate) = counter();
         let tall = signal(3_usize);
-        let rows = (move || count)
-            .keyed(move |index| {
-                key();
-                index
-            })
-            .estimated(move |index| {
-                estimate();
-                if index == tall.get() { 40.0 } else { 20.0 }
-            });
-        let mut list = List::fixed(rows, 20.0, |_| div().size_full());
+        let rows = (move || count).keyed(move |index| {
+            key();
+            index
+        });
+        let height = move |index: usize| {
+            estimate();
+            if index == tall.get() { 40.0 } else { 20.0 }
+        };
+        let mut list = List::fixed(rows, height, |_| div().size_full());
         let built = list.ui.stats().reactive.nodes_created;
         assert_eq!(list.handle.row_top(4), 100.0);
         let before = (keys.get(), estimates.get(), list.ui.stats().reactive);
@@ -2062,25 +2061,25 @@ struct List {
 }
 
 impl List {
-    fn fixed<T: VirtualSource + 'static, U: View>(
+    fn fixed<T: VirtualSource + 'static, U: View, V>(
         source: T,
-        row_height: f32,
+        row_height: impl IntoProp<RowHeight, V> + 'static,
         row: impl Fn(usize) -> U + 'static,
     ) -> Self {
         Self::build(source, row_height, false, row)
     }
 
-    fn measured<T: VirtualSource + 'static, U: View>(
+    fn measured<T: VirtualSource + 'static, U: View, V>(
         source: T,
-        row_height: f32,
+        row_height: impl IntoProp<RowHeight, V> + 'static,
         row: impl Fn(usize) -> U + 'static,
     ) -> Self {
         Self::build(source, row_height, true, row)
     }
 
-    fn build<T: VirtualSource + 'static, U: View>(
+    fn build<T: VirtualSource + 'static, U: View, V>(
         source: T,
-        row_height: f32,
+        row_height: impl IntoProp<RowHeight, V> + 'static,
         measure: bool,
         row: impl Fn(usize) -> U + 'static,
     ) -> Self {
@@ -2188,13 +2187,17 @@ fn rows(count: usize) -> (TestUi, Mounted, Signal<usize>, VirtualListHandle) {
 fn sections() -> (TestUi, ScrollHandle) {
     let header = |index: usize| index.is_multiple_of(10);
     let height = move |index: usize| if header(index) { 40.0 } else { 20.0 };
-    let List { ui, handle } = List::fixed((|| 1000).estimated(height), 20.0, move |index| {
-        div().size_full().bg(if header(index) {
-            Color::RED
-        } else {
-            Color::BLUE
-        })
-    });
+    let List { ui, handle } = List::fixed(
+        || 1000,
+        height,
+        move |index| {
+            div().size_full().bg(if header(index) {
+                Color::RED
+            } else {
+                Color::BLUE
+            })
+        },
+    );
     (ui, handle.scroll_handle())
 }
 

@@ -8,7 +8,7 @@ pub(crate) mod theme;
 pub(crate) use patch::{Patch, Tone};
 
 use patch::{FileDiff, Status};
-use presentation::{Cell, Document, HEADER_HEIGHT, Presentation, ROW_HEIGHT, Row, RowKey, RowKind};
+use presentation::{Cell, Document, HEADER_HEIGHT, Presentation, Row, RowKey, RowKind};
 use rouge::prelude::*;
 use std::ops::Range;
 use std::rc::Rc;
@@ -329,10 +329,10 @@ fn sidebar(review: Review) -> Div {
 
 fn diff_pane(review: Review) -> Div {
     let presentation = review.presentation;
-    let rows = (move || presentation.with(|p| p.len())).estimated(move |index| {
-        presentation.with(|p| p.row(index).map_or(0.0, |row| row.height()))
-    });
-    let rows = virtual_list(rows, ROW_HEIGHT, move |index| row(review, index))
+    let height =
+        move |index: usize| presentation.with(|p| p.row(index).map_or(0.0, |row| row.height()));
+    let rows = move || presentation.with(|p| p.len());
+    let rows = virtual_list(rows, height, move |index| row(review, index))
         .handle(review.list)
         .track_rows(review.rows);
     let rows = div()

@@ -17,15 +17,16 @@ use rouge_render::{Point, Rect, Size};
 use rustc_hash::FxHasher;
 use std::cell::Cell;
 use std::hash::{Hash, Hasher};
+use std::iter::successors;
 use std::ops::Range;
 use std::rc::Rc;
 
-mod geometry;
 mod heights;
+mod rows;
 mod source;
-use geometry::{Rows, Source, follow_mounted, follow_structure, top_row, visible, window};
 use heights::Heights;
-pub use source::{Estimated, Keyed, VirtualFn, VirtualItems, VirtualSource, virtual_items};
+use rows::{Rows, Source, follow_rows};
+pub use source::{Keyed, RowHeight, VirtualFn, VirtualItems, VirtualSource, virtual_items};
 
 const OVERSCAN: usize = 8;
 const FOLLOW_SLOP: f32 = 2.0;
@@ -271,7 +272,7 @@ impl VirtualListHandle {
         let top = cached.or_else(|| {
             let top = self.top.try_run(|| {
                 self.scroll.fenced_memo(move |offset| {
-                    let row = self.rows(|heights| top_row(heights, offset.y));
+                    let row = self.rows(|heights| heights.top_row(offset.y));
                     let (index, fence) = row.unwrap_or((0, SpanFence::OPEN));
                     (index, RectFence::vertical(fence))
                 })
@@ -326,7 +327,7 @@ pub fn virtual_row_index() -> Memo<usize> {
 pub struct VirtualList<T, U> {
     container: Div,
     rows: U,
-    row_height: Prop<f32>,
+    row_height: Prop<RowHeight>,
     row: Rc<dyn Fn(usize) -> T>,
     measure: bool,
     overscan: usize,
@@ -342,7 +343,7 @@ pub struct VirtualList<T, U> {
 #[component]
 pub fn virtual_list<T: View, U: VirtualSource, V>(
     rows: U,
-    row_height: impl IntoProp<f32, V>,
+    row_height: impl IntoProp<RowHeight, V>,
     children: impl Fn(usize) -> T + 'static,
 ) -> VirtualList<T, U> {
     VirtualList {
@@ -438,19 +439,12 @@ impl<T: View, U: VirtualSource> View for VirtualList<T, U> {
             scroll.fenced_memo(move |offset| {
                 let viewport = scroll.extent().viewport;
                 let (range, fence) =
-                    rows.with(|heights| window(heights, offset.y, viewport, overscan, kept.get()));
+                    rows.with(|heights| heights.window(offset.y, viewport, overscan, kept.get()));
                 kept.set(range);
                 (range, RectFence::vertical(fence))
             })
         };
-        let pinned = self.pinned.map(|pinned| {
-            memo(move || {
-                let mut rows = pinned();
-                rows.sort_unstable();
-                rows.dedup();
-                rows
-            })
-        });
+        let pinned = self.pinned.map(memo);
         let items = {
             let (rows, source) = (rows.clone(), source.clone());
             memo(move || {
@@ -458,34 +452,25 @@ impl<T: View, U: VirtualSource> View for VirtualList<T, U> {
                 let pins = pinned.map_or_default(|pinned| pinned.get());
                 rows.with(|heights| {
                     let len = heights.count().min(count.get_untracked());
-                    let key = |index: usize| (index < len).then(|| untrack(|| source.entry(index)));
-                    let visible = |index: &usize| heights.next_visible(*index) == *index;
-                    let mut pins = (pins.into_iter())
-                        .filter(|pin| *pin < len && visible(pin))
-                        .peekable();
-                    let mut items = Vec::new();
-                    while let Some(pin) = pins.next_if(|pin| *pin < start) {
-                        items.extend(key(pin).flatten().map(|key| (pin, key)));
-                    }
-                    let mut index = heights.next_visible(start);
-                    while index < end {
-                        let Some(key) = key(index).flatten() else {
-                            break;
-                        };
-                        items.push((index, key));
-                        index = heights.next_visible(index + 1);
-                    }
-                    let after = pins.filter(|pin| *pin >= end);
-                    items.extend(after.filter_map(|pin| Some((pin, key(pin).flatten()?))));
-                    items
+                    let shown =
+                        |index: &usize| *index < len && heights.next_visible(*index) == *index;
+                    let window = successors(Some(heights.next_visible(start)), |index| {
+                        Some(heights.next_visible(index + 1))
+                    });
+                    let mut mounted: Vec<usize> = window.take_while(|index| *index < end).collect();
+                    mounted.extend(pins.into_iter().filter(shown));
+                    mounted.sort_unstable();
+                    mounted.dedup();
+                    let keyed = mounted.into_iter().filter(|index| *index < len);
+                    let keyed = keyed.filter_map(|index| Some((index, source.entry(index)?)));
+                    untrack(|| keyed.collect())
                 })
             })
         };
         let measuring = self.measure;
         let shared = Source::new(source, count, items, rows.clone(), scroll, measuring);
         let shared = Rc::new(shared);
-        follow_structure(shared.clone(), self.row_height);
-        follow_mounted(shared.clone());
+        follow_rows(shared.clone(), self.row_height);
         let frame = handle.map(|handle| attach(handle, &rows, range, measuring, shared.clone()));
         if let (Some(following), Some(handle)) = (follow, handle) {
             follow_end(handle, count, following);
@@ -495,7 +480,7 @@ impl<T: View, U: VirtualSource> View for VirtualList<T, U> {
             effect(move || {
                 scroll.read(watch, |offset| {
                     let viewport = scroll.extent().viewport;
-                    let (range, fence) = rows.with(|heights| visible(heights, offset.y, viewport));
+                    let (range, fence) = rows.with(|heights| heights.visible(offset.y, viewport));
                     tracked.set_if_changed(range);
                     ((), RectFence::vertical(fence))
                 });
@@ -684,13 +669,13 @@ fn attach<T: VirtualSource>(
                 Align::Visible => current.y,
             };
             let max = (rows.top(rows.count()) - viewport.height).max(0.0);
-            Some((index, y.clamp(0.0, max), rows.measured(index).is_some()))
+            Some((index, y.clamp(0.0, max)))
         });
-        let Some((index, y, measured)) = target else {
+        let Some((index, y)) = target else {
             handle.request.set(None);
             return;
         };
-        let settled = !measuring || (measured && source.is_laid_out(index));
+        let settled = !measuring || source.is_laid_out(index);
         if settled {
             handle.request.set(None);
         }

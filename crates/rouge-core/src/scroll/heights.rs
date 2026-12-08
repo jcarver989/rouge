@@ -1,6 +1,10 @@
+use crate::animation::SpanFence;
+use rouge_render::Size;
+use std::mem::replace;
 use std::ops::Range;
 
 const PAGE: usize = 64;
+const EDGE_SLACK: f32 = 0.5;
 
 pub(super) struct Heights {
     count: usize,
@@ -9,41 +13,24 @@ pub(super) struct Heights {
     sums: Vec<f64>,
 }
 
-struct Page {
-    estimates: [f32; PAGE],
-    measured: [Option<f32>; PAGE],
-}
+struct Page([f32; PAGE]);
 
 impl Page {
-    fn height(&self, at: usize) -> f32 {
-        self.measured[at].unwrap_or(self.estimates[at])
-    }
-
-    fn excess(&self, rows: Range<usize>, base: f32) -> f64 {
-        rows.map(|at| f64::from(self.height(at)) - f64::from(base))
+    fn excess(&self, rows: usize, base: f32) -> f64 {
+        let rows = self.0[..rows].iter();
+        rows.map(|height| f64::from(*height) - f64::from(base))
             .sum()
     }
 }
 
 impl Heights {
-    pub(super) fn new(
-        count: usize,
-        base: f32,
-        mut estimate: impl FnMut(usize) -> Option<f32>,
-    ) -> Self {
-        let mut heights = Self {
+    pub(super) fn new(count: usize, base: f32) -> Self {
+        Self {
             count,
             base,
             pages: Vec::new(),
             sums: Vec::new(),
-        };
-        for index in 0..count {
-            if let Some(height) = estimate(index).filter(|height| *height != base) {
-                heights.page(index).estimates[index % PAGE] = height;
-            }
         }
-        heights.sum();
-        heights
     }
 
     pub(super) fn count(&self) -> usize {
@@ -51,31 +38,27 @@ impl Heights {
     }
 
     pub(super) fn height(&self, index: usize) -> f32 {
-        self.page_of(index)
-            .map_or(self.base, |page| page.height(index % PAGE))
+        let page = self.pages.get(index / PAGE).and_then(Option::as_deref);
+        page.map_or(self.base, |page| page.0[index % PAGE])
     }
 
-    pub(super) fn measured(&self, index: usize) -> Option<f32> {
-        self.page_of(index)?.measured[index % PAGE]
-    }
-
-    pub(super) fn set_estimate(&mut self, index: usize, height: f32) -> bool {
-        self.write(index, |page, at| page.estimates[at] = height)
-    }
-
-    pub(super) fn measure(&mut self, index: usize, height: f32) -> bool {
-        let added = self.measured(index).is_none();
-        self.write(index, |page, at| page.measured[at] = Some(height)) || added
-    }
-
-    pub(super) fn clear_measurements(&mut self) -> bool {
-        let pages = self.pages.iter_mut().flatten();
-        let cleared = pages.map(|page| page.measured.iter_mut().filter_map(Option::take).count());
-        let changed = cleared.sum::<usize>() > 0;
-        if changed {
-            self.sum();
+    pub(super) fn set(&mut self, index: usize, height: f32) -> bool {
+        if index >= self.count || self.height(index) == height {
+            return false;
         }
-        changed
+        if self.pages.is_empty() {
+            self.pages.resize_with(self.count.div_ceil(PAGE), || None);
+            self.sums = vec![0.0; self.pages.len() + 1];
+        }
+        let base = self.base;
+        let page = self.pages[index / PAGE].get_or_insert_with(|| Box::new(Page([base; PAGE])));
+        let delta = f64::from(height) - f64::from(replace(&mut page.0[index % PAGE], height));
+        let mut node = index / PAGE + 1;
+        while node < self.sums.len() {
+            self.sums[node] += delta;
+            node += node.isolate_lowest_one();
+        }
+        true
     }
 
     pub(super) fn top(&self, index: usize) -> f32 {
@@ -88,7 +71,7 @@ impl Heights {
                 node -= node.isolate_lowest_one();
             }
             if let Some(page) = self.page_of(index) {
-                top += page.excess(0..index % PAGE, self.base);
+                top += page.excess(index % PAGE, self.base);
             }
         }
         top as f32
@@ -150,48 +133,97 @@ impl Heights {
         }
     }
 
+    pub(super) fn top_row(&self, y: f32) -> (usize, SpanFence) {
+        let last = self.count.saturating_sub(1);
+        let index = self.starting_before(y, false).min(last);
+        let lo = match index {
+            0 => f32::NEG_INFINITY,
+            _ => self.top(index - 1).next_up(),
+        };
+        let hi = if index >= last {
+            f32::INFINITY
+        } else {
+            self.top(index)
+        };
+        (index, SpanFence::between(lo, hi))
+    }
+
+    pub(super) fn visible(&self, y: f32, viewport: Size) -> (Range<usize>, SpanFence) {
+        if viewport.height <= 0.0 || viewport.width <= 0.0 {
+            return (0..0, SpanFence::OPEN);
+        }
+        let first = self.item_at(y);
+        let last = self.starting_before(y + viewport.height, false);
+        let leading = SpanFence::between(
+            if first == 0 {
+                f32::NEG_INFINITY
+            } else {
+                self.top(first)
+            },
+            if first + 1 >= self.count {
+                f32::INFINITY
+            } else {
+                self.top(first + 1).next_down()
+            },
+        );
+        let trailing = SpanFence::between(
+            if last == 0 {
+                f32::NEG_INFINITY
+            } else {
+                self.top(last - 1) - viewport.height + EDGE_SLACK
+            },
+            if last >= self.count {
+                f32::INFINITY
+            } else {
+                self.top(last) - viewport.height - EDGE_SLACK
+            },
+        );
+        (first.min(last)..last, leading.intersect(trailing))
+    }
+
+    pub(super) fn window(
+        &self,
+        y: f32,
+        viewport: Size,
+        overscan: usize,
+        kept: (usize, usize),
+    ) -> ((usize, usize), SpanFence) {
+        let (visible, _) = self.visible(y, viewport);
+        let count = self.count;
+        if visible.is_empty() {
+            let fence = if count == 0 || viewport.height <= 0.0 || viewport.width <= 0.0 {
+                SpanFence::OPEN
+            } else {
+                SpanFence::below(-viewport.height)
+            };
+            return ((0, 0), fence);
+        }
+        let start = (visible.start / overscan * overscan).saturating_sub(overscan);
+        let end = visible
+            .end
+            .div_ceil(overscan)
+            .saturating_add(1)
+            .saturating_mul(overscan)
+            .min(count);
+        let (start, end) = if kept.0 <= start && end <= kept.1 && kept.1 <= count {
+            kept
+        } else {
+            (start, end)
+        };
+        let lo = if start == 0 {
+            f32::NEG_INFINITY
+        } else {
+            self.top(start + overscan)
+        };
+        let hi = if end >= count {
+            f32::INFINITY
+        } else {
+            self.top((end / overscan * overscan).saturating_sub(overscan)) - viewport.height
+        };
+        ((start, end), SpanFence::between(lo, hi))
+    }
+
     fn page_of(&self, index: usize) -> Option<&Page> {
         self.pages.get(index / PAGE)?.as_deref()
-    }
-
-    fn page(&mut self, index: usize) -> &mut Page {
-        if self.pages.is_empty() {
-            self.pages.resize_with(self.count.div_ceil(PAGE), || None);
-            self.sums = vec![0.0; self.pages.len() + 1];
-        }
-        self.pages[index / PAGE].get_or_insert_with(|| {
-            Box::new(Page {
-                estimates: [self.base; PAGE],
-                measured: [None; PAGE],
-            })
-        })
-    }
-
-    fn write(&mut self, index: usize, write: impl FnOnce(&mut Page, usize)) -> bool {
-        if index >= self.count {
-            return false;
-        }
-        let old = self.height(index);
-        write(self.page(index), index % PAGE);
-        let delta = f64::from(self.height(index)) - f64::from(old);
-        let mut node = index / PAGE + 1;
-        while delta != 0.0 && node < self.sums.len() {
-            self.sums[node] += delta;
-            node += node.isolate_lowest_one();
-        }
-        delta != 0.0
-    }
-
-    fn sum(&mut self) {
-        self.sums.fill(0.0);
-        for node in 1..self.sums.len() {
-            if let Some(page) = &self.pages[node - 1] {
-                self.sums[node] += page.excess(0..PAGE, self.base);
-            }
-            let parent = node + node.isolate_lowest_one();
-            if parent < self.sums.len() {
-                self.sums[parent] += self.sums[node];
-            }
-        }
     }
 }

@@ -1,6 +1,35 @@
+use crate::prop::PropFrom;
 use rouge_reactive::{KeyedList, ReadSignal, Signal};
 use std::hash::Hash;
 use std::rc::Rc;
+
+#[derive(Clone)]
+pub enum RowHeight {
+    Uniform(f32),
+    Each(Rc<dyn Fn(usize) -> f32>),
+}
+
+impl PartialEq for RowHeight {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (RowHeight::Uniform(height), RowHeight::Uniform(other)) => height == other,
+            (RowHeight::Each(height), RowHeight::Each(other)) => Rc::ptr_eq(height, other),
+            _ => false,
+        }
+    }
+}
+
+impl PropFrom<f32> for RowHeight {
+    fn prop_from(height: f32) -> Self {
+        RowHeight::Uniform(height)
+    }
+}
+
+impl<T: Fn(usize) -> f32 + 'static> PropFrom<T> for RowHeight {
+    fn prop_from(height: T) -> Self {
+        RowHeight::Each(Rc::new(height))
+    }
+}
 
 pub trait VirtualSource: 'static {
     type Key: Clone + Eq + Hash + 'static;
@@ -21,10 +50,6 @@ pub trait VirtualSource: 'static {
         None
     }
 
-    fn estimate_height(&self, _index: usize) -> Option<f32> {
-        None
-    }
-
     fn keyed<T: Clone + Eq + Hash + 'static, U: Fn(usize) -> T + 'static>(
         self,
         key: U,
@@ -33,16 +58,6 @@ pub trait VirtualSource: 'static {
         Self: Sized,
     {
         Keyed { source: self, key }
-    }
-
-    fn estimated<T: Fn(usize) -> f32 + 'static>(self, height: T) -> Estimated<Self, T>
-    where
-        Self: Sized,
-    {
-        Estimated {
-            source: self,
-            height,
-        }
     }
 }
 
@@ -95,41 +110,33 @@ impl<T: Clone + Eq + Hash + 'static, U: 'static> VirtualItems<U> for KeyedList<T
     }
 }
 
-impl<T: 'static> VirtualSource for ReadSignal<Vec<T>> {
-    type Key = usize;
+macro_rules! indexed {
+    ($source:ty, $len:expr) => {
+        impl<T: 'static> VirtualSource for $source {
+            type Key = usize;
 
-    fn len(&self) -> usize {
-        self.with(Vec::len)
-    }
+            fn len(&self) -> usize {
+                $len(self)
+            }
 
-    fn key(&self, index: usize) -> Option<usize> {
-        (index < VirtualSource::len(self)).then_some(index)
-    }
+            fn key(&self, index: usize) -> Option<usize> {
+                (index < self.len()).then_some(index)
+            }
 
-    fn index_of(&self, key: &usize) -> Option<usize> {
-        Some(*key)
-    }
+            fn index_of(&self, key: &usize) -> Option<usize> {
+                Some(*key)
+            }
+        }
+    };
 }
+
+indexed!(ReadSignal<Vec<T>>, |rows: &Self| rows.with(Vec::len));
+indexed!(Signal<Vec<T>>, |rows: &Self| rows.with(Vec::len));
+indexed!(VirtualFn<T>, |rows: &Self| (rows.count)());
 
 impl<T: 'static> VirtualItems<T> for ReadSignal<Vec<T>> {
     fn with_item<U>(&self, index: usize, f: impl FnOnce(&T) -> U) -> Option<U> {
         self.with(|items| items.get(index).map(f))
-    }
-}
-
-impl<T: 'static> VirtualSource for Signal<Vec<T>> {
-    type Key = usize;
-
-    fn len(&self) -> usize {
-        VirtualSource::len(&self.read_only())
-    }
-
-    fn key(&self, index: usize) -> Option<usize> {
-        self.read_only().key(index)
-    }
-
-    fn index_of(&self, key: &usize) -> Option<usize> {
-        Some(*key)
     }
 }
 
@@ -163,22 +170,6 @@ pub fn virtual_items<T>(
     }
 }
 
-impl<T: 'static> VirtualSource for VirtualFn<T> {
-    type Key = usize;
-
-    fn len(&self) -> usize {
-        (self.count)()
-    }
-
-    fn key(&self, index: usize) -> Option<usize> {
-        (index < self.len()).then_some(index)
-    }
-
-    fn index_of(&self, key: &usize) -> Option<usize> {
-        Some(*key)
-    }
-}
-
 impl<T: 'static> VirtualItems<T> for VirtualFn<T> {
     fn with_item<U>(&self, index: usize, f: impl FnOnce(&T) -> U) -> Option<U> {
         (index < self.len()).then(|| f(&(self.item)(index)))
@@ -201,38 +192,5 @@ impl<T: VirtualSource, U: Fn(usize) -> V + 'static, V: Clone + Eq + Hash + 'stat
 
     fn key(&self, index: usize) -> Option<V> {
         Some((self.key)(index))
-    }
-
-    fn estimate_height(&self, index: usize) -> Option<f32> {
-        self.source.estimate_height(index)
-    }
-}
-
-pub struct Estimated<T, U> {
-    source: T,
-    height: U,
-}
-
-impl<T: VirtualSource, U: Fn(usize) -> f32 + 'static> VirtualSource for Estimated<T, U> {
-    type Key = T::Key;
-
-    fn len(&self) -> usize {
-        self.source.len()
-    }
-
-    fn key(&self, index: usize) -> Option<T::Key> {
-        self.source.key(index)
-    }
-
-    fn entry(&self, index: usize) -> Option<(T::Key, u64)> {
-        self.source.entry(index)
-    }
-
-    fn index_of(&self, key: &T::Key) -> Option<usize> {
-        self.source.index_of(key)
-    }
-
-    fn estimate_height(&self, index: usize) -> Option<f32> {
-        Some((self.height)(index))
     }
 }
