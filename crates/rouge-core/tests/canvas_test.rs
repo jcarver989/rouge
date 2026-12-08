@@ -319,27 +319,6 @@ fn wrapped_runs_mark_each_continuation_line_at_the_given_edge() -> TestResult {
     Ok(())
 }
 
-const PARAGRAPH: &str = "Measured canvases wrap their text runs to the width they are given \
-    and report the wrapped height to layout, so rows can grow to fit long lines.";
-const LINE: f32 = 14.0 * 1.4;
-const PADDING: f32 = 4.0;
-
-fn wrapped(content: Signal<String>, color: Signal<Color>) -> Canvas {
-    let run = move |width: f32| {
-        TextRun::new(
-            content.get(),
-            Point::new(0.0, PADDING / 2.0),
-            &TextStyle::default(),
-            color.get(),
-        )
-        .wrap(width)
-        .tag(1)
-        .name("body")
-    };
-    canvas(move |painter| painter.run(run(painter.size().width)))
-        .measure(move |measure, width| measure.text(&run(width)).max().y + PADDING / 2.0)
-}
-
 #[rouge_core::test]
 fn tracked_ranges_report_their_window_bounds() -> TestResult {
     let (word, whole) = (anchor(), anchor());
@@ -472,4 +451,25 @@ fn assert_near_f32(actual: f32, expected: f32, message: &str) {
         (actual - expected).abs() < 0.5,
         "{message}: {actual} vs {expected}"
     );
+}
+
+const PARAGRAPH: &str = "Measured canvases wrap their text runs to the width they are given \
+    and report the wrapped height to layout, so rows can grow to fit long lines.";
+const LINE: f32 = 14.0 * 1.4;
+const PADDING: f32 = 4.0;
+
+fn wrapped(content: Signal<String>, color: Signal<Color>) -> Canvas {
+    let run = move |width: f32| {
+        TextRun::new(
+            content.get(),
+            Point::new(0.0, PADDING / 2.0),
+            &TextStyle::default(),
+            color.get(),
+        )
+        .wrap(width)
+        .tag(1)
+        .name("body")
+    };
+    canvas(move |painter| painter.run(run(painter.size().width)))
+        .measure(move |measure, width| measure.text(&run(width)).max().y + PADDING / 2.0)
 }

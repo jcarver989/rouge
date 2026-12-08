@@ -339,31 +339,16 @@ fn an_effect_on_a_containers_insets_follows_its_fling_only_while_it_lives() -> T
 }
 
 #[rouge_core::test]
-fn an_effect_on_compactness_runs_again_only_when_it_flips() {
-    let (wide, seen) = (signal(700.0), signal(Vec::new()));
-    let mut ui = TestUiBuilder::default().size(1000.0, 400.0).build(move || {
-        let watch = dynamic(move || {
-            let compact = is_compact();
-            effect(move || seen.update(|seen| seen.push(compact.get())));
-        });
-        view! { <div w=wide h_full contain>{watch}</div> }
-    });
-    for width in [650.0, 400.0, 350.0, 700.0, 680.0] {
-        wide.set(width);
-        ui.advance(0.0);
-    }
-    assert_eq!(seen.get_untracked(), [false, true, false]);
-}
-
-#[rouge_core::test]
-fn every_reader_of_a_containers_compactness_shares_one_memo() -> TestResult {
-    let (wide, same) = (signal(700.0), Rc::new(Cell::new(false)));
-    let seen = same.clone();
+fn a_containers_compactness_is_one_memo_whose_readers_run_only_when_it_flips() -> TestResult {
+    let (wide, seen, same) = (signal(700.0), signal(Vec::new()), Rc::new(Cell::new(false)));
+    let shared = same.clone();
     let mut ui = TestUiBuilder::default().size(1000.0, 400.0).build(move || {
         let cells = (0..40).map(|_| div().w(100.0).h(4.0).compact(|s| s.w(40.0)));
         let probe = dynamic(move || {
             let container = Container::current();
-            seen.set(container.is_compact() == container.is_compact());
+            shared.set(container.is_compact() == container.is_compact());
+            let compact = is_compact();
+            effect(move || seen.update(|seen| seen.push(compact.get())));
         });
         div()
             .w(wide)
@@ -375,6 +360,15 @@ fn every_reader_of_a_containers_compactness_shares_one_memo() -> TestResult {
     assert!(same.get(), "two reads return the same memo");
     let ((), resized) = ui.measure(|_| wide.set(650.0))?;
     resized.at_most(&[("reactive.memos_run", 1), ("reactive.nodes_created", 0)])?;
+    for width in [400.0, 350.0, 700.0, 680.0] {
+        wide.set(width);
+        ui.advance(0.0);
+    }
+    assert_eq!(
+        seen.get_untracked(),
+        [false, true, false],
+        "an effect on compactness runs again only when it flips"
+    );
     Ok(())
 }
 

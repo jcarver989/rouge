@@ -1,6 +1,9 @@
 use crate::common::below;
-use rouge_core::testing::{RED, TestResult, TestUiBuilder, WHITE};
-use rouge_core::{Color, Point, Pose, Rect, Size, Styled, Tween, anchor, div, scroll, show};
+use rouge_core::testing::{RED, TestResult, TestUiBuilder, WHITE, counter};
+use rouge_core::{
+    Color, Link, Point, Pose, Rect, Scrollable, Size, Styled, Tween, anchor, div, scroll,
+    scroll_handle, show,
+};
 use rouge_reactive::signal;
 
 #[rouge_core::test]
@@ -198,7 +201,100 @@ fn an_exiting_follower_fades_where_it_was_even_when_its_leader_goes_with_it() ->
     Ok(())
 }
 
+#[rouge_core::test]
+fn sticky_and_linear_links_place_a_child_by_its_scrollers_offset() {
+    let sticky = Link::Sticky {
+        lo: 100.0,
+        hi: 300.0,
+    };
+    let linear = Link::Linear {
+        factor: 0.25,
+        max: 40.0,
+        horizontal: false,
+    };
+    for (name, link, offsets, expected) in [
+        (
+            "sticky layers pin within their range of the offset",
+            sticky,
+            [0.0, 200.0, 500.0],
+            [Some(100.0), Some(0.0), Some(-200.0)],
+        ),
+        (
+            "linear links translate by a clamped multiple of the offset",
+            linear,
+            [0.0, 100.0, 800.0],
+            [Some(0.0), Some(25.0), Some(40.0)],
+        ),
+    ] {
+        assert_eq!(linked_y(link, offsets), expected, "{name}");
+    }
+}
+
+#[rouge_core::test]
+fn a_fixed_link_holds_a_child_still_on_x_while_its_scroller_pans() -> TestResult {
+    let (clicks, clicked) = counter();
+    let handle = scroll_handle();
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
+        let fixed = Link::Fixed { x: true, y: false };
+        let gutter = div()
+            .test_id("gutter")
+            .absolute()
+            .left(0.0)
+            .top(20.0)
+            .w(20.0)
+            .h(20.0)
+            .linked(handle, fixed)
+            .on_click(move |_| clicked());
+        let wide = div()
+            .test_id("wide")
+            .relative()
+            .w(400.0)
+            .h(400.0)
+            .child(gutter);
+        scroll().size_full().scroll_handle(handle).child(wide)
+    });
+    ui.pointer_moved(Point::new(50.0, 50.0));
+    ui.scroll(Point::new(-60.0, -30.0));
+    ui.advance(0.0);
+    assert_eq!(handle.offset(), Point::new(60.0, 30.0));
+    assert_eq!(ui.rect_of("wide")?.origin, Point::new(-60.0, -30.0));
+    assert_eq!(ui.rect_of("gutter")?.origin, Point::new(0.0, -10.0));
+    ui.click(Point::new(10.0, -5.0 + 10.0));
+    assert_eq!(clicks.get(), 1, "hits land where it is drawn");
+    Ok(())
+}
+
 const WINDOW: Size = Size::new(200.0, 300.0);
 const PANEL: Size = Size::new(80.0, 60.0);
 const LEADER: Rect = Rect::new(20.0, 250.0, 60.0, 20.0);
 const TARGET: Rect = Rect::new(40.0, 100.0, 60.0, 20.0);
+
+fn linked_y(link: Link, offsets: [f32; 3]) -> [Option<f32>; 3] {
+    let (mut ui, handle) = TestUiBuilder::default().build_with(|| {
+        let handle = scroll_handle();
+        let view = div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .test_id("linked")
+                    .absolute()
+                    .top(0.0)
+                    .w(50.0)
+                    .h(20.0)
+                    .linked(handle, link),
+            )
+            .child(
+                scroll()
+                    .size_full()
+                    .scroll_handle(handle)
+                    .child(div().h(1000.0)),
+            );
+        (view, handle)
+    });
+    offsets.map(|offset| {
+        handle.scroll_to(Point::new(0.0, offset));
+        ui.advance(0.0);
+        ui.bounds_of("linked").map(|bounds| bounds.origin.y)
+    })
+}

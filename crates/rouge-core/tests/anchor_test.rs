@@ -348,33 +348,14 @@ fn tracked_bounds_riding_on_a_looping_slide_follow_only_while_mounted_and_observ
 }
 
 #[rouge_core::test]
-fn a_size_or_layout_observer_does_not_follow_a_moving_parent() {
+fn an_anchor_on_a_moving_parent_reads_live_bounds_on_demand_and_its_size_observers_sleep() {
     let target = anchor();
-    let (measured, layout) = (signal(Size::ZERO), signal(Rect::ZERO));
+    let (seen, measured, layout) = (signal(Rect::ZERO), signal(Size::ZERO), signal(Rect::ZERO));
     let mut ui = TestUi::new(move || {
         effect(move || {
             measured.set(target.size());
             layout.set(target.layout());
         });
-        div()
-            .size(40.0)
-            .animate(slide())
-            .child(div().size(10.0).anchor(target))
-    });
-    ui.update_at(0.0);
-    assert_eq!(measured.get_untracked(), Size::new(10.0, 10.0));
-    assert_eq!(layout.get_untracked(), Rect::new(0.0, 0.0, 10.0, 10.0));
-    assert_eq!(
-        ui.next_frame(),
-        Wake::Idle,
-        "a transform cannot change a size or layout rect"
-    );
-}
-
-#[rouge_core::test]
-fn an_anchor_reads_live_bounds_on_demand_without_waking_the_ui_during_animation() {
-    let (target, seen) = (anchor(), signal(Rect::ZERO));
-    let mut ui = TestUi::new(move || {
         div().size(40.0).animate(slide()).child(
             div()
                 .test_id("item")
@@ -385,7 +366,13 @@ fn an_anchor_reads_live_bounds_on_demand_without_waking_the_ui_during_animation(
         )
     });
     ui.update_at(0.0);
-    assert_eq!(ui.next_frame(), Wake::Idle);
+    assert_eq!(measured.get_untracked(), Size::new(10.0, 10.0));
+    assert_eq!(layout.get_untracked(), Rect::new(0.0, 0.0, 10.0, 10.0));
+    assert_eq!(
+        ui.next_frame(),
+        Wake::Idle,
+        "a transform cannot change a size or layout rect"
+    );
     assert_eq!(target.bounds().origin.x, 0.0);
     ui.click(Point::new(5.0, 5.0));
     ui.update_at(0.5);
@@ -399,6 +386,7 @@ fn an_anchor_reads_live_bounds_on_demand_without_waking_the_ui_during_animation(
         20.0,
         "direct reads sample the live layer pose"
     );
+    assert_eq!(layout.get_untracked(), Rect::new(0.0, 0.0, 10.0, 10.0));
     ui.press("enter");
     assert_eq!(
         seen.get_untracked().origin.x,
