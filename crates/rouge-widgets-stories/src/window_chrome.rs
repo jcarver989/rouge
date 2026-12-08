@@ -32,11 +32,11 @@ fn playground(controls: Controls) -> impl View {
         </div>
     };
     view! {
-        <div relative w_full max_w=WIDTH h=HEIGHT rounded=Radius::Floating shadow=BoxShadow::lg()>
-            <div size_full rounded=Radius::Floating overflow_hidden mask=Mask::shape()>
+        <div relative w_full max_w=WIDTH h=HEIGHT rounded=Radius::Panel shadow=BoxShadow::lg()>
+            <div size_full rounded=Radius::Panel overflow_hidden mask=Mask::shape()>
                 {window_chrome(title, content)}
             </div>
-            <div absolute inset=0.0 pass_through rounded=Radius::Floating border=1.0 border_color=Role::Border/>
+            <div absolute inset=0.0 pass_through rounded=Radius::Panel border=1.0 border_color=Role::Border/>
         </div>
     }
 }

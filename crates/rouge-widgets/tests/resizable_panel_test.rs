@@ -4,6 +4,7 @@ use rouge_core::testing::{BLACK, GREEN, RED, TestError, TestResult, TestUi, WHIT
 use rouge_core::{Color, Palette, Point, PointerButton, Styled, UiPalette, div};
 use rouge_reactive::{Runtime, signal};
 use rouge_widgets::testing::component_test;
+use rouge_widgets::tokens::MotionScale;
 use rouge_widgets::{ResizablePanel, Side, panel_toggle, resizable_panel};
 
 #[test]
@@ -152,6 +153,73 @@ fn an_open_signal_collapses_the_panel_with_a_pointer() -> TestResult {
     assert_eq!(ui.rect_of("sidebar")?.size.width, 200.0);
     open.set(false);
     ui.run(0.5);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_toggled_panel_runs_in_from_its_edge_as_water_and_draws_back_to_close() -> TestResult {
+    let (size, open) = (signal(200.0), signal(false));
+    let mut ui = component_test()
+        .size(800.0, 400.0)
+        .clear(Color::WHITE)
+        .build(move || {
+            div().flex().size_full().bg(Color::WHITE).child(
+                resizable_panel(Side::Left, size)
+                    .open(open)
+                    .test_id("sidebar")
+                    .child(div().size_full().bg(Color::RED)),
+            )
+        });
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+
+    open.set(true);
+    ui.advance(0.0);
+    assert_eq!(
+        ui.rect_of("sidebar")?.size.width,
+        200.0,
+        "room is made at once"
+    );
+    let ((), work) = ui.measure(|ui| ui.run(0.08))?;
+    work.at_most(&[("layouts", 0), ("paints", 0)])?;
+    let wet = |[red, green, ..]: [u8; 4]| red > 200 && green < 60;
+    assert!(wet(ui.pixel(8, 200)?), "the edge it runs in from is there");
+    assert!(!wet(ui.pixel(190, 200)?), "the far side is still to come");
+    ui.run(1.0);
+    assert_eq!(ui.pixel(190, 200)?, RED);
+    assert_eq!(ui.compositor_frames(1.0)?, 0, "an open panel is still");
+
+    open.set(false);
+    ui.advance(0.05);
+    assert_eq!(
+        ui.rect_of("sidebar")?.size.width,
+        200.0,
+        "the panel holds its room while the water draws back"
+    );
+    ui.run(1.0);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+    assert_eq!(ui.compositor_frames(1.0)?, 0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn without_motion_a_panel_opens_and_closes_at_once() -> TestResult {
+    let (size, open) = (signal(200.0), signal(false));
+    let mut ui = component_test().size(800.0, 400.0).build(move || {
+        MotionScale::None.provide();
+        div().flex().size_full().child(
+            resizable_panel(Side::Left, size)
+                .open(open)
+                .test_id("sidebar")
+                .child(div().size_full().bg(Color::RED)),
+        )
+    });
+    open.set(true);
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(190, 200)?, RED);
+    assert!(!ui.is_animating());
+    open.set(false);
+    ui.advance(0.0);
     assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
     Ok(())
 }

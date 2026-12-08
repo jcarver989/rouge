@@ -267,9 +267,7 @@ impl<T: 'static, U: TableRows<T>> View for DataTable<T, U> {
                         .when(
                             move || chosen.is_some() && selection.with(|held| *held == chosen),
                             |style| {
-                                style
-                                    .bg(Role::Accent)
-                                    .text_color(Role::AccentForeground)
+                                style.bg(Role::AccentTint)
                             },
                         )
                         .when_some(id.row("row"), Div::test_id)

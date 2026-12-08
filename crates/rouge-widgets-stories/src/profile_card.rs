@@ -60,5 +60,5 @@ fn buttons(message: Callback, call: Callback) -> Vec<AnyView> {
 }
 
 fn surface(card: Div) -> Div {
-    card.material(Material::Surface)
+    card.material(Material::Foam)
 }

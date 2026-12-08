@@ -68,7 +68,7 @@ pub use outline::{Outline, OutlineDiff, OutlineNode};
 pub use path::{Path, PathBuilder};
 pub use prop::{AnyEffect, IntoProp, Prop, PropFrom};
 pub use rouge_editor as editor;
-pub use rouge_theme::{Rgba, Role, UiPalette};
+pub use rouge_theme::{Rgba, Role, Scheme, UiPalette};
 pub use scroll::{
     Align, RowHeight, RowKey, Scrollable, VirtualList, VirtualListHandle, VirtualRows, scroll,
     virtual_list, virtual_list_handle, virtual_row_index,

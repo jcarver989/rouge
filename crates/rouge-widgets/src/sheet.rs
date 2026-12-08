@@ -1,3 +1,4 @@
+use crate::elevation::{Elevation, ElevationExt};
 use crate::material::{Material, MaterialExt};
 use crate::popover::dismiss_layer;
 use crate::snap::dragged;
@@ -212,13 +213,13 @@ impl Presenter {
                             }
                         };
                         let scrim = view! {
-                            <div absolute inset=0.0 pass_through bg=Role::Scrim opacity=dim test_id?=test_id.part("scrim")/>
+                            <div absolute inset=0.0 pass_through material=Material::Deep opacity=dim test_id?=test_id.part("scrim")/>
                         };
                         let grabber = focus_ring(
                             view! {
                                 <div role=access::Role::Splitter access_label="Sheet height"
                                      flex flex_none items_center justify_center h=HANDLE border=1.0
-                                     border_color=Color::TRANSPARENT rounded=Radius::Floating cursor=Cursor::Grab focusable
+                                     border_color=Color::TRANSPARENT rounded=Radius::Panel cursor=Cursor::Grab focusable
                                      on_key_down={move |event| {
                                          match event.key {
                                              Key::ArrowUp => step(true),
@@ -245,7 +246,8 @@ impl Presenter {
                         let surface = view! {
                             <div absolute left=0.0 right=0.0 bottom={-OVERHANG} flex col
                                  pb={move || OVERHANG + safe.get().bottom} max_h={move || room() + OVERHANG} overflow_hidden
-                                 material=Material::Glass focus_scope autofocus track_size=panel translate_y=y
+                                 material=Material::Foam rounded=Radius::Window elevation=Elevation::Overlay
+                                 focus_scope autofocus track_size=panel translate_y=y
                                  on_pointer_down=PointerEvent::stop_propagation test_id?=test_id.clone()>
                                 {grabber}
                                 {inner}

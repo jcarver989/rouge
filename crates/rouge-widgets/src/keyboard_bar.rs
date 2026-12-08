@@ -2,7 +2,7 @@ use crate::components::{Button, IconButton, button, icon_button};
 use crate::dock::{BAR_INSET, Dock, Tier};
 use crate::icon::IconName;
 use crate::material::{Material, MaterialExt};
-use crate::tokens::{CONTROL_HEIGHT_LARGE, Space};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, Radius, Space};
 use crate::util::TestId;
 use rouge_core::{
     AnyView, Apply, BuildCx, PointerEvent, Styled, View, auto, component, div, keyboard_inset,
@@ -94,7 +94,7 @@ impl View for KeyboardBar {
             view! {
                 <div test_id?={id.clone()} absolute left=BAR_INSET right=BAR_INSET
                      bottom={move || keyboard.get() + Space::X2.px()} flex items_center gap=Space::X1 p=Space::X1
-                     material=Material::Glass on_pointer_down=PointerEvent::stop_propagation>
+                     material=Material::Mist rounded=Radius::Panel on_pointer_down=PointerEvent::stop_propagation>
                     {step(IconName::ChevronUp, "Previous field", "previous", on_previous)}
                     {step(IconName::ChevronDown, "Next field", "next", on_next)}
                     <div flex flex_none items_center gap=Space::X1 ml=auto()>

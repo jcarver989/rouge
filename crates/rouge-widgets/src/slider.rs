@@ -1,6 +1,8 @@
+use crate::effects;
 use crate::material::{Material, MaterialExt};
+use crate::popover::FADED;
 use crate::popover::POPPED;
-use crate::tokens::{GRAB_SCALE, Pace, Radius, Space};
+use crate::tokens::{GRAB_SCALE, MotionScale, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{Name, by_touch, chrome, field_name, focus_ring, labelled, step_actions};
 use rouge_core::Role;
@@ -113,10 +115,22 @@ fn slider_root(
         .rounded(Radius::Full)
         .bg(Role::Accent)
         .w(move || pct(fraction() * 100.0));
+    let wet = {
+        let flows = MotionScale::current() == MotionScale::Full;
+        move || flows && grabbed.get()
+    };
+    let drop = view! {
+        <show when=wet enter=(FADED, Pace::Press) exit=(FADED, Pace::Press)>
+            <div absolute inset=0.0 pass_through rounded=Radius::Full backdrop={effects::bead(thumb_size / 2.0)}/>
+        </show>
+    };
     let thumb = view! {
-        <div absolute size=thumb_size rounded=Radius::Full bg=Color::WHITE border=1.0
-             border_color=Role::Border left={move || pct(fraction() * 100.0)}
-             scale={move || if grabbed.get() { GRAB_SCALE } else { 1.0 }} transition=Pace::Press/>
+        <div absolute size=thumb_size left={move || pct(fraction() * 100.0)}
+             scale={move || if grabbed.get() { GRAB_SCALE } else { 1.0 }} transition=Pace::Pop>
+            <div absolute inset=0.0 rounded=Radius::Full bg=Color::WHITE border=1.0 border_color=Role::Border
+                 opacity={move || if wet() { 0.0 } else { 1.0 }} transition=Pace::Press test_id?={test_id.map(|id| format!("{id}-thumb"))}/>
+            {drop}
+        </div>
     };
     let spoken = format.clone();
     let tip = format.map(|format| {
@@ -127,7 +141,7 @@ fn slider_root(
                 {
                     let format = format.clone();
                     view! {
-                        <div test_id?={tip_id.clone()} flex_none px=Space::X2 py=Space::X1 material=Material::GlassControl>
+                        <div test_id?={tip_id.clone()} flex_none px=Space::X2 py=Space::X1 material=Material::Mist>
                             <text caption primary no_wrap>{move || format(value.get())}</text>
                         </div>
                     }

@@ -2,7 +2,8 @@ use crate::support::page;
 use rouge::core::{Role, Styled, View, div, dynamic, text, view};
 use rouge::widgets::tokens::{Radius, Space};
 use rouge::widgets::{
-    CODE_FONT, FontRole, Fonts, UI_FONT, UiStyle, UiStyles, bundled_fonts, standalone_fonts,
+    CODE_FONT, DISPLAY_FONT, FontRole, Fonts, UI_FONT, UiStyle, UiStyles, bundled_fonts,
+    standalone_fonts,
 };
 use rouge_stories::{Controls, Stories};
 
@@ -10,6 +11,7 @@ const NAME: f32 = Space::X24.px();
 const SAMPLE: f32 = 320.0;
 const UI_SPECIMEN: &str = "Hamburgefonstiv 0123456789";
 const CODE_SPECIMEN: &str = "fn main() -> Result<(), Error> { 0O 1lI != => }";
+const DISPLAY_SPECIMEN: &str = "Five Finger Falls, after rain";
 const EMOJI_SPECIMEN: &str = "😀 🎉 🦀 🔥 👍🏽 🌈 🇯🇵 🧑‍💻";
 const FACES: [Face; 2] = [Face::Inter, Face::Lilex];
 
@@ -52,6 +54,12 @@ fn fonts(_: Controls) -> impl View {
         let sample = text(CODE_SPECIMEN).code().weight(weight).primary();
         face_row(name, if italic { sample.italic() } else { sample })
     });
+    let titles = [("Regular", 400.0), ("Medium", 500.0)].map(|(name, weight)| {
+        face_row(
+            name,
+            text(DISPLAY_SPECIMEN).display().weight(weight).primary(),
+        )
+    });
     let counts = format!(
         "bundled_fonts() holds {} faces; standalone_fonts() adds the emoji face for {}.",
         bundled_fonts().count(),
@@ -62,6 +70,7 @@ fn fonts(_: Controls) -> impl View {
             <text small secondary>{counts}</text>
             {family("UI", "ui", FontRole::Ui, UI_FONT, weights)}
             {family("Code", "code", FontRole::Code, CODE_FONT, styles)}
+            {family("Display", "display", FontRole::Display, DISPLAY_FONT, titles)}
             {family("Emoji", "emoji", FontRole::Ui, "Twemoji", [
                 face_row("Color", text(EMOJI_SPECIMEN).heading().primary()),
             ])}
@@ -114,6 +123,7 @@ fn roles(controls: Controls) -> impl View {
             fonts: Fonts {
                 ui: ui.get().family().into(),
                 code: code.get().family().into(),
+                ..Fonts::default()
             },
             ..UiStyle::current()
         }
@@ -125,6 +135,7 @@ fn roles(controls: Controls) -> impl View {
             let shown = match role {
                 FontRole::Ui => shown.body(),
                 FontRole::Code => shown.code(),
+                FontRole::Display => shown.display(),
             };
             view! {
                 <div flex col gap=Space::X1>
@@ -137,6 +148,7 @@ fn roles(controls: Controls) -> impl View {
             <div flex col gap=Space::X6 w=SAMPLE>
                 {line(FontRole::Ui, "Every widget draws its text with the UI role.")}
                 {line(FontRole::Code, "let code = FontRole::Code.name();")}
+                {line(FontRole::Display, "Five Finger Falls, after rain")}
             </div>
         }
     })

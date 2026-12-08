@@ -19,7 +19,7 @@ pub(crate) fn stories(stories: Stories) -> Stories {
         .story("Feedback/Progress ring", ring_playground)
         .states(["value", "color"])
         .story("Feedback/Spinner", spinner_playground)
-        .states(["arc"])
+        .states(["color"])
         .story("Layout/Separator", separator_playground)
         .states(["vertical"])
         .story("Layout/Rail", rail_playground)
@@ -56,16 +56,10 @@ fn ring_playground(controls: Controls) -> impl View {
 }
 
 fn spinner_playground(controls: Controls) -> impl View {
-    let arc = controls.choice("arc", INKS, Role::Accent);
-    let track = controls.choice(
-        "track",
-        [Role::Text, Role::TextMuted, Role::Accent],
-        Role::Text,
-    );
+    let color = controls.choice("color", INKS, Role::Accent);
     let size = controls.number("size", ICON_SIZE_LARGE, ICON_SIZE..=64.0);
     spinner()
-        .arc(move || Fill::Role(arc.get()))
-        .track(move || Fill::Role(track.get()))
+        .color(move || Fill::Role(color.get()))
         .size(size)
         .test_id("spinner")
 }

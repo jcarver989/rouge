@@ -35,6 +35,16 @@ fn each_story_is_drawn_light_and_dark_at_the_size_of_the_frame() -> TestResult {
 }
 
 #[test]
+fn a_scale_draws_that_many_pixels_for_each_point() -> TestResult {
+    let dir = tempdir()?;
+    let stories = sample().only("Buttons/Plain")?.frame(Frame::Phone);
+    let shots = stories.dark(false).scale(2.0).shots(dir.path())?;
+    let sizes: Vec<(u32, u32)> = shots.iter().map(|shot| (shot.width, shot.height)).collect();
+    assert_eq!(sizes, [(780, 1688)]);
+    Ok(())
+}
+
+#[test]
 fn stories_that_build_and_play_pass_the_check() -> TestResult {
     Ok(sample().check()?)
 }

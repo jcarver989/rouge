@@ -238,6 +238,7 @@ impl Stories {
         };
         let mut ui = component_test()
             .size(placement.size.width, placement.size.height)
+            .scale(self.scale)
             .input(input)
             .fonts(self.fonts.iter().cloned())
             .build(move || solo);

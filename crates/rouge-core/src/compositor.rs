@@ -153,7 +153,7 @@ impl Compositor {
         let transform = layer.local(&pose).then(&parent.transform);
         let radii = layer.radii(self.model.motions(), at);
         let shaped = |applied: &Applied| EffectDraw {
-            effect: applied.instance(at),
+            effect: applied.instance(self.model.motions(), at),
             bounds: layer.bounds(),
             corner_radii: radii,
         };

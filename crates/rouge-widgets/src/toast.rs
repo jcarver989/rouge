@@ -313,7 +313,7 @@ fn card(toasts: Toasts, entry: &Entry, limit: usize, fanned: Signal<bool>) -> Di
     let (x, y) = (motion(0.0), motion(0.0));
     let panel = view! {
         <div role=access::Role::Status live=Live::Polite access_label={toast.message.clone()}
-             flex items_center gap=Space::X2 p=Space::X3 material=Material::Glass translate_x=x translate_y=y>
+             flex items_center gap=Space::X2 p=Space::X3 material=Material::SeaGlass translate_x=x translate_y=y>
             <div flex flex_none items_center justify_center size=24.0 rounded=Radius::Full
                  bg={move || theme.resolve(ink()).with_alpha(TINT_ALPHA)}>
                 {Icon::new(tone_icon(tone), ink).size(ICON_SIZE_SMALL)}

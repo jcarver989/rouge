@@ -50,7 +50,7 @@ pub(crate) fn snapshot(dir: &str) -> Result<(), TestError> {
     shot(&mut ui, "gallery-dark-end")?;
     ui.scroll(Point::new(0.0, SIZE.1));
     ui.run(1.0);
-    ui.click_on("accent-rose")?;
+    ui.click_on("scheme-rio")?;
     shot(&mut ui, "gallery-dark-rose")?;
     let mut ui = component_test()
         .size(PHONE.0, 8000.0)

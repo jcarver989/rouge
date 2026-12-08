@@ -3,7 +3,7 @@ use rouge::widgets::tokens::{MODAL_WIDTH, Space};
 use rouge::widgets::{ComposerDraft, ComposerMessage, Material, RichText, composer};
 use rouge_stories::{Controls, Stories};
 
-const MATERIALS: [Material; 3] = [Material::Glass, Material::Surface, Material::GlassControl];
+const MATERIALS: [Material; 3] = [Material::SeaGlass, Material::Foam, Material::Mist];
 
 pub(crate) fn stories(stories: Stories) -> Stories {
     stories
@@ -16,7 +16,7 @@ fn playground(controls: Controls) -> impl View {
     let busy = controls.bool("busy", false);
     let attached = controls.bool("attached", false);
     let toolbar = controls.bool("toolbar", true);
-    let material = controls.choice("material", MATERIALS, Material::Glass);
+    let material = controls.choice("material", MATERIALS, Material::SeaGlass);
     let locked = controls.bool("read only", false);
     let reason = controls.text("reason", "Only admins can post in #releases");
     let (sent, stopped, escaped) = (

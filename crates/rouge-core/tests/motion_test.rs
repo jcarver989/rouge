@@ -3,8 +3,8 @@ use rouge_core::Wake;
 use rouge_core::testing::{LINEAR, RED, TestResult, TestUi, TestUiBuilder, WHITE};
 use rouge_core::view;
 use rouge_core::{
-    Animation, Color, Decay, DragPhase, Motion, Point, PointerButton, Spring, Styled, div, motion,
-    show,
+    Animation, Color, Decay, DragPhase, Inputs, Motion, Point, PointerButton, ShaderEffect, Spring,
+    Styled, div, motion, show,
 };
 use rouge_reactive::signal;
 use rouge_render::headless::Image;
@@ -286,6 +286,43 @@ fn the_compositor_keeps_animating_while_the_ui_is_stalled() -> TestResult {
     Ok(())
 }
 
+#[rouge_core::test]
+fn a_motion_drives_the_clock_of_an_effect_and_the_effect_rests_when_it_does() -> TestResult {
+    let (mut ui, seconds) = TestUiBuilder::default()
+        .size(100.0, 40.0)
+        .clear(Color::WHITE)
+        .build_with(|| {
+            let seconds = motion(0.0);
+            let swept = div().size_full().bg(Color::RED).effect_at(Sweep, seconds);
+            (div().size_full().child(swept), seconds)
+        });
+    ui.run(0.5);
+    assert_eq!(ui.pixel(10, 20)?, RED, "at zero nothing is swept");
+    assert_eq!(ui.next_frame(), Wake::Idle, "a driven clock does not tick");
+    let stats = ui.stats();
+
+    let mut settled = pin!(seconds.animate_to(1.0, LINEAR));
+    ui.run(0.5);
+    assert_eq!(ui.pixel(25, 20)?, BLUE, "halfway, the first half is swept");
+    assert_eq!(ui.pixel(75, 20)?, RED);
+    assert_eq!(poll(settled.as_mut()), Poll::Pending);
+    ui.run(0.6);
+    assert_eq!(ui.pixel(75, 20)?, BLUE);
+    assert_eq!(
+        poll(settled.as_mut()),
+        Poll::Ready(true),
+        "and its end can be awaited"
+    );
+    assert_eq!(ui.next_frame(), Wake::Idle);
+    only_composited(ui.stats() - stats)?;
+
+    seconds.set(0.25);
+    ui.advance(0.1);
+    assert_eq!(ui.pixel(10, 20)?, BLUE, "a set scrubs the effect");
+    assert_eq!(ui.pixel(50, 20)?, RED);
+    Ok(())
+}
+
 fn moving_box(initial: f32) -> (TestUi, Motion) {
     TestUiBuilder::default()
         .clear(Color::WHITE)
@@ -298,4 +335,19 @@ fn moving_box(initial: f32) -> (TestUi, Motion) {
 
 fn poll(settled: Pin<&mut Animation>) -> Poll<bool> {
     settled.poll(&mut Context::from_waker(Waker::noop()))
+}
+
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+struct Sweep;
+
+impl ShaderEffect for Sweep {
+    const WGSL: &'static str = "
+        fn effect(in: EffectInput) -> vec4<f32> {
+            let swept = step(in.uv.x, param(0).x);
+            return mix(sample_content(in.local), vec4<f32>(0.0, 0.0, 1.0, 1.0), swept);
+        }
+    ";
+    const INPUTS: Inputs = Inputs::CONTENT;
+    const CLOCK: Option<usize> = Some(0);
 }

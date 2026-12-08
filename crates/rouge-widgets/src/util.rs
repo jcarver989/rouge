@@ -154,7 +154,7 @@ pub(crate) fn follower(
     snap: impl Fn() -> bool + 'static,
     decorate: impl FnOnce(Div) -> Div + 'static,
 ) -> impl View {
-    let glide = LayoutTransition::new(Pace::Move).size();
+    let glide = crate::tokens::tension();
     let still = LayoutTransition::new(Tween::new(0.0)).size();
     let pace = Rc::new(move || if snap() { still } else { glide });
     let target = memo(move || target().filter(|at| at.size.width > 0.0));

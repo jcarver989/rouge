@@ -110,7 +110,7 @@ impl ActionBar {
             .map(|child| view! { <div flex col flex_1 min_w=0.0>{child}</div> });
         view! {
             <div test_id?=self.test_id absolute left=BAR_INSET right=BAR_INSET bottom=bottom flex items_center
-                 gap=spacing p=spacing material=Material::Glass track_size=size>
+                 gap=spacing p=spacing material=Material::SeaGlass track_size=size>
                 {..cells}
                 {..shared}
             </div>

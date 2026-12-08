@@ -1,14 +1,16 @@
 use crate::components::{IconButton, icon_button};
+use crate::elevation::{Elevation, ElevationExt};
 use crate::icon::IconName;
+use crate::material::{Material, MaterialExt};
 use crate::popover::{FADED, dismiss_layer};
 use crate::resizable_panel::{Side, Sizing};
 use crate::snap::PROJECTION;
 use crate::tokens::Pace;
 use crate::util::{TestId, chrome};
 use rouge_core::{
-    AnyView, Apply, BoxShadow, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase,
-    Key, LayoutTransition, Motion, Rect, Role, Size, StyleDelta, Styled, Timing, Tween, View,
-    component, container_size, div, motion, on_back, show, switch, view,
+    AnyView, Apply, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase, Key,
+    LayoutTransition, Motion, Rect, Role, Size, StyleDelta, Styled, Timing, Tween, View, component,
+    container_size, div, motion, on_back, show, switch, view,
 };
 use rouge_reactive::{
     Callback, Memo, ReadSignal, Signal, effect, memo, signal, spawn, use_context,
@@ -344,7 +346,7 @@ impl View for SplitView {
                         }
                     }
                 })
-                .bg(Role::Scrim)
+                .material(Material::Deep)
                 .when_some(id.clone(), Div::test_id)
             }
         })
@@ -461,7 +463,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     let panel = view! {
         <div test_id?=test_id absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col bg=Role::Canvas
              translate_x=x contain
-             when=(move || place.get() == PanePlace::Drawer, |style| style.shadow(BoxShadow::lg()))
+             when=(move || place.get() == PanePlace::Drawer, |style| style.elevation(Elevation::Overlay))
              when=(move || settled.get(), Styled::hidden)
              on_key_down={move |event| {
                  if event.key == Key::Escape && place.get_untracked() != PanePlace::Beside && !home {

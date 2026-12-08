@@ -10,8 +10,8 @@ mod streaming;
 mod touch;
 
 use rouge::core::{
-    AnyView, Appearance, Div, Rgba, Role, Styled, Theme, UiPalette, View, appearance, component,
-    div, is_compact, scroll, text, view,
+    AnyView, Appearance, Div, Role, Scheme, Styled, Theme, View, appearance, component, div,
+    is_compact, scroll, text, view,
 };
 use rouge::reactive::{Signal, effect, signal};
 use rouge::widgets::tokens::{GRID_COLUMNS, GRID_MARGIN, Radius, Space};
@@ -76,50 +76,33 @@ fn streamed(_status: Signal<String>) -> Option<Div> {
     None
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Accent {
-    Green,
-    Blue,
-    Rose,
-}
-
-impl Accent {
-    const ALL: [Accent; 3] = [Accent::Green, Accent::Blue, Accent::Rose];
-
-    fn name(self) -> &'static str {
-        match self {
-            Accent::Green => "Green",
-            Accent::Blue => "Blue",
-            Accent::Rose => "Rose",
-        }
-    }
-
-    fn apply(self, palette: UiPalette, dark: bool) -> UiPalette {
-        let accent = match (self, dark) {
-            (Accent::Green, _) => return palette,
-            (Accent::Blue, false) => 0x0a6cff,
-            (Accent::Blue, true) => 0x0a84ff,
-            (Accent::Rose, false) => 0xc2185b,
-            (Accent::Rose, true) => 0xd6336c,
-        };
-        UiPalette {
-            accent: Rgba::rgb(accent),
-            ..palette
-        }
+fn scheme_name(scheme: Scheme) -> &'static str {
+    match scheme {
+        Scheme::Nisene => "Nisene",
+        Scheme::Rio => "Rio",
     }
 }
 
 #[component]
 fn header(dark: Signal<bool>, grid: Signal<bool>) -> impl View {
-    let accent = signal(Accent::Green);
+    let scheme = signal(Scheme::Nisene);
     let theme = Theme::current();
     effect(move || {
-        let dark = dark.get();
-        theme.set(accent.get().apply(UiPalette::for_dark(dark), dark));
+        let appearance = if dark.get() {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        };
+        theme.set(scheme.get().palette(appearance));
     });
-    let accents = Accent::ALL.map(|tint| {
-        let id = format!("accent-{}", tint.name().to_lowercase());
-        choice(accent, tint, tint.name(), id)
+    let accents = Scheme::ALL.map(|water| {
+        let name = scheme_name(water);
+        choice(
+            scheme,
+            water,
+            name,
+            format!("scheme-{}", name.to_lowercase()),
+        )
     });
     view! {
         <div relative flex justify_center bg=Role::Chrome>

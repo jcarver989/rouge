@@ -102,11 +102,15 @@ div()
 
 ### Brand shared widgets
 
-Install `UiStyle` inside the window's root view, before constructing its children. For example, `UiStyle { radii: Radii::SHARP, materials: Materials::Solid, ..UiStyle::default() }.provide()` gives shared panels square corners and opaque surfaces. Set `fonts.ui` and `fonts.code` to family names registered with `App::fonts`. The style is chosen at mount; the palette and a `floating_panel`’s emphasis remain reactive. Without a provider, widgets use the original rounded glass style and bundled font families.
+Shared widgets wear Aptos, a design system with two themes: Nisene, the green of a redwood creek, and Rio, the blue of the bay. Each has a light and a dark palette. `Scheme::Nisene.palette(Appearance::Dark)` gives one to `Theme::provide` or `Theme::set`, and `UiPalette::light()` and `UiPalette::dark()` are Nisene.
+
+Surfaces are a `Material`, ordered by how much of what is behind them shows through: `Shore` is the page, `Foam` is cards and dialogs, `SeaGlass` is menus, popovers and toasts, `Mist` is bars and controls, `Dew` is clear water that bends what is behind it, and `Deep` is the scrim behind a dialog. An `Elevation` is one of four shadows mixed from the theme's deep water: `Rest`, `Raised`, `Floating` and `Overlay`.
+
+Install `UiStyle` inside the window's root view, before constructing its children. For example, `UiStyle { radii: Radii::SHARP, materials: Materials::Solid, ..UiStyle::default() }.provide()` gives shared panels square corners and opaque surfaces. Set `fonts.ui`, `fonts.code` and `fonts.display` to family names registered with `App::fonts`. The style is chosen at mount; the palette and a `floating_panel`’s emphasis remain reactive. Without a provider, widgets use the rounded corners, the water materials and the bundled font families.
 
 ### Fonts and emoji
 
-`App::new()` registers Inter and Lilex, and Inter is the `system-ui` font. `App::fonts` adds more fonts. Each one is a `Font`, or bytes for a font you choose by family name:
+`App::new()` registers Inter, Lilex and Newsreader, and Inter is the `system-ui` font. `App::fonts` adds more fonts. Each one is a `Font`, or bytes for a font you choose by family name:
 
 ```rust
 App::new().fonts([

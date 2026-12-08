@@ -1,3 +1,4 @@
+use crate::effects::{Stream, drained, poured};
 use crate::kbd::kbd;
 use crate::material::{Material, MaterialExt};
 use crate::sheet::Presenter;
@@ -9,16 +10,17 @@ use rouge_core::component;
 use rouge_core::view;
 use rouge_core::{
     AnyView, Apply, BuildCx, Chord, Container, DelegateStyle, Div, IntoChord, IntoProp, Key, Point,
-    PointerEvent, Pose, Prop, Rect, Size, Styled, View, div, dynamic, occlusions, overlay, scroll,
-    show, text,
+    PointerEvent, Pose, Prop, Rect, Size, Styled, Theme, View, div, dynamic, occlusions, overlay,
+    scroll, show, text,
 };
-use rouge_reactive::{Signal, Task, memo, on_cleanup, signal, sleep, spawn};
+use rouge_reactive::{Signal, Task, effect, memo, on_cleanup, signal, sleep, spawn};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 const GAP: f32 = 4.0;
 
+const INVERTED_ALPHA: f32 = 0.9;
 pub(crate) const POPPED: Pose = Pose::new().opacity(0.0).scale(POP_SCALE);
 pub(crate) const FADED: Pose = Pose::new().opacity(0.0);
 
@@ -232,25 +234,62 @@ pub(crate) fn floating(
 
 pub(crate) fn popup(
     open: Signal<bool>,
+    material: Material,
+    origin: impl Fn() -> Rect + 'static,
     backdrop: impl Fn(Div) -> Div + 'static,
     place: impl Fn(Div) -> Div + 'static,
     content: impl Fn(Div) -> Div + 'static,
 ) -> impl View {
     let (backdrop, place, content) = (Rc::new(backdrop), Rc::new(place), Rc::new(content));
+    let origin = Rc::new(origin);
     view! {
         <dynamic>
             {
                 let (backdrop, place, content) = (backdrop.clone(), place.clone(), content.clone());
+                let origin = origin.clone();
                 if Container::overlay_host().is_compact().get() {
                     Presenter::new(open)
                         .present(move || content(div()).into_any())
                         .into_any()
                 } else {
-                    floating(
-                        move || open.get(),
-                        POPPED,
-                        move || dismissable(backdrop(view! { <div/> }), place(content(scroll())), move || open.set(false)),
-                    )
+                    let (bounds, left) = (signal(Rect::ZERO), signal(None::<Rect>));
+                    let host = Container::overlay_host();
+                    effect(move || {
+                        if !open.get() && bounds.get_untracked().size.width > 0.0 {
+                            left.set(Some(host.localize(bounds.get_untracked())));
+                            bounds.set(Rect::ZERO);
+                        }
+                    });
+                    let panel = move || {
+                        let origin = origin.clone();
+                        let source = move || {
+                            let (origin, bounds) = (origin(), bounds.get_untracked());
+                            let from = origin.origin.x - bounds.origin.x;
+                            (bounds.size.width > 0.0).then_some((from, from + origin.size.width.max(1.0)))
+                        };
+                        let rows = content(scroll()).flex_1().min_h(0.0);
+                        let surface = div().material(material);
+                        let panel = poured(Stream::SMALL, surface, source, rows).track_bounds(bounds);
+                        dismissable(backdrop(view! { <div/> }), place(panel), move || open.set(false))
+                    };
+                    let water = dynamic(move || {
+                        left.get().map(|at| {
+                            drained(Stream::SMALL, div().material(material), move || left.set(None))
+                                .absolute()
+                                .left(at.origin.x)
+                                .top(at.origin.y)
+                                .w(at.size.width)
+                                .h(at.size.height)
+                        })
+                    });
+                    overlay(move || {
+                        view! {
+                            <div absolute inset=0.0 pass_through>
+                                <show when={move || open.get()} children=panel.clone()/>
+                                {water}
+                            </div>
+                        }
+                    })
                     .into_any()
                 }
             }
@@ -316,12 +355,19 @@ impl View for Popover {
         let (anchor, placement, content, material) =
             (self.anchor, self.placement, self.content, self.material);
         let body = move |panel: Div| panel.focus_scope().autofocus().child(content());
-        let place = move |body: Div| placement.place(body.material(material), anchor);
+        let place = move |body: Div| placement.place(body, anchor);
         let open = self.open;
         self.root
             .when_some(self.name, Div::access_label)
             .expanded(move || open.get())
-            .child(popup(open, |layer| layer, place, body))
+            .child(popup(
+                open,
+                material,
+                move || anchor.get(),
+                |layer| layer,
+                place,
+                body,
+            ))
             .build(cx);
     }
 }
@@ -391,6 +437,7 @@ impl View for Tooltip {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (label, delay, anchor) = (Rc::new(self.label), self.delay, self.anchor);
         let (shortcut, content) = (self.shortcut, self.content);
+        let theme = Theme::current();
         let open = signal(false);
         let pending = Rc::new(Cell::new(None::<Task>));
         on_cleanup({
@@ -405,24 +452,27 @@ impl View for Tooltip {
             move || open.get(),
             POPPED,
             move || {
-                let body = content.as_ref().map_or_else(
-                    || {
-                        let label = label.clone();
-                        view! { <text small color=Role::Text no_wrap>{move || label.get()}</text> }
-                            .into_any()
-                    },
-                    |content| content(),
-                );
                 let keys = shortcut
                     .as_ref()
                     .map(|chord| view! { <kbd>{chord.display()}</kbd> });
                 let bubble = view! {
-                    <div pass_through flex items_center gap=Space::X2 px=Space::X2 py=Space::X1
-                         material=Material::Glass rounded=Radius::Control>
-                        {body}
-                        {keys}
-                    </div>
+                    <div pass_through flex items_center gap=Space::X2 px=Space::X2 py=Space::X1/>
                 };
+                let bubble = if let Some(content) = content.as_ref() {
+                    bubble
+                        .material(Material::SeaGlass)
+                        .rounded(Radius::Control)
+                        .child(content())
+                } else {
+                    let label = label.clone();
+                    bubble
+                        .rounded(Radius::Control)
+                        .bg(move || theme.get().text.with_alpha(INVERTED_ALPHA))
+                        .child(view! {
+                            <text label color=Role::Canvas no_wrap>{move || label.get()}</text>
+                        })
+                }
+                .child(keys);
                 Placement::Below.place(bubble.overflow_hidden(), anchor)
             },
         );

@@ -1,17 +1,17 @@
-use crate::fonts::{CODE_FONT, FontRole, UI_FONT};
+use crate::fonts::{CODE_FONT, DISPLAY_FONT, FontRole, UI_FONT};
 use rouge_core::{Role, Styled, Typography};
 use rouge_reactive::{provide_context, use_context};
 
-pub const CAPTION: Typography = preset(UI_FONT, 11.0, 16.0, 400.0);
+pub const CAPTION: Typography = preset(UI_FONT, 11.0, 16.0, 500.0);
 pub const CAPTION_STRONG: Typography = preset(UI_FONT, 11.0, 16.0, 600.0);
 pub const SMALL: Typography = preset(UI_FONT, 12.0, 16.0, 400.0);
 pub const LABEL: Typography = preset(UI_FONT, 12.0, 16.0, 500.0);
 pub const BODY: Typography = preset(UI_FONT, 13.0, 20.0, 400.0);
-pub const BODY_STRONG: Typography = preset(UI_FONT, 13.0, 20.0, 500.0);
-pub const TITLE: Typography = preset(UI_FONT, 14.0, 20.0, 500.0);
-pub const HEADING: Typography = preset(UI_FONT, 16.0, 24.0, 600.0);
-pub const DISPLAY: Typography = preset(UI_FONT, 20.0, 28.0, 600.0);
-pub const CODE: Typography = preset(CODE_FONT, 13.0, 20.0, 400.0);
+pub const BODY_STRONG: Typography = preset(UI_FONT, 13.0, 20.0, 600.0);
+pub const TITLE: Typography = preset(UI_FONT, 14.0, 20.0, 600.0);
+pub const HEADING: Typography = preset(UI_FONT, 17.0, 24.0, 600.0);
+pub const DISPLAY: Typography = preset(DISPLAY_FONT, 28.0, 36.0, 400.0);
+pub const CODE: Typography = preset(CODE_FONT, 12.0, 20.0, 400.0);
 pub const READING: Typography = preset(UI_FONT, 15.0, 24.0, 400.0);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,7 +116,7 @@ pub trait UiStyles: Styled {
     }
 
     fn display(self) -> Self {
-        apply_preset(self, TypeScale::current().display, FontRole::Ui)
+        apply_preset(self, TypeScale::current().display, FontRole::Display)
     }
 
     fn code(self) -> Self {

@@ -51,7 +51,7 @@ pub(crate) fn web_thread() -> impl View {
 fn asked(message: &'static str) -> Div {
     view! {
         <div flex justify_end>
-            <div max_w=480.0 px=Space::X3 py=Space::X2 rounded=Radius::Floating bg=Role::SurfaceSelected>
+            <div max_w=480.0 px=Space::X3 py=Space::X2 rounded=Radius::Panel bg=Role::SurfaceSelected>
                 <text reading primary>{message}</text>
             </div>
         </div>

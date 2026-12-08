@@ -1,13 +1,14 @@
 use crate::components::{Button, RowAction, button, muted_text};
+use crate::elevation::{Elevation, ElevationExt};
 use crate::material::{Material, MaterialExt};
 use crate::popover::{FADED, floating};
+use crate::tokens::Radius;
 use crate::tokens::Space;
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::access;
 use rouge_core::{
-    Apply, BackdropBlur, BuildCx, Key, PointerEvent, Role, Styled, View, component, div, pct, text,
-    view,
+    Apply, BuildCx, Key, PointerEvent, Styled, View, component, div, pct, text, view,
 };
 use rouge_reactive::Signal;
 use rouge_theme::ButtonVariant;
@@ -95,7 +96,7 @@ impl View for Alert {
             let panel = view! {
                 <div test_id?={id.clone()} role=access::Role::AlertDialog access_label={title.clone()}
                      flex col gap=Space::X1 p=Space::X4 w=WIDTH max_w=pct(100.0)
-                     material=Material::Glass>
+                     material=Material::Foam rounded=Radius::Window elevation=Elevation::Overlay>
                     <text heading primary>{title.clone()}</text>
                     {message.clone().map(|message| view! { <muted_text>{message}</muted_text> })}
                     <div flex gap=Space::X2 pt=Space::X3 when:col=stacked>{..buttons}</div>
@@ -103,7 +104,7 @@ impl View for Alert {
             };
             view! {
                 <div test_id?=id.part("scrim") absolute inset=0.0 flex items_center justify_center p=Space::X4
-                     bg=Role::Scrim backdrop=BackdropBlur::new(SCRIM_BLUR) focus_scope autofocus tab_index=-1
+                     material=Material::Deep focus_scope autofocus tab_index=-1
                      on_pointer_down=PointerEvent::stop_propagation
                      on_key_down={move |event| {
                          if event.key == Key::Escape && escapes {
@@ -122,4 +123,3 @@ impl View for Alert {
 }
 
 const WIDTH: f32 = 272.0;
-const SCRIM_BLUR: f32 = 8.0;

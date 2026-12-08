@@ -14,7 +14,7 @@ fn flash(shown: Transient<&'static str>) -> impl View {
         <div flex items_center justify_center h=GROUP_HEIGHT>
             {shown.each(|label| view! {
                 <div test_id="flash" flex items_center gap=Space::X2 px=Space::X3 py=Space::X1
-                     rounded=Radius::Control material=Material::Glass>
+                     rounded=Radius::Control material=Material::SeaGlass>
                     {Icon::new(IconName::Check, Role::Positive)}
                     <div test_id="flash-label"><text label primary no_wrap>{label}</text></div>
                 </div>

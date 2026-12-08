@@ -340,7 +340,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
             .collect();
         let handle = SearchPickerHandle::new(items, |_| {});
         let picker =
-            view! { <search_picker handle test_id="picker" max_list_height=Length::Px(112.0)/> };
+            view! { <search_picker handle test_id="picker" max_list_height=Length::Px(128.0)/> };
         (picker, handle)
     });
     ui.run(0.5);
@@ -348,7 +348,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     let row = ui.rect_of("option-0")?;
     assert_near(
-        ui.pixel(row.origin.x as u32 + 2, row.center().y as u32)?,
+        ui.pixel(row.origin.x as u32 + 3, row.center().y as u32)?,
         accent,
         "the highlight is a flat accent fill",
     );
@@ -388,8 +388,8 @@ fn the_highlight_snaps_to_a_hovered_row_and_slides_for_the_keyboard() -> TestRes
         ui.advance(0.0);
         assert!(covers(&mut ui, row)?);
         let (x, top, bottom) = (
-            at.origin.x as u32 + 2,
-            at.origin.y as u32 + 2,
+            at.origin.x as u32 + 12,
+            at.origin.y as u32 + 1,
             at.max().y as u32 - 2,
         );
         assert_near(ui.pixel(x, top)?, accent, "the fill is already at the top");

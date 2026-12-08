@@ -7,7 +7,7 @@ pub const HAIRLINE: f32 = 1.0;
 
 pub const BASE_SIZE: f32 = 4.0 * UNIT;
 
-pub const ROW_HEIGHT: f32 = 7.0 * UNIT;
+pub const ROW_HEIGHT: f32 = 8.0 * UNIT;
 pub const GROUP_HEIGHT: f32 = 8.0 * UNIT;
 pub const BAR_HEIGHT: f32 = 10.0 * UNIT;
 pub const ICON_BUTTON_SIZE: f32 = 6.0 * UNIT;
@@ -27,10 +27,11 @@ pub const GRID_MARGIN: Space = Space::X6;
 pub const DISABLED_OPACITY: f32 = 0.4;
 pub const TINT_ALPHA: f32 = 0.16;
 pub const PRESS_SCALE: f32 = 0.965;
-pub const GRAB_SCALE: f32 = 1.2;
+pub const GRAB_SCALE: f32 = 1.5;
 pub const POP_SCALE: f32 = 0.94;
 
-/// Inset that keeps a [`Radius::Inner`] row concentric inside a [`Radius::Floating`] panel.
+/// Inset that keeps a [`Radius::Control`] row concentric inside a [`Radius::Panel`] panel, and a
+/// panel concentric inside a [`Radius::Window`] one.
 pub const FLOATING_INSET: f32 = Radii::DEFAULT.floating_inset();
 
 pub const CONTROL_PADDING_X_SMALL: f32 = Space::X2.px();
@@ -59,7 +60,7 @@ pub const CARD_WIDTH: f32 = 70.0 * UNIT;
 pub const PREVIEW_WIDTH: f32 = 120.0 * UNIT;
 pub const COMPLETION_WIDTH: f32 = 75.0 * UNIT;
 pub const RAIL_WIDTH: f32 = 2.0 * HAIRLINE;
-pub const COMPOSER_MIN_HEIGHT: f32 = 18.0 * UNIT;
+pub const COMPOSER_MIN_HEIGHT: f32 = 19.0 * UNIT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -116,8 +117,10 @@ pub enum Radius {
     Inner,
     /// Buttons, inputs, segmented controls and tooltips.
     Control,
-    /// Panels that float above the page: menus, popovers, pickers, modals and the composer.
-    Floating,
+    /// Menus, popovers, cards, toasts and the composer.
+    Panel,
+    /// Dialogs, sheets, pickers that behave like dialogs, and windows.
+    Window,
     /// Circles and pills for dots, tracks, thumbs and round icon buttons. Never use it on something holding text.
     Full,
 }
@@ -126,35 +129,49 @@ pub enum Radius {
 pub struct Radii {
     pub inner: f32,
     pub control: f32,
-    pub floating: f32,
+    pub panel: f32,
+    pub window: f32,
 }
 
 impl Radii {
     pub const DEFAULT: Self = Self {
-        inner: 4.0,
-        control: 8.0,
-        floating: 12.0,
+        inner: 6.0,
+        control: 10.0,
+        panel: 16.0,
+        window: 22.0,
     };
 
     pub const SHARP: Self = Self {
         inner: 0.0,
         control: 0.0,
-        floating: 0.0,
+        panel: 0.0,
+        window: 0.0,
     };
 
     pub const fn px(self, radius: Radius) -> f32 {
         match radius {
             Radius::Inner => self.inner,
             Radius::Control => self.control,
-            Radius::Floating => self.floating,
+            Radius::Panel => self.panel,
+            Radius::Window => self.window,
             // Renderers clamp a radius to half the shorter side; finite so scaling it on the GPU can't overflow.
             Radius::Full => 1.0e6,
         }
     }
 
     pub const fn floating_inset(self) -> f32 {
-        let inset = self.floating - self.inner;
+        let inset = self.panel - self.control;
         if inset > 0.0 { inset } else { 0.0 }
+    }
+
+    pub const fn control_at(self, height: f32) -> f32 {
+        if height < ROW_HEIGHT {
+            self.control * 0.8
+        } else if height > ROW_HEIGHT {
+            self.control * 1.4
+        } else {
+            self.control
+        }
     }
 }
 
@@ -174,6 +191,11 @@ impl From<Radius> for Corners {
     fn from(radius: Radius) -> Self {
         Corners::all(UiStyle::current().radii.px(radius))
     }
+}
+
+pub(crate) fn control_corners(height: impl Fn() -> f32 + 'static) -> impl Fn() -> Corners {
+    let radii = UiStyle::current().radii;
+    move || Corners::all(radii.control_at(height()))
 }
 
 impl PropFrom<Radius> for Corners {
@@ -214,6 +236,16 @@ impl From<Pace> for Timing {
             MotionScale::None => Tween::new(0.0).into(),
         }
     }
+}
+
+pub const TENSION_SECONDS: f32 = 0.34;
+
+pub fn tension() -> LayoutTransition {
+    let trailing = match MotionScale::current() {
+        MotionScale::Full => Tween::new(TENSION_SECONDS).ease(Ease::InOut),
+        MotionScale::None => Tween::new(0.0),
+    };
+    LayoutTransition::new(Pace::Move).size().trailing(trailing)
 }
 
 impl PropFrom<Pace> for LayoutTransition {

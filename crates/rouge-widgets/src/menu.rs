@@ -1,7 +1,7 @@
 use crate::components::list_row;
 use crate::icon::{Icon, IconName};
 use crate::kbd::kbd;
-use crate::material::{Material, MaterialExt};
+use crate::material::Material;
 use crate::popover::{Placement, popup};
 use crate::roving::RovingFocus;
 use crate::tokens::{ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space};
@@ -10,8 +10,8 @@ use crate::util::{Name, field_height, field_name, focus_ring, is_touch, labelled
 use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::{
-    Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Point, PointerButton, Rect, Styled,
-    View, component, div, text, view,
+    Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Point, PointerButton, Rect, Size,
+    Styled, View, component, div, text, view,
 };
 use rouge_reactive::{Signal, signal};
 use std::rc::Rc;
@@ -64,6 +64,8 @@ fn trigger(
             <text>{menu.title}</text>
             {popup(
                 open,
+                Material::SeaGlass,
+                move || anchor.get(),
                 Div::preserve_focus,
                 move |panel| placement.place(floating_menu(panel), anchor),
                 move |panel| render_items(panel, &menu.items, open, focus, close.clone()),
@@ -136,7 +138,7 @@ fn render_items(
                         {shortcut}
                     </list_row>
                 };
-                (div().rounded(Radius::Inner).child(row), activate, false)
+                (div().rounded(Radius::Control).child(row), activate, false)
             }
             MenuItem::Separator | MenuItem::Label(_) => unreachable!(),
         };
@@ -172,7 +174,7 @@ fn render_items(
 }
 
 fn floating_menu(panel: Div) -> Div {
-    panel.material(Material::Glass).w(MENU_WIDTH)
+    panel.w(MENU_WIDTH)
 }
 
 pub struct ContextMenu {
@@ -268,8 +270,25 @@ impl View for ContextMenu {
                 root
             }
         };
-        root.child(popup(open, |layer| layer, place, body))
-            .build(cx);
+        let origin = move || {
+            if dropdown {
+                anchor.get()
+            } else {
+                Rect {
+                    origin: at.get(),
+                    size: Size::ZERO,
+                }
+            }
+        };
+        root.child(popup(
+            open,
+            Material::SeaGlass,
+            origin,
+            |layer| layer,
+            place,
+            body,
+        ))
+        .build(cx);
     }
 }
 

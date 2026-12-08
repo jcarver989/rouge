@@ -244,7 +244,7 @@ impl Rail {
         view! {
             <div test_id?=self.test_id.part("bar") absolute left=BAR_INSET right=BAR_INSET
                  bottom={move || BAR_INSET + safe.get().bottom} flex col gap=Space::X1 p=Space::X1
-                 material=Material::Glass track_bounds=bar>
+                 material=Material::SeaGlass rounded=Radius::Window track_bounds=bar>
                 {accessory}
                 <div flex items_center gap=Space::X1>{headers}</div>
                 {pill}

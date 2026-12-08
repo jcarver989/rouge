@@ -1,3 +1,5 @@
+use crate::effects::{Stream, poured};
+use crate::elevation::{Elevation, ElevationExt};
 use crate::{
     effects::{self, RIPPLE_SECONDS, Ripple},
     icon::{Icon, IconName},
@@ -17,10 +19,10 @@ use crate::{
 use rouge_core::Role;
 use rouge_core::access::{self, Toggled};
 use rouge_core::{
-    AnyView, Apply, BackdropBlur, BuildCx, Chord, Color, Container, Cursor, DelegateStyle, Div,
-    DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length, Path,
-    PointerButton, PointerEvent, Pose, Prop, Rect, Size, StyleDelta, Styled, Text, Theme, Timing,
-    View, auto, canvas, component, div, input, motion, overlay, pct, px, show, text, view,
+    AnyView, Apply, BuildCx, Chord, Color, Container, Cursor, DelegateStyle, Div, DragAxis,
+    DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length, Path, PointerButton,
+    PointerEvent, Pose, Prop, Rect, Size, StyleDelta, Styled, Text, Theme, Timing, View, auto,
+    canvas, component, div, input, motion, overlay, pct, px, show, text, view,
 };
 use rouge_reactive::{Callback, Signal, signal, spawn, use_context};
 use rouge_theme::{
@@ -218,7 +220,7 @@ impl View for Button {
         let spinner = view! {
             <show when=busy.clone() enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)>
                 <div test_id?={spinner_id.clone()} absolute inset=0.0 flex items_center justify_center pass_through>
-                    {spinner().size(tokens::ICON_SIZE).track(ink(InteractionState::Rest, false)).arc(ring_arc)}
+                    {spinner().size(tokens::ICON_SIZE).color(ring_arc)}
                 </div>
             </show>
         };
@@ -234,7 +236,7 @@ impl View for Button {
             })
         });
         let root = view! {
-            <div relative flex items_center justify_center flex_none rounded=tokens::Radius::Control
+            <div relative flex items_center justify_center flex_none rounded={tokens::control_corners(height)}
                  border=1.0 border_color=edge h=height px=padding
                  font_weight=500.0 bg={fill(InteractionState::Rest, false)}
                  text_color={ink(InteractionState::Rest, false)}>
@@ -271,10 +273,7 @@ impl View for Button {
         );
         let root = if self.content.ripple {
             let ripple_id = self.test_id.part("ripple");
-            rippling(root, ripple_id, move || {
-                let ink = look(InteractionState::Rest, false).foreground;
-                theme.resolve(ink).with_alpha(RIPPLE_ALPHA)
-            })
+            rippled(root, tokens::Radius::Control, ripple_id)
         } else {
             root
         };
@@ -289,25 +288,25 @@ const OUTLINE_ALPHA: f32 = 0.45;
 
 fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Div {
     let theme = Theme::current();
-    let (bounds, progress) = (signal(Rect::ZERO), motion(-OFFSTAGE));
-    let width = move || bounds.get_untracked().size.width;
+    let (bounds, level) = (signal(Rect::ZERO), motion(OFFSTAGE));
+    let depth = move || bounds.get_untracked().size.height;
     let begin = move || {
-        progress.set(-width());
-        let arrival = progress.animate_to(0.0, hold);
+        level.set(depth());
+        let risen = level.animate_to(0.0, hold);
         spawn(async move {
-            if arrival.await {
+            if risen.await {
                 action.call();
-                progress.animate_to(-width(), Pace::Exit);
+                level.animate_to(depth(), Pace::Exit);
             }
         });
     };
     let release = move || {
-        progress.animate_to(-width(), Pace::Exit);
+        level.animate_to(depth(), Pace::Exit);
     };
     let keyed = |key: &Key| matches!(key, Key::Enter | Key::Space);
     let fill = view! {
         <div absolute inset=0.0 pass_through
-             bg={move || theme.get().destructive.with_alpha(tokens::TINT_ALPHA)} translate_x=progress/>
+             bg={move || theme.get().destructive.with_alpha(tokens::TINT_ALPHA)} translate_y=level/>
     };
     root.overflow_hidden()
         .track_bounds(bounds)
@@ -333,15 +332,22 @@ fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Di
 
 const OFFSTAGE: f32 = 4096.0;
 
-fn rippling(root: Div, test_id: Option<String>, ink: impl Fn() -> Color + 'static) -> Div {
+pub fn rippling(surface: Div, radius: tokens::Radius) -> Div {
+    rippled(surface, radius, None)
+}
+
+fn rippled(root: Div, radius: tokens::Radius, test_id: Option<String>) -> Div {
     if MotionScale::current() == MotionScale::None {
         return root;
     }
     let spot = transient(Hold::seconds(RIPPLE_SECONDS));
     let wave = spot.each(move |center| {
-        effects::overlay(tokens::Radius::Control)
+        effects::overlay(radius)
             .when_some(test_id.clone(), Div::test_id)
-            .effect(Ripple { center, ink: ink() })
+            .backdrop(Ripple {
+                center,
+                glint: Color::WHITE.with_alpha(RIPPLE_GLINT),
+            })
     });
     root.on_pointer_down(move |event| {
         if event.button == PointerButton::Primary {
@@ -351,7 +357,7 @@ fn rippling(root: Div, test_id: Option<String>, ink: impl Fn() -> Color + 'stati
     .child(wave)
 }
 
-const RIPPLE_ALPHA: f32 = 0.24;
+const RIPPLE_GLINT: f32 = 0.7;
 
 pub struct IconContent {
     icon: IconName,
@@ -633,13 +639,12 @@ pub struct SegmentedControl {
 pub fn segmented_control() -> SegmentedControl {
     SegmentedControl {
         root: view! {
-            <div relative flex items_center gap=Space::X1 p=Space::X1 rounded=tokens::Radius::Control bg=Role::Chrome/>
+            <div relative flex items_center gap=Space::X1 p=Space::X1 rounded=tokens::Radius::Control bg=Role::Sunken/>
         },
         indicator: StyleDelta::default()
             .rounded(tokens::Radius::Inner)
             .bg(Role::Elevated)
-            .border(1.0)
-            .border_color(Role::BorderSubtle),
+            .elevation(Elevation::Rest),
         segments: Vec::new(),
         test_id: None,
     }
@@ -1327,7 +1332,7 @@ impl View for ListRow {
         };
         let root = view! {
             <div flex items_center min_h=min_h pl={inset + indent(self.depth)} pr={inset} gap=gap
-                 rounded=tokens::Radius::Inner text_color={move || look().foreground}>
+                 rounded=tokens::Radius::Control text_color={move || look().foreground}>
                 {self.leading}
                 {body}
             </div>
@@ -1458,6 +1463,7 @@ const SWIPE_RESISTANCE: f32 = 0.2;
 const SWIPE_PROJECTION: f32 = 0.2;
 
 pub struct Backdrop {
+    poured: bool,
     align_top: bool,
     anchor_below: Option<Signal<Rect>>,
     on_dismiss: Callback,
@@ -1468,6 +1474,7 @@ pub struct Backdrop {
 #[component]
 pub fn backdrop() -> Backdrop {
     Backdrop {
+        poured: false,
         align_top: false,
         anchor_below: None,
         on_dismiss: Callback::default(),
@@ -1512,6 +1519,7 @@ impl Backdrop {
 impl View for Backdrop {
     fn build(self, cx: &mut BuildCx<'_>) {
         let Backdrop {
+            poured,
             align_top,
             anchor_below,
             on_dismiss,
@@ -1534,11 +1542,7 @@ impl View for Backdrop {
             let (root, inner) = if let Some(anchor) = anchor_below {
                 (root, Placement::Below.place(inner, anchor))
             } else {
-                let root = root
-                    .items_center()
-                    .p(Space::X4)
-                    .bg(Role::Scrim)
-                    .backdrop(BackdropBlur::new(SCRIM_BLUR));
+                let root = root.items_center().p(Space::X4).material(Material::Deep);
                 let root = if align_top {
                     root.justify_start().pt(tokens::MODAL_TOP_OFFSET)
                 } else {
@@ -1547,8 +1551,11 @@ impl View for Backdrop {
                 (root, inner)
             };
             let inner = Cell::new(Some(inner.on_pointer_down(PointerEvent::stop_propagation)));
+            let entrance = if poured { Pose::new() } else { POPPED };
             dismiss_layer(root, move || on_dismiss.call()).child(view! {
-                <show when={|| true} enter=(POPPED, Pace::Enter)>{inner.take()}</show>
+                <show when={|| true} enter=(entrance, Pace::Enter)>
+                    {inner.take()}
+                </show>
             })
         };
         view! {
@@ -1559,8 +1566,6 @@ impl View for Backdrop {
         .build(cx);
     }
 }
-
-const SCRIM_BLUR: f32 = 8.0;
 
 fn modal_width(size: ModalSize) -> Length {
     px(match size {
@@ -1663,19 +1668,29 @@ impl View for Modal {
             return;
         }
         let backdrop_id = self.test_id.part("backdrop");
-        let panel = view! {
-            <div test_id?=self.test_id role=access::Role::Dialog access_label={self.title.clone()}
-                 flex col gap=Space::X2 p=Space::X4 w={modal_width(self.size)}
-                 max_w=pct(100.0) h?=self.height overflow_hidden material=Material::Glass>
-                <text heading primary>{self.title}</text>
+        let body = view! {
+            <div flex col flex_1 gap=Space::X2 p=Space::X4 min_h=0.0 overflow_hidden>
+                <text heading primary>{self.title.clone()}</text>
                 {self.hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
                 <div flex col min_h=0.0>{self.children}</div>
             </div>
         };
-        let backdrop = backdrop()
+        let surface = div()
+            .material(Material::Foam)
+            .rounded(tokens::Radius::Window)
+            .elevation(Elevation::Overlay);
+        let panel = poured(Stream::LARGE, surface, || None, body)
+            .when_some(self.test_id, Div::test_id)
+            .role(access::Role::Dialog)
+            .access_label(self.title)
+            .w(modal_width(self.size))
+            .max_w(pct(100.0))
+            .when_some(self.height, Div::h);
+        let mut backdrop = backdrop()
             .on_dismiss(self.on_dismiss)
             .when_some(backdrop_id, Backdrop::test_id)
             .child(panel);
+        backdrop.poured = true;
         if self.align_top {
             backdrop.align_top()
         } else {
@@ -1693,7 +1708,7 @@ pub fn empty_state(
 ) -> Div {
     view! {
         <div flex col items_center justify_center p=Space::X4 gap=Space::X2>
-            <div flex flex_none items_center justify_center size=tokens::BAR_HEIGHT material=Material::GlassControl>
+            <div flex flex_none items_center justify_center size=tokens::BAR_HEIGHT material=Material::Mist>
                 {Icon::new(icon, Role::TextSecondary)}
             </div>
             <text title primary>{title}</text>

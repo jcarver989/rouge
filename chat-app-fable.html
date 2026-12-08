@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en" data-theme="nisene" data-mode="light" data-motion="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ContextBridge on Aptos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="aptos/aptos.css">
+<style>
+/* ───────────── ContextBridge on Aptos ───────────── */
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden;background:color-mix(in srgb,var(--chrome),rgb(var(--deep)) 9%)}
+.review{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px}
+.review .brand{display:flex;align-items:baseline;gap:10px;margin-right:auto;white-space:nowrap}
+.review .brand b{font:500 20px/1 var(--display);letter-spacing:-.01em}
+.review .brand span{color:var(--text-3);font-size:12px}
+.review .seg{background:rgb(var(--deep)/calc(.05*var(--sk)))}
+.desk{flex:1;min-height:0;padding:0 12px 12px;display:grid}
+.app{position:relative;display:flex;min-width:0;min-height:0;background:var(--canvas);border-radius:14px;overflow:hidden;box-shadow:var(--sh3),0 0 0 1px rgb(var(--deep)/calc(.1*var(--sk)));font-size:14px;line-height:20px}
+
+/* sidebar */
+.app{--sbw:272px;--pw:360px;--sb-space:var(--sbw);--panel-space:0px}
+.app.sb-closed{--sb-space:0px}.app.panel-open{--panel-space:var(--pw)}
+.sb{left:0;width:var(--sbw)}
+.sb .pane__shape{left:0}.sb .pane__surface{left:0;width:var(--sbw);background:linear-gradient(180deg,color-mix(in srgb,var(--chrome),rgb(var(--glass)) 45%),var(--chrome) 42%,color-mix(in srgb,var(--chrome),rgb(var(--deep)) 5%));box-shadow:inset -1px 0 0 rgb(var(--deep)/calc(.1*var(--sk)))}
+
+.sb__title{display:flex;align-items:center;gap:8px;height:48px;flex:none;padding:0 10px 0 16px}
+.sb__title b{flex:1;font:600 15px/20px var(--ui);letter-spacing:-.005em}
+.mark{width:20px;height:20px;flex:none;color:var(--accent)}
+.sb__scroll{flex:1;min-height:0;overflow:auto;padding:0 8px 8px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+.sb__rows{position:relative;display:flex;flex-direction:column;gap:2px}
+.vind{position:absolute;left:0;right:0;top:var(--t,0);bottom:var(--b,0);border-radius:var(--r-control);pointer-events:none;background:var(--accent);transition:top var(--tt,0ms) var(--e-out),bottom var(--tb,0ms) var(--e-out),transform 160ms var(--e-out),border-radius 160ms var(--e-out),background-color 160ms}
+.sb__rows:has(.ch.is-on:hover) .vind{transform:scale(1.012,1.07);border-radius:11px;background:var(--accent-hover)}
+.sb__rows:has(.ch.is-on:active) .vind{transform:scale(.99,.94);transition-duration:0ms,0ms,90ms,90ms}
+.sb .ch:not(.is-on):hover{background:var(--hover)}.sb .ch.is-on:hover{background:none}.sb .ch{transition:background-color 120ms,box-shadow 120ms}
+.sb .dot.drip{animation:drip 240ms var(--e-settle) backwards}
+@keyframes drip{from{transform:scale(0)}}
+.sb .shead,.sb__status{color:var(--text-2)}
+.shead{width:100%;cursor:default;margin-top:10px}
+.shead:hover{color:var(--text)}
+.shead .chev{transition:transform var(--t-move) var(--e-out)}.shead[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.ch{width:100%;text-align:left;font:400 14px/20px var(--ui);color:var(--text-2);z-index:1;gap:8px}
+.ch__lead{display:grid;place-items:center;width:20px;height:20px;flex:none;color:var(--text-3)}
+.ch.is-unread{font-weight:600;color:var(--text)}.ch.is-unread .ch__lead{color:var(--text-2)}
+.ch.is-on,.ch.is-on.is-muted{color:var(--accent-fg);font-weight:500}.ch.is-on .av{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent-fg) 45%,transparent)}.ch.is-on .ch__lead,.ch.is-on svg{color:inherit}
+.ch.is-arriving{animation:ink 180ms ease-out}
+@keyframes ink{from{color:var(--text)}}
+.ch.is-muted{color:var(--text-3)}
+.sb__status{display:flex;align-items:center;gap:8px;padding:0 16px 8px}
+.sb__foot{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;box-shadow:inset 0 1px 0 rgb(var(--deep)/calc(.08*var(--sk)));flex:none}
+.sb__foot b{flex:1;font-weight:600}
+
+/* feed */
+.feed{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;margin-left:var(--sb-space);margin-right:var(--panel-space);transition:margin 240ms var(--e-io) var(--flow-delay,0ms)}
+.app.is-resizing .feed,.app.is-booting .feed{transition:none}
+.feed__scroll{flex:1;min-height:0;overflow-y:auto;padding:60px 16px 0;scrollbar-width:thin;scrollbar-color:var(--border) transparent;-webkit-mask-image:linear-gradient(transparent 6px,rgb(0 0 0/.25) 34px,#000 62px,#000 calc(100% - 26px),transparent calc(100% - 8px));mask-image:linear-gradient(transparent 6px,rgb(0 0 0/.25) 34px,#000 62px,#000 calc(100% - 26px),transparent calc(100% - 8px))}
+.feed__inner{max-width:920px;margin:0 auto;padding-bottom:var(--cmp,150px)}
+.feed__head{position:absolute;top:0;left:0;right:0;height:48px;padding:0 24px;display:flex;align-items:center;gap:12px;pointer-events:none;z-index:5}
+.feed__head>*{pointer-events:auto}
+.pill{display:flex;align-items:center;gap:8px;height:32px;min-width:0;padding:0 12px;border-radius:var(--r-control);color:var(--text);transition:background-color var(--t-move)}
+.pill b{font:600 15px/20px var(--ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill .topic{margin-left:4px;color:var(--text-3);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill--members{padding:0 6px;flex:none}
+button.pill:hover{background:rgb(var(--glass)/calc(var(--a-mist) + .22))}
+.feed__compose{position:absolute;left:0;right:0;bottom:0;padding:0 24px 12px;z-index:5;pointer-events:none}
+.feed__compose>*{pointer-events:auto;max-width:920px;margin:0 auto}
+.feed__notice{position:absolute;top:56px;left:0;right:0;display:flex;justify-content:center;padding:0 12px;z-index:6;pointer-events:none}
+.feed__notice .toast{pointer-events:auto;width:auto;max-width:520px;align-items:center;padding:8px 8px 8px 12px}
+.empty-feed{display:grid;place-items:center;min-height:240px;color:var(--text-3)}
+
+/* message */
+.m{position:relative;display:flex;gap:12px;padding:10px 8px 4px;border-radius:var(--r-control);transition:background-color 80ms}
+.m.grouped{padding-top:2px}
+.m:hover,.m.is-ctx{background:var(--hover)}
+.m.mention{background:color-mix(in srgb,var(--warning) 11%,transparent)}
+.m.mention::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--warning)}
+.m__gutter{width:36px;flex:none}
+.m__stamp{font:400 11px/24px var(--ui);color:var(--text-3);text-align:right;opacity:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m:hover .m__stamp,.m__stamp.is-status{opacity:1}
+.m__main{flex:1;min-width:0}
+.m__head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.m__author{font:600 15px/22px var(--ui);color:var(--text);cursor:pointer;white-space:nowrap;border-radius:4px}
+.m__author:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.m .md{font-size:15px;line-height:24px;overflow-wrap:anywhere}
+.m .md p{margin:0 0 6px}.m .md>:last-child{margin-bottom:0}
+.m .md ul,.m .md ol{margin:0 0 6px;padding-left:22px}.m .md ol{list-style:decimal}.m .md li ul{margin:0;list-style:circle}
+.m .md .codeblk{margin:4px 0 6px;font-size:13px;line-height:20px}
+.m.compact{flex-direction:column;gap:2px;padding:8px 8px 4px}
+.m.compact .m__head{align-items:center}.m.compact .m__main{padding-left:28px}
+.m.compact .md{font-size:14px;line-height:22px}
+.m__fail{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--destructive);font-size:12px;margin-top:2px}
+.m__actions{position:absolute;top:-16px;right:8px;display:flex;align-items:center;padding:3px;border-radius:var(--r-control);opacity:0;pointer-events:none;transition:opacity 100ms;z-index:2;background:rgb(var(--glass)/.78);box-shadow:var(--edge),var(--sh2)}
+.m:hover .m__actions,.m__actions:focus-within{opacity:1;pointer-events:auto}
+.m__actions .q{width:26px;height:26px;border-radius:7px;font-size:15px;line-height:26px;text-align:center}
+.m__actions .q:hover{background:var(--hover)}
+.m__actions .vsep{width:1px;height:16px;margin:0 4px;background:var(--border)}
+.m__actions .ib{width:26px;height:26px;border-radius:7px}
+.reacts{display:flex;flex-wrap:wrap;gap:4px;padding-top:6px}
+.reacts .chip{height:24px;padding:0 8px;border-radius:8px;gap:5px}
+.reacts .chip span:first-child{font-size:13px}
+.tsum{display:inline-flex;align-items:center;gap:8px;height:30px;max-width:100%;padding:0 8px 0 4px;margin:6px 0 0 -4px;border-radius:8px;box-shadow:inset 0 0 0 1px transparent;transition:background-color var(--t-move),box-shadow var(--t-move)}
+.tsum:hover{background:var(--surface);box-shadow:inset 0 0 0 1px var(--border-2),var(--sh1)}
+.tsum b{font:500 13px/16px var(--ui);color:var(--accent);white-space:nowrap}
+.tsum .chev{opacity:0;color:var(--text-3)}.tsum:hover .chev{opacity:1}
+.divider{display:flex;align-items:center;gap:8px;padding:10px 8px 6px}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--border-2)}
+.divider span{height:24px;padding:0 12px;border-radius:8px;background:var(--surface);box-shadow:var(--sh1);font:500 12px/24px var(--ui);color:var(--text-2)}
+.divider--new{padding:6px 8px}.divider--new::before{background:var(--accent)}.divider--new::after{display:none}
+.divider--new span{height:16px;padding:0 5px;border-radius:5px;background:var(--accent);color:var(--accent-fg);font:600 11px/16px var(--ui);box-shadow:none}
+.mention{cursor:pointer}.mention.me{background:var(--accent-tint-2);font-weight:600}
+.typing{display:flex;align-items:center;gap:8px;height:24px;padding:0 8px 0 56px;color:var(--text-3);font-size:12px}
+@keyframes arrive{from{opacity:0;transform:translateY(8px)}}
+.m.is-new{animation:arrive var(--t-enter) var(--e-out)}
+
+/* side panel */
+.panel{right:0;width:var(--pw)}
+.panel .pane__shape{right:0}.panel .pane__surface{right:0;width:var(--pw);box-shadow:inset 1px 0 0 var(--border-2)}
+.panel__head{display:flex;align-items:center;gap:8px;height:48px;flex:none;padding:0 10px 0 16px;box-shadow:inset 0 -1px 0 var(--border-2)}
+.panel__head b{flex:1;font-weight:600}
+.panel__root{padding:8px;box-shadow:inset 0 -1px 0 var(--border-2)}
+.panel__scroll{flex:1;min-height:0;overflow:auto;padding:8px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+.profile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:32px 20px}
+.profile h2{font:400 26px/32px var(--display);letter-spacing:-.012em;margin:12px 0 0}
+.handle{position:absolute;top:0;bottom:0;width:1px;background:transparent;cursor:col-resize;z-index:9}
+.handle[data-resize="sb"]{left:calc(var(--sbw) - 1px)}.handle[data-resize="panel"]{right:calc(var(--pw) - 1px)}
+.handle[hidden],.app.sb-closed .handle[data-resize="sb"]{display:none}
+.handle::after{left:-2px}
+.handle::before{content:"";position:absolute;inset:0 -4px}
+
+/* popover bodies */
+.members{width:320px;padding:8px}
+.members .lr{width:100%;text-align:left}
+.members__list{max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.epick{width:300px}
+.comp{width:300px;max-width:calc(100vw - 32px)}
+.comp .mi small{margin-left:auto;padding-left:16px;color:var(--text-3);font-size:12px}
+
+/* phone frame */
+.desk.is-phone{place-items:center}
+.desk.is-phone .app{width:390px;height:min(100%,820px);border-radius:var(--r-device);box-shadow:var(--bezel),var(--sh3)}
+.is-phone .sb,.is-phone .feed,.is-phone .panel{position:absolute;inset:0;width:auto!important;margin:0!important;transition:transform 320ms var(--e-out),opacity 320ms var(--e-out)}
+.is-phone .handle{display:none}
+.is-phone .sb{transform:translateX(-28%);opacity:0;pointer-events:none}
+.is-phone .app[data-page="list"] .sb{transform:none;opacity:1;pointer-events:auto}
+.is-phone .feed{transform:translateX(100%);background:var(--canvas);z-index:2}
+.is-phone .app[data-page="feed"] .feed{transform:none}
+.is-phone .app[data-page="panel"] .feed{transform:translateX(-28%)}
+.is-phone .panel{transform:translateX(100%);z-index:3}
+.is-phone .panel[hidden],.is-phone .sb[hidden]{display:flex}
+.is-phone .pane__surface{width:100%!important}.is-phone .feed{z-index:9}.is-phone .panel{z-index:10}
+.is-phone .app[data-page="panel"] .panel{transform:none}
+.is-phone .sb__title{padding-top:0}.is-phone .ch{min-height:44px;font-size:16px}.is-phone .vind{display:none}
+.is-phone .feed__head{padding:0 10px;gap:6px}.is-phone .pill .topic{display:none}
+.is-phone .feed__compose{padding:0 8px 8px}.is-phone .feed__scroll{padding-left:4px;padding-right:4px}
+.is-phone .cmp__tools,.is-phone .m__actions{display:none}
+.nav-btn{display:none}.is-phone .nav-btn,.app.sb-closed .feed .nav-btn{display:inline-grid}
+.is-phone .sb .nav-toggle,.is-phone .panel .close-btn{display:none}
+.panel .nav-btn{display:none}.is-phone .panel .nav-btn{display:inline-grid}
+[data-who]{cursor:pointer}
+</style>
+</head>
+<body>
+<header class="review">
+  <div class="brand"><b>Aptos</b><span>on ContextBridge · review controls</span></div>
+  <div class="seg" data-ind data-set="theme" role="radiogroup" aria-label="Theme"><i class="ind"></i><button class="is-on" data-v="nisene"><i data-i="trees"></i>Nisene</button><button data-v="rio"><i data-i="waves"></i>Rio</button></div>
+  <div class="seg" data-ind data-set="mode" role="radiogroup" aria-label="Appearance"><i class="ind"></i><button class="is-on" data-v="light"><i data-i="sun"></i>Light</button><button data-v="dark"><i data-i="moon"></i>Dark</button></div>
+  <div class="seg" data-ind data-set="frame" role="radiogroup" aria-label="Frame"><i class="ind"></i><button class="is-on" data-v="desktop"><i data-i="window"></i>Desktop</button><button data-v="phone"><i data-i="phone"></i>Phone</button></div>
+  <label class="choice t-small c-2">Offline <button class="tog" role="switch" aria-checked="false" data-set="offline" aria-label="Offline"><i></i></button></label>
+  <label class="choice t-small c-2">Motion <button class="tog" role="switch" aria-checked="true" data-set="motion" aria-label="Motion"><i></i></button></label>
+</header>
+
+<div class="desk" id="desk">
+<div class="app is-booting" id="app" data-page="feed">
+  <aside class="sb pane" id="sb" data-side="left">
+    <div class="pane__shape"><div class="pane__surface"></div></div>
+    <div class="pane__body">
+    <div class="sb__title">
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 6L22 0H4L0 18H4L6 6H20ZM20 6L18 18H4L2 24H20L24 6H20Z"/></svg>
+      <b>ContextBridge</b>
+      <button class="ib ib--s nav-toggle" data-act="toggle-sidebar" data-tip="Hide sidebar" aria-label="Hide sidebar"><i data-i="sidebar"></i></button>
+    </div>
+    <div class="sb__scroll"><div class="sb__rows" id="rows"></div></div>
+    <div class="sb__status t-small" id="status" hidden></div>
+    <div class="sb__foot">
+      <span class="av" id="me-av"></span><b class="trunc">Ada Park</b>
+      <button class="ib ib--s" id="appearance" data-menu="appearance" aria-label="Appearance" aria-expanded="false"><i data-i="sun"></i></button>
+      <button class="ib ib--s" data-act="sign-out" data-ripple data-tip="Sign out" aria-label="Sign out"><i data-i="power"></i></button>
+    </div>
+    </div>
+  </aside>
+  <div class="handle" data-resize="sb"></div>
+  <main class="feed" id="feed">
+    <div class="feed__scroll" id="scroll"><div class="feed__inner" id="inner"></div></div>
+    <div class="feed__head" id="head"></div>
+    <div class="feed__notice" id="notice" hidden></div>
+    <div class="feed__compose" id="compose"></div>
+  </main>
+  <div class="handle" data-resize="panel" id="panel-handle" hidden></div>
+  <aside class="panel pane" id="panel" data-side="right" hidden>
+    <div class="pane__shape"><div class="pane__surface"></div></div>
+    <div class="pane__body" id="panel-body"></div>
+  </aside>
+</div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="aptos/aptos.js"></script>
+<script>
+(() => {
+'use strict';
+const { $, $$, root, reduced, chromium, cssv, OUT, I, hydrate, place, placeAll, ripple, Pop, Pane, setting, grow } = Aptos;
+
+
+/* ── The composer floats over the feed, so wheeling over it scrolls the feed ── */
+$('#compose').addEventListener('wheel', e => {
+  const ta = e.target.closest('textarea');
+  if (ta && (e.deltaY < 0 ? ta.scrollTop > 0 : ta.scrollTop + ta.clientHeight < ta.scrollHeight - 1)) return;
+  e.preventDefault(); $('#scroll').scrollBy({ top: e.deltaY * (e.deltaMode === 1 ? 20 : 1), behavior: 'instant' });
+}, { passive: false });
+
+/* ═════════════ ContextBridge workspace (from the app's story seed) ═════════════ */
+const HUES = [10, 85, 125, 155, 210, 255, 290, 330];
+const hue = id => HUES[Object.keys(P).indexOf(id) * 3 % 8];
+const P = { ada: { name: 'Ada Park', me: true }, maya: { name: 'Maya Okafor' }, dan: { name: 'Dan Reyes' }, priya: { name: 'Priya Nair' }, lena: { name: 'Lena Fischer' }, omar: { name: 'Omar Haddad' }, sofia: { name: 'Sofia Rossi' }, kenji: { name: 'Kenji Watanabe' }, grace: { name: 'Grace Liu' }, scout: { name: 'Scout', agent: true } };
+const EMO = { tada: '🎉', eyes: '👀', '+1': '👍', fire: '🔥', rocket: '🚀', heart: '❤️', raised_hands: '🙌', white_check_mark: '✅' };
+const DAY = 1440, NOW = Date.now(), everyone = Object.keys(P), engineers = everyone.filter(p => p !== 'sofia');
+let seq = 0;
+const M = new Map();
+const say = (ago, by, md, x = {}) => { const m = { id: 'm' + (++seq), by, at: NOW - ago * 6e4, md, reacts: {}, replies: [], ...x }; M.set(m.id, m); return m; };
+const rx = (m, pairs) => (pairs.forEach(([e, who]) => m.reacts[EMO[e]] = [...who]), m);
+const C = [
+  { id: 'general', name: 'general', topic: 'Announcements and company-wide chatter', members: everyone, msgs: [
+    say(DAY + 190, 'maya', 'Morning all. The sync engine branch is ready for a first look.'),
+    rx(say(DAY + 189, 'maya', 'It keeps a local replica, so channels open without a spinner.'), [['tada', ['dan', 'priya']], ['eyes', ['ada']]]),
+    say(DAY + 150, 'dan', 'Does it queue posts while offline, or drop them?', { replies: [
+      say(DAY + 146, 'maya', 'It queues them. Each post shows as sending until the server confirms it.'),
+      say(DAY + 140, 'ada', 'And a failed post stays in place with **Retry** and **Dismiss**.'),
+      say(DAY + 131, 'dan', 'Good. That was my main worry.')] }),
+    say(DAY + 120, 'kenji', 'Wrong channel, sorry!', { deleted: true }),
+    rx(say(62, 'priya', 'Demo is at 3pm. @ada can you show the desktop app?'), [['fire', ['maya', 'lena']]])] },
+  { id: 'engineering', name: 'engineering', topic: 'Sync engine, desktop and web clients', members: engineers, unreadFrom: null, msgs: [
+    say(DAY * 2 + 300, 'kenji', 'Kicking off the sync engine work this week. Design doc is pinned in the channel.'),
+    rx(say(DAY * 2 + 296, 'priya', 'I’ll take the protocol side. @maya want the client replica?'), [['+1', ['maya', 'dan']]]),
+    say(DAY * 2 + 290, 'maya', 'Yes. Starting with channels and the message list, reactions after that.'),
+    rx(say(DAY * 2 + 240, 'dan', 'Benchmarked the current fetch path on a cold start:\n\n```text\nchannels   410 ms\nmessages   1.8 s\nmembers    260 ms\n```\n\nThe message list is the one to beat.'), [['eyes', ['kenji', 'priya']], ['fire', ['maya']]]),
+    say(DAY * 2 + 236, 'lena', 'Does the replica need to hold every channel, or only the ones I’ve opened?'),
+    say(DAY * 2 + 230, 'maya', 'Opened ones plus anything with unreads. Everything else pages in on demand.'),
+    rx(say(DAY * 2 + 180, 'omar', 'Design review notes for the desktop sidebar:\n\n- section headers collapse and remember their state\n- unread channels bold, muted ones dim\n- drafts get a pencil next to the channel name'), [['heart', ['lena', 'grace']], ['raised_hands', ['ada']]]),
+    say(DAY * 2 + 120, 'grace', 'Pushed a first pass at the composer toolbar. Formatting shortcuts match the web client.'),
+    rx(say(DAY * 2 + 60, 'kenji', 'Heads up: CI is slow today, the runner pool is half its usual size.'), [['white_check_mark', ['scout']]]),
+    rx(say(DAY + 95, 'priya', 'Notes from the protocol review:\n\n- every change carries a sequence number\n- a client that falls behind pages through the change feed\n  - past a limit it reloads the last window instead\n- reads and reactions go through the same outbox as posts'), [['+1', ['maya', 'dan', 'ada']]]),
+    say(DAY + 80, 'dan', 'The reconnect delay doubles up to a cap:\n\n```rust\nconst FIRST_RETRY: Duration = Duration::from_millis(200);\nconst LAST_RETRY: Duration = Duration::from_secs(30);\n```'),
+    say(DAY + 79, 'dan', 'No mocks anywhere in the sync tests.', { edited: true }),
+    say(DAY + 20, 'ada', 'I’ll wire the desktop app to it tomorrow.'),
+    rx(say(180, 'maya', 'Release checklist for **0.4** is up. Can everyone take a look before standup?', { threadUnread: true, replies: [
+      say(170, 'dan', 'Added the touch navigation checks.'),
+      say(165, 'scout', 'I compared it with the 0.3 checklist. Two items are new:\n\n1. the *offline banner*\n2. *thread following*'),
+      say(150, 'priya', 'Screenshots at phone width are in the doc.'),
+      say(140, 'maya', 'Thanks all, shipping after lunch. @ada can you tag the release?')] }), [['eyes', ['dan', 'priya', 'kenji']]]),
+    rx(say(150, 'kenji', 'Web build is green again. The wasm bundle is down to 2.1 MB after the Brotli pass.'), [['tada', ['maya', 'dan', 'priya', 'lena', 'omar']], ['rocket', ['dan', 'ada']], ['fire', ['lena', 'omar', 'maya']], ['eyes', ['grace']], ['heart', ['priya']], ['raised_hands', ['omar', 'grace']], ['white_check_mark', ['scout']]]),
+    say(95, 'lena', 'Has anyone tried the new sidebar on a 13-inch screen? Long channel names get cut off.'),
+    say(94, 'omar', '@lena they truncate with an ellipsis now, see #design-system-and-component-library'),
+    say(60, 'ada', 'I’m pairing with @maya on the unread divider this afternoon.'),
+    say(59, 'ada', 'Pushed the first cut to `feat/unread-divider`.', { delivery: 'failed', reason: 'Connection lost' }),
+    say(58, 'ada', 'Screenshots are in the PR description.', { delivery: 'sending' }),
+    say(20, 'maya', '@ada can you review the offline queue PR before 4pm? It touches `Outbox::retry`.', { firstUnread: true }),
+    say(18, 'scout', 'Here is what the PR changes:\n\n1. failed posts stay in place with **Retry** and **Dismiss**\n2. queued posts say *Queued* while offline\n3. retries back off from 200 ms to 30 s'),
+    rx(say(5, 'dan', 'Looks good to me. https://github.com/contextbridge/app/pull/412'), [['+1', ['maya']]])] },
+  { id: 'launch', name: 'launch', private: true, topic: 'Launch plan for 0.4', members: ['ada', 'maya', 'priya', 'sofia'], unread: true, mentions: 2, msgs: [
+    say(240, 'priya', 'Draft of the launch post is in the doc. Comments welcome before Thursday.'),
+    say(30, 'sofia', '@ada the hero image needs your sign-off.', { firstUnread: true }),
+    say(28, 'maya', '@ada and the pricing table, please.')] },
+  { id: 'design', name: 'design-system-and-component-library', topic: 'Tokens, widgets and the gallery', members: ['ada', 'priya', 'sofia', 'grace'], unread: true, msgs: [
+    say(300, 'grace', 'New tokens for focus rings landed.'),
+    say(40, 'sofia', 'Updated the avatar group spacing in the header.', { firstUnread: true })] },
+  { id: 'random', name: 'random', topic: '', members: everyone, msgs: [rx(say(DAY + 30, 'lena', 'The coffee machine on 3 is fixed ☕'), [['raised_hands', ['omar', 'kenji', 'ada']]])] },
+  { id: 'onboarding', name: 'onboarding', topic: 'Say hello to new teammates', members: ['ada', 'lena'], msgs: [] },
+  { id: 'releases', name: 'releases-2025', topic: 'Release notes for 2025', members: ['ada', 'dan', 'maya'], archived: true, muted: true, msgs: [say(DAY * 40, 'dan', 'Final release notes for 2025 are published.')] },
+  { id: 'dm-maya', direct: true, members: ['ada', 'maya'], unread: true, msgs: [say(41, 'maya', 'Do you have five minutes after the demo?', { firstUnread: true })] },
+  { id: 'dm-scout', direct: true, members: ['ada', 'scout'], msgs: [
+    say(30, 'ada', 'Which channels mention the launch?'),
+    say(29, 'scout', 'Two channels mention it: #launch has the draft post, and #general has the demo time.')] },
+  { id: 'dm-lunch', direct: true, members: ['ada', 'dan', 'priya'], msgs: [say(200, 'dan', 'Lunch at 12:30?'), say(199, 'priya', 'Works for me')] },
+];
+const byId = id => C.find(c => c.id === id);
+const others = c => c.members.filter(p => !P[p].me);
+const label = c => c.direct ? others(c).map(p => P[p].name).join(', ') : c.name;
+const title = c => c.direct ? label(c) : '#' + c.name;
+const partner = c => c.direct && others(c).length === 1 ? others(c)[0] : null;
+const parentOf = m => { for (const c of C) for (const r of c.msgs) if (r === m || r.replies.includes(m)) return [c, r]; };
+const S = { ch: 'engineering', panel: null, offline: false, drafts: {}, typing: null };
+const app = $('#app');
+
+/* ── Formatting ── */
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const two = n => String(n).padStart(2, '0');
+const clock = at => { const d = new Date(at); return two(d.getHours()) + ':' + two(d.getMinutes()); };
+const dayKey = at => new Date(at).toDateString();
+const daysAgo = at => Math.round((new Date(new Date(NOW).toDateString()) - new Date(new Date(at).toDateString())) / 864e5);
+const dayLabel = at => [, 'Yesterday'][daysAgo(at)] || (daysAgo(at) === 0 ? 'Today' : new Date(at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }));
+const relative = at => daysAgo(at) === 0 ? 'today at ' + clock(at) : daysAgo(at) === 1 ? 'yesterday at ' + clock(at) : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const initials = n => n.split(' ').slice(0, 2).map(w => w[0]).join('');
+const av = (p, s, extra = '') => `<span class="av${P[p].agent ? ' av--sq' : ''}" style="--s:${s}px;--hue:${hue(p)}" ${extra}>${P[p].agent ? `<i data-i="bot" style="width:${Math.round(s * .58)}px;height:${Math.round(s * .58)}px"></i>` : s < 22 ? P[p].name[0] : initials(P[p].name)}</span>`;
+const avs = (ps, s, max = 3) => `<span class="avs">${ps.slice(0, max).map(p => av(p, s)).join('')}${ps.length > max ? `<span class="av more" style="--s:${s}px">+${ps.length - max}</span>` : ''}</span>`;
+function inline(s) {
+  return esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<i>$1</i>')
+    .replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" data-link>${u}</a>`)
+    .replace(/(^|[\s(])@([\w.-]+)/g, (all, pre, h) => P[h] ? `${pre}<span class="mention${P[h].me ? ' me' : ''}" data-who="${h}">@${P[h].name}</span>` : h === 'here' || h === 'channel' ? `${pre}<span class="mention">@${h}</span>` : all)
+    .replace(/(^|[\s(])#([\w.-]+)/g, (all, pre, n) => { const c = C.find(c => c.name === n); return c ? `${pre}<span class="mention" data-goto="${c.id}">#${n}</span>` : all; })
+    .replace(/\n/g, '<br>');
+}
+function code(src) {
+  return esc(src).replace(/\b(const|let|fn|use|pub|impl|struct|enum|return)\b/g, '<span class="k">$1</span>').replace(/\b([A-Z][a-z]\w*)\b/g, '<span class="t">$1</span>').replace(/\b(\d[\d_]*)\b/g, '<span class="n">$1</span>');
+}
+function md(src) {
+  return src.split(/```\w*\n([\s\S]*?)```/g).map((part, i) => i % 2 ? `<pre class="codeblk">${code(part.trimEnd())}</pre>` : part.trim().split(/\n\n+/).filter(Boolean).map(block => {
+    const lines = block.split('\n');
+    if (!lines.every(l => /^\s*(-|\d+\.) /.test(l))) return `<p>${inline(block)}</p>`;
+    const ordered = /^\d/.test(lines[0]); let h = '', deep = false;
+    for (const l of lines) { const nested = /^\s+/.test(l), item = `<li>${inline(l.replace(/^\s*(-|\d+\.) /, ''))}`; if (nested && !deep) { h += '<ul>'; deep = true; } else if (!nested && deep) { h += '</ul></li>'; deep = false; } else if (h && !nested) h += '</li>'; h += item + (nested ? '</li>' : ''); }
+    return `<${ordered ? 'ol' : 'ul'}>${h}${deep ? '</ul>' : ''}</li></${ordered ? 'ol' : 'ul'}>`;
+  }).join('')).join('');
+}
+
+/* ── Views ── */
+function rowHtml(c) {
+  const p = partner(c), on = S.ch === c.id, lead = c.direct ? (p ? (P[p].agent ? '<i data-i="bot"></i>' : av(p, 20)) : '<i data-i="users"></i>') : `<i data-i="${c.private ? 'lock' : 'hash'}"></i>`;
+  const mark = c.mentions ? `<span class="count">${c.mentions}</span>` : c.unread ? '<span class="dot' + (c.fresh ? ' drip' : '') + '"></span>' : '';
+  delete c.fresh;
+  return `<button class="lr ch${on ? ' is-on' : ''}${c.unread || c.mentions ? ' is-unread' : ''}${c.muted ? ' is-muted' : ''}" data-ch="${c.id}"><span class="ch__lead">${lead}</span><span class="grow trunc">${esc(label(c))}</span>${S.drafts[c.id] && !on ? '<i data-i="edit" class="i-s c-3"></i>' : ''}${mark}${c.muted ? '<i data-i="bell-off" class="i-s c-3"></i>' : ''}</button>`;
+}
+function renderSidebar(animate) {
+  const rows = $('#rows'), open = k => rows.dataset[k] !== 'closed';
+  const sect = (k, name, list) => `<button class="shead" data-sect="${k}" aria-expanded="${open(k)}"><i data-i="chev-right" class="chev i-s"></i>${name}</button>${open(k) ? list.map(rowHtml).join('') : ''}`;
+  const prev = $('.vind', rows), keep = prev ? [prev.style.getPropertyValue('--t'), prev.style.getPropertyValue('--b')] : null;
+  rows.innerHTML = '<i class="vind"></i>' + sect('channels', 'Channels', C.filter(c => !c.direct)) + sect('people', 'Direct messages', C.filter(c => c.direct));
+  hydrate(rows);
+  const ind = $('.vind', rows), on = $('.ch.is-on', rows);
+  if (!on) { ind.style.opacity = 0; return; }
+  const t = on.offsetTop, b = rows.offsetHeight - t - on.offsetHeight;
+  if (keep && animate && !reduced()) {
+    ind.style.setProperty('--t', keep[0]); ind.style.setProperty('--b', keep[1]); ind.offsetHeight;
+    const down = t > parseFloat(keep[0]);
+    on.classList.add('is-arriving');
+    ind.style.setProperty('--tt', down ? '200ms' : '120ms'); ind.style.setProperty('--tb', down ? '120ms' : '200ms');
+  }
+  ind.style.setProperty('--t', t + 'px'); ind.style.setProperty('--b', b + 'px');
+}
+function msgHtml(m, { grouped = false, compact = false, fresh = false } = {}) {
+  const who = P[m.by], mine = who.me, mention = !mine && !m.deleted && /@ada\b/.test(m.md);
+  const status = m.delivery === 'sending' ? ['timer', 'Sending…'] : m.delivery === 'queued' ? ['unplug', 'Queued · will send when back online'] : null;
+  const body = m.deleted ? '<span class="meta">This message was deleted.</span>' : `<div class="md">${md(m.md)}</div>`;
+  const names = `<button class="m__author" data-who="${m.by}">${who.name}</button><span class="meta num">${clock(m.at)}</span>${m.edited ? '<span class="meta">(edited)</span>' : ''}${status ? `<span class="meta trunc">${status[1]}</span>` : ''}`;
+  const fail = m.delivery === 'failed' ? `<div class="m__fail"><i data-i="x-circle" class="i-s"></i><span>Couldn’t send: ${m.reason}</span><button class="btn btn--ghost btn--s" data-act="retry" data-ripple>Retry</button><button class="btn btn--ghost btn--s" data-act="dismiss">Dismiss</button></div>` : '';
+  const chips = Object.entries(m.reacts).filter(([, w]) => w.length).map(([e, w]) => `<button class="chip${w.includes('ada') ? ' is-on' : ''}" data-react="${e}" data-tip="${w.map(p => P[p].me ? 'You' : P[p].name.split(' ')[0]).join(', ')}"><span>${e}</span><span class="n">${w.length}</span></button>`).join('');
+  const sum = !compact && m.replies.length ? `<div><button class="tsum" data-act="thread">${avs([...new Set(m.replies.map(r => r.by))], 20)}<b>${m.replies.length} ${m.replies.length === 1 ? 'reply' : 'replies'}</b>${m.threadUnread ? '<span class="dot"></span>' : ''}<span class="meta trunc">Last reply ${relative(m.replies.at(-1).at)}</span><i data-i="chev-right" class="chev i-s"></i></button></div>` : '';
+  const actions = m.deleted ? '' : `<div class="m__actions">${['👍', '🎉', '👀', '🔥', '🫠', '🚀', '🕳️', '💀'].map(e => `<button class="q" data-quick="${e}" aria-label="React with ${e}">${e}</button>`).join('')}<span class="vsep"></span>${compact ? '' : '<button class="ib" data-act="thread" data-tip="Reply in thread" aria-label="Reply in thread"><i data-i="message-circle"></i></button>'}${mine ? '<button class="ib" data-act="delete" data-tip="Delete message" aria-label="Delete message" style="color:var(--destructive)"><i data-i="trash"></i></button>' : ''}</div>`;
+  const cls = `m${grouped ? ' grouped' : ''}${compact ? ' compact' : ''}${mention ? ' mention' : ''}${fresh ? ' is-new' : ''}`;
+  const tail = `${body}${grouped && m.edited ? '<span class="meta">(edited)</span>' : ''}${fail}${chips ? `<div class="reacts">${chips}</div>` : ''}${sum}`;
+  if (compact) return `<div class="${cls}" data-m="${m.id}"><div class="m__head">${av(m.by, 20, `data-who="${m.by}"`)}${names}</div><div class="m__main">${tail}</div>${actions}</div>`;
+  const gutter = grouped ? `<div class="m__gutter m__stamp${status ? ' is-status' : ''}">${status ? `<i data-i="${status[0]}" class="i-s" title="${status[1]}"></i>` : clock(m.at)}</div>` : `<div class="m__gutter">${av(m.by, 36, `data-who="${m.by}" role="button"`)}</div>`;
+  return `<div class="${cls}" data-m="${m.id}">${gutter}<div class="m__main">${grouped ? '' : `<div class="m__head">${names}</div>`}${tail}</div>${actions}</div>`;
+}
+function composerHtml(c, thread) {
+  if (c.archived) return '<div class="composer m-seaglass is-ro">This channel is archived.</div>';
+  const tools = thread ? '' : `<div class="row gap-1 nowrap cmp__tools">${[['bold', 'Bold'], ['italic', 'Italic'], ['strike', 'Strikethrough'], ['code', 'Code'], ['link', 'Link']].map(([i, t]) => `<button class="ib ib--s" data-tip="${t}" aria-label="${t}"><i data-i="${i}"></i></button>`).join('')}<span class="vsep"></span>${[['list-ol', 'Numbered list'], ['list', 'Bulleted list'], ['quote', 'Quote']].map(([i, t]) => `<button class="ib ib--s" data-tip="${t}" aria-label="${t}"><i data-i="${i}"></i></button>`).join('')}</div>`;
+  const also = thread ? `<label class="choice t-small c-2" style="margin-left:4px"><button class="chk" role="checkbox" aria-checked="false" data-also></button>Also send to ${esc(title(c))}</label>` : '';
+  return `<div class="composer ${thread ? 'composer--foam' : 'm-seaglass'}" data-composer="${thread ? 'thread' : 'feed'}">${tools}<textarea rows="1" placeholder="${thread ? 'Reply…' : 'Message ' + esc(title(c))}" aria-label="Message"></textarea><div class="row gap-1 nowrap"><button class="ib ib--s" data-menu="emoji" aria-label="Emoji" aria-expanded="false"><i data-i="smile"></i></button><button class="ib ib--s" data-act="at" data-tip="Mention someone" aria-label="Mention someone"><i data-i="at"></i></button>${also}<span class="grow"></span><button class="ib ib--fill${thread ? ' ib--s' : ''}" data-act="send" aria-label="Send"><i data-i="arrow-up"></i></button></div></div>`;
+}
+function renderFeed({ keepScroll = false, fresh = null } = {}) {
+  const c = byId(S.ch), scroll = $('#scroll'), was = scroll.scrollTop, p = partner(c);
+  let h = '', day = null, prev = null;
+  for (const m of c.msgs) {
+    if (dayKey(m.at) !== day) { h += `<div class="divider" role="heading"><span>${dayLabel(m.at)}</span></div>`; day = dayKey(m.at); prev = null; }
+    if (c.unreadFrom === m.id) { h += '<div class="divider divider--new" role="separator" aria-label="New messages"><span>New</span></div>'; prev = null; }
+    const grouped = !!prev && prev.by === m.by && !prev.deleted && !m.deleted && m.at - prev.at < 5 * 6e4;
+    h += msgHtml(m, { grouped, fresh: m.id === fresh }); prev = m;
+  }
+  if (S.typing === c.id) h += '<div class="typing"><i class="drop"></i>Scout is typing…</div>';
+  $('#inner').innerHTML = h || '<div class="empty-feed">No messages yet.</div>';
+  $('#head').innerHTML = `<button class="ib nav-btn m-mist" data-act="nav" aria-label="Show channels"><i data-i="${S.phone ? 'chev-left' : 'sidebar'}"></i></button><div class="grow" style="display:flex;min-width:0"><${p ? 'button' : 'div'} class="pill m-mist" ${p ? `data-who="${p}"` : ''}><i data-i="${c.direct ? 'message-circle' : c.private ? 'lock' : 'hash'}" class="c-2"></i><b>${esc(label(c))}</b>${p ? '<i data-i="chev-down" class="i-s c-3"></i>' : ''}${c.topic ? `<span class="topic">${esc(c.topic)}</span>` : ''}</${p ? 'button' : 'div'}></div><button class="pill pill--members m-mist" ${p ? `data-who="${p}"` : 'data-menu="members" aria-expanded="false"'} aria-label="Members">${avs(c.members, 24)}</button>`;
+  const cmp = $('#compose'), draft = $('textarea', cmp)?.value;
+  if (cmp.dataset.for !== c.id) { if (cmp.dataset.for && draft !== undefined) S.drafts[cmp.dataset.for] = draft; cmp.innerHTML = composerHtml(c); cmp.dataset.for = c.id; const ta = $('textarea', cmp); if (ta) { ta.value = S.drafts[c.id] || ''; grow(ta); } }
+  hydrate($('#feed'));
+  $('#inner').style.setProperty('--cmp', cmp.offsetHeight + 28 + 'px');
+  scroll.scrollTop = keepScroll ? was : scroll.scrollHeight;
+}
+function renderPanel() {
+  const el = $('#panel-body'), p = S.panel;
+  $('#panel-handle').hidden = !p;
+  if (!p) { el.innerHTML = ''; return; }
+  const head = (t, action = '') => `<div class="panel__head"><button class="ib ib--s nav-btn" data-act="close-panel" aria-label="Back"><i data-i="chev-left"></i></button><b>${t}</b>${action}<button class="ib ib--s close-btn" data-act="close-panel" data-tip="Close ${t.toLowerCase()}" aria-label="Close ${t.toLowerCase()}"><i data-i="x"></i></button></div>`;
+  if (p.type === 'profile') {
+    const who = P[p.who], detail = [who.agent && 'Agent', who.me && 'You'].filter(Boolean).join(' · ');
+    el.innerHTML = head('Profile') + `<div class="profile">${av(p.who, 72)}<h2>${who.name}</h2><span class="c-3">@${p.who}</span>${detail ? `<span class="badge${who.agent ? ' tone-accent' : ''}" style="margin-top:8px">${detail}</span>` : ''}</div>`;
+  } else {
+    const root = M.get(p.msg), [c] = parentOf(root), n = root.replies.length, old = $('.panel__scroll', el)?.scrollTop;
+    const draft = $('textarea', el)?.value || '';
+    el.innerHTML = head('Thread', `<button class="ib ib--s${root.following !== false ? ' is-on' : ''}" data-act="follow" data-tip="${root.following !== false ? 'Following this thread' : 'Follow this thread'}" aria-label="Follow this thread"><i data-i="bell"></i></button>`) +
+      `<div class="panel__root">${msgHtml(root, { compact: true })}<div class="t-small c-3" style="padding:2px 8px 4px">${n} ${n === 1 ? 'reply' : 'replies'}</div></div><div class="panel__scroll">${root.replies.map(r => msgHtml(r, { compact: true, fresh: r.id === p.fresh })).join('')}</div><div style="padding:8px">${composerHtml(c, true)}</div>`;
+    $('textarea', el).value = p.keepDraft ? draft : ''; p.fresh = null; p.keepDraft = true;
+    const sc = $('.panel__scroll', el); sc.scrollTop = old ?? sc.scrollHeight; if (p.toEnd) { sc.scrollTop = sc.scrollHeight; p.toEnd = false; }
+  }
+  hydrate(el);
+}
+function renderStatus() {
+  const s = $('#status'), n = $('#notice');
+  s.hidden = n.hidden = !S.offline;
+  s.innerHTML = '<i data-i="unplug" class="i-s"></i>Offline. Connection lost';
+  n.innerHTML = S.noticeGone ? '' : '<div class="toast m-seaglass tone-err" role="alert"><i data-i="x-circle"></i><div class="grow">Could not reach ContextBridge. Messages will send when you are back online.</div><button class="ib ib--s" data-act="dismiss-notice" aria-label="Dismiss"><i data-i="x"></i></button></div>';
+  hydrate(s); hydrate(n);
+}
+
+/* ── Actions ── */
+function select(id, { page = true } = {}) {
+  const c = byId(id); if (!c) return;
+  S.ch = id; setPanel(null);
+  c.unreadFrom = c.msgs.find(m => m.firstUnread)?.id || null; c.msgs.forEach(m => delete m.firstUnread);
+  c.unread = false; c.mentions = 0;
+  if (page) $('#app').dataset.page = 'feed';
+  renderSidebar(true); renderFeed();
+}
+function setPanel(p) {
+  const was = !!S.panel, pane = $('#panel'); S.panel = p; app.dataset.page = p ? 'panel' : 'feed';
+  if (p) { renderPanel(); if (!was) { pane.hidden = false; app.classList.add('panel-open'); flow(pane, true); } }
+  else if (was) { app.classList.remove('panel-open'); $('#panel-handle').hidden = true; flow(pane, false, () => { if (!S.panel) { pane.hidden = true; renderPanel(); } }); }
+}
+function setSidebar(open) {
+  const sb = $('#sb');
+  app.classList.toggle('sb-closed', !open);
+  if (!open) return flow(sb, false, () => { if (app.classList.contains('sb-closed')) sb.hidden = true; });
+  sb.hidden = false; renderSidebar();
+  flow(sb, true);
+}
+function dewRipple(x, wait) { setTimeout(() => { const row = $('#rows .ch.is-on'); if (!row || S.phone) return; const r = row.getBoundingClientRect(); ripple(row, Math.min(r.right - 8, Math.max(r.left + 8, x || r.left + 30)), r.top + r.height / 2); }, wait); }
+function openThread(id) { const m = M.get(id); m.threadUnread = false; setPanel({ type: 'thread', msg: id, toEnd: true }); refresh(m); $('#panel textarea')?.focus({ preventScroll: true }); }
+function openProfile(who) { setPanel({ type: 'profile', who }); }
+function closePanel() { setPanel(null); }
+/* A pane runs in from its edge as clear water, then stills into its surface. Closing draws it back. A phone slides its pages instead. */
+function flow(pane, open, done) {
+  const mine = pane._tok = (pane._tok || 0) + 1, end = () => { if (pane._tok === mine) done?.(); };
+  app.style.setProperty('--flow-delay', open ? '40ms' : '0ms');
+  if (S.phone) { Pane.set(pane, open, { instant: true }); return open ? end() : setTimeout(end, 320); }
+  Pane.set(pane, open, { done: end });
+}
+function refresh(m) { $$(`[data-m="${m.id}"]`).forEach(el => { const t = document.createElement('template'); t.innerHTML = msgHtml(m, { grouped: el.classList.contains('grouped'), compact: el.classList.contains('compact') }); hydrate(t.content); el.replaceWith(t.content.firstChild); }); }
+function react(m, e) {
+  const w = m.reacts[e] ||= [], i = w.indexOf('ada'); i < 0 ? w.push('ada') : w.splice(i, 1);
+  refresh(m);
+  if (i < 0) $$(`[data-m="${m.id}"] [data-react="${e}"]`).forEach(chip => { const r = chip.getBoundingClientRect(); ripple(chip, r.left + r.width / 2, r.top + r.height / 2); });
+}
+function deliver(m, ms = 900) { m.delivery = 'sending'; refresh(m); setTimeout(() => { if (S.offline) m.delivery = 'queued'; else delete m.delivery; refresh(m); }, ms); }
+function post(text, thread, also) {
+  text = text.trim(); if (!text) return;
+  const c = byId(S.ch), x = S.offline ? { delivery: 'queued' } : {};
+  if (thread) { const root = M.get(S.panel.msg), m = say(0, 'ada', text, x); m.at = Date.now(); root.replies.push(m); S.panel.fresh = m.id; S.panel.toEnd = true; S.panel.keepDraft = false; renderPanel(); refresh(root); if (!also) return; }
+  const m = say(0, 'ada', text, x); m.at = Date.now(); c.msgs.push(m); c.unreadFrom = null; delete S.drafts[c.id];
+  renderFeed({ fresh: m.id });
+  if (c.id === 'dm-scout' && !S.offline) {
+    setTimeout(() => { S.typing = c.id; if (S.ch === c.id) renderFeed(); }, 500);
+    setTimeout(() => { S.typing = null; const r = say(0, 'scout', 'I searched the channels you can read. The closest match is in #engineering:\n\n1. **Maya** asked you to review the offline queue PR before 4pm\n2. **Dan** has already approved it\n\nWant me to draft a reply?'); r.at = Date.now(); c.msgs.push(r); if (S.ch === c.id) renderFeed({ fresh: r.id }); else { c.unread = c.fresh = true; renderSidebar(); } }, 2600);
+  }
+}
+
+/* ── Popovers (all pour from their trigger) ── */
+function popEl(id, cls, attrs = '') {
+  let p = $('#' + id);
+  if (!p) { document.body.insertAdjacentHTML('beforeend', `<div class="pop" id="${id}" hidden tabindex="-1" ${attrs}><div class="pop__water m-seaglass"></div><div class="pop__body ${cls}"></div></div>`); p = $('#' + id); }
+  return p;
+}
+const MODES = [['system', 'System', 'laptop'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']];
+const EMOJI = ['👍', '🎉', '👀', '🔥', '❤️', '🙌', '✅', '🚀', '😀', '😅', '🤔', '😮', '🙏', '👏', '💯', '⭐', '☕', '🌊', '🌲', '💧', '🐛', '🧪', '📦', '🔧', '📎', '📌', '⏳', '🫠', '🕳️', '💀', '🥳', '🤝'];
+function openMenu(kind, trigger) {
+  let p;
+  if (kind === 'appearance') { p = popEl('pop-appearance', 'menu', 'role="menu"'); $('.pop__body', p).innerHTML = MODES.map(([v, l, i]) => `<button class="mi" data-mode-set="${v}"><i data-i="${i}"></i>${l}${S.modeChoice === v ? '<i data-i="check" class="tick"></i>' : ''}</button>`).join(''); p.dataset.place = 'above'; }
+  if (kind === 'members') {
+    const c = byId(S.ch), ms = [...c.members].sort((a, b) => (P[b].me || 0) - (P[a].me || 0) || P[a].name.localeCompare(P[b].name));
+    p = popEl('pop-members', 'members');
+    $('.pop__body', p).innerHTML = `<div class="t-strong" style="padding:4px 8px 8px">${ms.length} ${ms.length === 1 ? 'member' : 'members'}</div>${ms.length > 8 ? '<div style="padding:0 8px 8px"><div class="in" style="background:rgb(var(--glass)/.5)"><i data-i="search"></i><input placeholder="Find members" data-find></div></div>' : ''}<div class="members__list">${ms.map(m => `<button class="lr" data-who="${m}" data-name="${(P[m].name + ' ' + m).toLowerCase()}">${av(m, 24)}<span class="grow trunc" style="text-align:left">${P[m].name}${P[m].me ? ' <span class="c-3 t-small">(you)</span>' : ''} <span class="c-3 t-small">@${m}</span></span>${P[m].agent ? '<span class="badge">Agent</span>' : ''}</button>`).join('')}</div>`;
+  }
+  if (kind === 'emoji') { p = popEl('pop-emoji', 'epick'); p.dataset.place = 'above'; p._target = trigger.closest('.composer'); $('.pop__body', p).innerHTML = `<div style="padding:8px 8px 0"><div class="in" style="min-height:28px;background:rgb(var(--glass)/.5)"><i data-i="search"></i><input placeholder="Search emoji"></div></div><div class="mlabel" style="padding-left:14px">Frequently used</div><div class="emoji" style="padding-top:2px">${EMOJI.slice(0, 8).map(e => `<button data-emoji="${e}">${e}</button>`).join('')}</div><div class="mlabel" style="padding-left:14px">All</div><div class="emoji" style="padding-top:2px">${EMOJI.slice(8).map(e => `<button data-emoji="${e}">${e}</button>`).join('')}</div>`; }
+  hydrate(p);
+  Pop.open(p, trigger.getBoundingClientRect(), trigger);
+}
+function openContext(el, x, y) {
+  const m = M.get(el.dataset.m); if (m.deleted) return;
+  const p = popEl('pop-ctx', 'menu', 'role="menu"'), compact = el.classList.contains('compact');
+  $('.pop__body', p).innerHTML = `${compact ? '' : '<button class="mi" data-ctx="thread"><i data-i="message-circle"></i>Reply in thread</button>'}${['👍', '🎉', '👀'].map(e => `<button class="mi" data-ctx="react" data-e="${e}"><span style="width:16px;text-align:center">${e}</span>React with ${e}</button>`).join('')}${P[m.by].me ? '<div class="msep"></div><button class="mi is-danger" data-ctx="delete"><i data-i="trash"></i>Delete message</button>' : ''}`;
+  hydrate(p); p._msg = m; el.classList.add('is-ctx'); p._row = el;
+  Pop.open(p, { left: x, right: x, top: y, bottom: y, width: 0 }, null, true);
+}
+let comp = null;
+function completions(ta) {
+  const before = ta.value.slice(0, ta.selectionStart), hit = /(^|[\s(])([@#])([\w.-]*)$/.exec(before), p = popEl('pop-comp', 'menu comp', 'data-nofocus');
+  if (!hit) { if (comp) { comp = null; Pop.close(); } return; }
+  const [, , sigil, q] = hit, c = byId(S.ch), needle = q.toLowerCase();
+  const items = (sigil === '@' ? [...c.members.map(m => [`@${m}`, P[m].name, P[m].agent ? 'Agent' : '', P[m].agent ? 'bot' : null, m]), ['@here', '@here', 'Everyone online', 'users'], ['@channel', '@channel', 'Everyone in this channel', 'users']] : C.filter(c => !c.direct).map(c => ['#' + c.name, c.name, '', 'hash']))
+    .filter(it => (it[0] + ' ' + it[1]).toLowerCase().includes(needle)).slice(0, 7);
+  const was = comp; comp = { ta, start: before.length - q.length - 1, items, at: Math.min(was?.at || 0, Math.max(0, items.length - 1)) };
+  $('.pop__body', p).innerHTML = items.length ? items.map((it, i) => `<button class="mi${i === comp.at ? ' is-hi' : ''}" data-comp="${i}">${it[3] ? `<i data-i="${it[3]}"></i>` : av(it[4], 20)}<span class="trunc">${esc(it[1])}</span><small>${it[2] || it[0]}</small></button>`).join('') : `<div class="meta" style="padding:8px 10px">${sigil === '@' ? 'Nobody by that name' : 'No channel by that name'}</div>`;
+  hydrate(p); p.dataset.place = 'above';
+  const box = ta.closest('.composer').getBoundingClientRect(), rect = { left: box.left + 8, right: box.left + 60, top: box.top, bottom: box.top, width: 52 };
+  if (was && Pop.cur?.pop === p) { p.style.top = Math.round(rect.top - 6 - p.offsetHeight) + 'px'; } else Pop.open(p, rect, null);
+}
+function complete(i) {
+  const { ta, start, items } = comp, it = items[i]; if (!it) return;
+  ta.value = ta.value.slice(0, start) + it[0] + ' ' + ta.value.slice(ta.selectionStart); comp = null; Pop.close(); ta.focus(); grow(ta);
+}
+
+/* ── Settings ── */
+document.addEventListener('aptos:setting', ({ detail: { k, v, by } }) => {
+  if (k === 'frame') { S.phone = v === 'phone'; $('#desk').classList.toggle('is-phone', S.phone); renderFeed({ keepScroll: true }); renderSidebar(); }
+  if (k === 'offline') { S.offline = v === 'on'; S.noticeGone = false; renderStatus(); if (!S.offline) for (const m of M.values()) if (m.delivery === 'queued') { delete m.delivery; refresh(m); } }
+  if (k === 'mode') { if (by) S.modeChoice = v; else S.modeChoice ||= v; const b = $('#appearance'); if (b) { b.innerHTML = `<i data-i="${MODES.find(m => m[0] === S.modeChoice)[2]}"></i>`; hydrate(b); } }
+});
+
+/* ── Events ── */
+document.addEventListener('pointerdown', e => {
+  const r = e.target.closest('.app button.pill:not([data-menu]),.app .tsum');
+  if (r && e.button === 0) ripple(r, e.clientX, e.clientY);
+  const h = e.target.closest('[data-resize]');
+  if (h && !S.phone) {
+    e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('is-on'); app.classList.add('is-resizing');
+    const sb = h.dataset.resize === 'sb', el = $(sb ? '#sb' : '#panel'), x0 = e.clientX, w0 = el.offsetWidth, [lo, hi] = sb ? [220, 380] : [320, 520];
+    const move = ev => { const w = Math.min(hi, Math.max(lo, w0 + (sb ? 1 : -1) * (ev.clientX - x0))); app.style.setProperty(sb ? '--sbw' : '--pw', w + 'px'); };
+    const up = () => { h.classList.remove('is-on'); app.classList.remove('is-resizing'); if (sb) renderSidebar(); h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); };
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up);
+  }
+});
+const closePop = instant => Pop.close(instant);
+document.addEventListener('aptos:pop-close', ({ detail: { pop } }) => { if (pop.id === 'pop-ctx') $('.m.is-ctx')?.classList.remove('is-ctx'); if (pop.id === 'pop-comp') comp = null; });
+document.addEventListener('contextmenu', e => { const m = e.target.closest('.m[data-m]'); if (!m || e.target.closest('a,textarea')) return; e.preventDefault(); openContext(m, e.clientX, e.clientY); });
+document.addEventListener('click', e => {
+  const t = e.target, msgEl = t.closest('.m[data-m]'), msg = msgEl && M.get(msgEl.dataset.m);
+  if (t.closest('[data-link]')) { e.preventDefault(); return; }
+  const ms = t.closest('[data-mode-set]');
+  if (ms) { S.modeChoice = ms.dataset.modeSet; closePop(); return setting('mode', S.modeChoice === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.modeChoice); }
+  const em = t.closest('[data-emoji]');
+  if (em) { const ta = $('textarea', Pop.cur.pop._target); closePop(); ta.setRangeText(em.dataset.emoji, ta.selectionStart, ta.selectionEnd, 'end'); return ta.focus(); }
+  const cp = t.closest('[data-comp]'); if (cp) return complete(+cp.dataset.comp);
+  const cx = t.closest('[data-ctx]');
+  if (cx) { const m = Pop.cur.pop._msg; closePop(); if (cx.dataset.ctx === 'thread') openThread(m.id); else if (cx.dataset.ctx === 'react') react(m, cx.dataset.e); else { m.deleted = true; renderFeed({ keepScroll: true }); renderPanel(); } return; }
+  const menu = t.closest('[data-menu]');
+  if (menu) { if (Pop.cur?.trigger === menu) closePop(); else openMenu(menu.dataset.menu, menu); return; }
+  const who = t.closest('[data-who]'); if (who) { closePop(true); return openProfile(who.dataset.who); }
+  const go = t.closest('[data-goto]'); if (go) return select(go.dataset.goto);
+  const ch = t.closest('[data-ch]'); if (ch) { const moved = S.ch !== ch.dataset.ch || S.phone; if (moved) return select(ch.dataset.ch); return dewRipple(e.clientX, 0); }
+  const sect = t.closest('[data-sect]'); if (sect) { const rows = $('#rows'); rows.dataset[sect.dataset.sect] = rows.dataset[sect.dataset.sect] === 'closed' ? 'open' : 'closed'; return renderSidebar(); }
+  const rc = t.closest('[data-react]'); if (rc && msg) return react(msg, rc.dataset.react);
+  const q = t.closest('[data-quick]'); if (q && msg) return react(msg, q.dataset.quick);
+  const act = t.closest('[data-act]')?.dataset.act;
+  if (!act) return;
+  if (act === 'thread') return openThread(msg.id);
+  if (act === 'delete') { msg.deleted = true; renderFeed({ keepScroll: true }); return renderPanel(); }
+  if (act === 'retry') return deliver(msg);
+  if (act === 'dismiss') { const [c, r] = parentOf(msg); (r === msg ? c.msgs : r.replies).splice((r === msg ? c.msgs : r.replies).indexOf(msg), 1); return renderFeed({ keepScroll: true }); }
+  if (act === 'close-panel') return closePanel();
+  if (act === 'follow') { const m = M.get(S.panel.msg); m.following = m.following === false; return renderPanel(); }
+  if (act === 'toggle-sidebar') return setSidebar(false);
+  if (act === 'nav') { if (S.phone) app.dataset.page = 'list'; else setSidebar(true); return; }
+  if (act === 'dismiss-notice') { S.noticeGone = true; return renderStatus(); }
+  if (act === 'sign-out') return toast('Signed out', 'This is a mockup, so you are still here.');
+  const box = t.closest('.composer'), ta = box && $('textarea', box);
+  if (act === 'at') { ta.setRangeText('@', ta.selectionStart, ta.selectionEnd, 'end'); ta.focus(); return completions(ta); }
+  if (act === 'send') {
+    const kind = box.dataset.composer, had = ta.value.trim();
+    post(ta.value, kind === 'thread', $('[data-also]', box)?.getAttribute('aria-checked') === 'true');
+    const fresh = $(`[data-composer="${kind}"]`), now = fresh && $('textarea', fresh);
+    if (now) { now.value = ''; grow(now); now.focus(); }
+    if (had && fresh && !e.detail) { const b = $('[data-act="send"]', fresh), r = b.getBoundingClientRect(); ripple(b, r.left + r.width / 2, r.top + r.height / 2); }
+  }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches('.composer textarea')) { if (t.closest('#compose')) $('#inner').style.setProperty('--cmp', $('#compose').offsetHeight + 28 + 'px'); completions(t); }
+  if (t.matches('[data-find]')) $$('.members__list .lr').forEach(r => r.hidden = !r.dataset.name.includes(t.value.trim().toLowerCase()));
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.defaultPrevented && S.panel) return closePanel();
+  const ta = e.target.matches?.('.composer textarea') && e.target;
+  if (comp && Pop.cur && ta) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); comp.at = (comp.at + (e.key === 'ArrowDown' ? 1 : -1) + comp.items.length) % comp.items.length; return $$('#pop-comp .mi').forEach((m, i) => m.classList.toggle('is-hi', i === comp.at)); }
+    if ((e.key === 'Enter' || e.key === 'Tab') && comp.items.length) { e.preventDefault(); return complete(comp.at); }
+  }
+  if (ta && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('[data-act="send"]', ta.closest('.composer')).click(); }
+});
+const toast = (title, detail) => Aptos.toast({ title, detail, ms: 3200 });
+addEventListener('resize', () => renderSidebar());
+
+/* ── Boot ── */
+const params = new URLSearchParams(location.search);
+hydrate();
+$('#me-av').outerHTML = av('ada', 24);
+for (const k of ['theme', 'mode', 'motion']) setting(k, root.dataset[k]);
+if (params.get('frame')) setting('frame', params.get('frame'));
+if (params.get('offline')) setting('offline', 'on');
+select(params.get('ch') || 'engineering');
+const view = params.get('panel') ?? 'thread';
+if (view === 'thread' && S.ch === 'engineering') { const root = byId('engineering').msgs.find(m => m.replies.length); S.panel = { type: 'thread', msg: root.id, toEnd: true }; app.dataset.page = S.phone ? 'feed' : 'panel'; $('#panel').hidden = false; app.classList.add('panel-open'); renderPanel(); }
+else if (P[view]) openProfile(view);
+renderStatus();
+requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove('is-booting')));
+document.fonts?.ready.then(() => { renderSidebar(); renderFeed(); });
+window.cb = { setPanel, setSidebar, flow, closePanel, S, select, openThread, openProfile, openMenu, openContext, completions, setting, ripple, Pop, react };
+})();
+
+</script>
+</body>
+</html>

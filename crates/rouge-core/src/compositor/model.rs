@@ -146,6 +146,7 @@ pub(crate) struct Applied {
     pub(crate) effect: EffectInstance,
     values: [Animated; EffectInstance::VALUES],
     clock: f64,
+    driver: Option<MotionId>,
 }
 
 impl Applied {
@@ -154,14 +155,22 @@ impl Applied {
             effect: *effect,
             values: effect.values().map(Animated::new),
             clock,
+            driver: None,
         }
     }
 
-    pub(crate) fn instance(&self, at: f64) -> EffectInstance {
-        let elapsed = (at - self.clock).max(0.0) % CLOCK_PERIOD;
+    pub(crate) fn instance(&self, motions: &Motions, at: f64) -> EffectInstance {
+        let seconds = match self.driver {
+            Some(driver) => motions.get(&driver).map_or(0.0, |motion| motion.value(at)),
+            None => ((at - self.clock).max(0.0) % CLOCK_PERIOD) as f32,
+        };
         self.effect
             .with_values(self.values.map(|value| value.value(at)))
-            .at(elapsed as f32)
+            .at(seconds)
+    }
+
+    fn runs_forever(&self) -> bool {
+        self.effect.clock().is_some() && self.driver.is_none()
     }
 
     fn retarget(&mut self, effect: &EffectInstance, timing: Timing, at: f64) -> bool {
@@ -178,11 +187,11 @@ impl Applied {
             .values
             .iter_mut()
             .fold(false, |moving, value| value.settle(at) | moving);
-        moving || self.effect.clock().is_some()
+        moving || self.runs_forever()
     }
 
     fn end(&self) -> Option<f64> {
-        if self.effect.clock().is_some() {
+        if self.runs_forever() {
             return Some(f64::INFINITY);
         }
         latest(self.values.iter().map(Animated::end))
@@ -312,7 +321,7 @@ impl Default for Layer {
             parent: None,
             frame: None,
             props: LayerProp::ALL.map(|prop| Value::Own(Animated::new(prop.initial()))),
-            flip: [0.0, 0.0, 1.0, 1.0].map(Animated::new),
+            flip: [0.0; 4].map(Animated::new),
             transition: None,
             layout_transition: None,
             keyframes: None,
@@ -374,14 +383,25 @@ impl Layer {
 
     pub(crate) fn pose(&self, motions: &Motions, at: f64) -> LayerPose {
         let value = |prop| self.value(prop, motions, at);
-        let [x, y, width, height] = self.flip.map(|flip| flip.value(at));
+        let [left, top, right, bottom] = self.flip.map(|flip| flip.value(at));
+        let size = self.frame.map_or(Size::ZERO, |frame| frame.size);
+        let stretched = |length: f32, near: f32, far: f32| {
+            if length > 0.0 {
+                (length + far - near) / length
+            } else {
+                1.0
+            }
+        };
         LayerPose {
             translate: Point::new(
-                value(LayerProp::TranslateX) + x,
-                value(LayerProp::TranslateY) + y,
+                value(LayerProp::TranslateX) + left,
+                value(LayerProp::TranslateY) + top,
             ),
             scroll: self.offset(at).unwrap_or(Point::ZERO),
-            stretch: Size::new(width, height),
+            stretch: Size::new(
+                stretched(size.width, left, right),
+                stretched(size.height, top, bottom),
+            ),
             scale: value(LayerProp::Scale),
             rotate: value(LayerProp::Rotate),
             opacity: value(LayerProp::Opacity).clamp(0.0, 1.0),
@@ -639,11 +659,7 @@ impl Layer {
                 .chain(fling)
                 .chain([self.keyframes_end().filter(|end| end.is_finite())]),
         );
-        let forever = self
-            .effects
-            .values()
-            .any(|applied| applied.effect.clock().is_some())
-            || self.keyframes.is_some();
+        let forever = self.effects.values().any(Applied::runs_forever) || self.keyframes.is_some();
         if first.is_infinite() && !forever {
             f64::NEG_INFINITY
         } else {
@@ -802,6 +818,10 @@ impl LayerModel {
                 || layer.props.iter().any(
                     |value| matches!(value, Value::Motion(motion, _) if self.is_moving(*motion)),
                 )
+                || layer
+                    .effects
+                    .values()
+                    .any(|applied| applied.driver.is_some_and(|motion| self.is_moving(motion)))
         })
     }
 
@@ -974,6 +994,15 @@ impl LayerModel {
         });
     }
 
+    pub fn drive_effect(&mut self, id: LayerId, slot: EffectSlot, driver: Option<MotionId>) {
+        self.update(id, |layer, _, _| {
+            if let Some(applied) = layer.effects.get_mut(&slot) {
+                applied.driver = driver;
+            }
+            driver.is_none()
+        });
+    }
+
     pub fn set_rasterize(&mut self, id: LayerId, rasterize: bool) {
         self.set(id, |layer, _| layer.rasterize = rasterize);
     }
@@ -1003,21 +1032,33 @@ impl LayerModel {
         self.update(id, |layer, _, at| {
             let mut wake = false;
             if let (Some(old), Some(transition)) = (layer.frame, layer.layout_transition) {
-                let moved = old.origin - frame.origin;
-                let [x, y, width, height] = &mut layer.flip;
-                for (flip, delta) in [x, y].into_iter().zip([moved.x, moved.y]) {
-                    flip.shift(delta, at);
-                    flip.animate_to(0.0, transition.timing, at);
-                    wake |= flip.is_animating();
-                }
-                let sizes = [
-                    (old.size.width, frame.size.width),
-                    (old.size.height, frame.size.height),
+                let sized = transition.size
+                    && old.size.width > 0.0
+                    && old.size.height > 0.0
+                    && frame.size.width > 0.0
+                    && frame.size.height > 0.0;
+                let near = old.origin - frame.origin;
+                let far = if sized { old.max() - frame.max() } else { near };
+                let ahead = old.center() - frame.center();
+                let trailing = transition.trailing.unwrap_or(transition.timing);
+                let [left, top, right, bottom] = &mut layer.flip;
+                let axes = [
+                    (left, right, near.x, far.x, ahead.x),
+                    (top, bottom, near.y, far.y, ahead.y),
                 ];
-                for (flip, (old, new)) in [width, height].into_iter().zip(sizes) {
-                    if transition.size && old > 0.0 && new > 0.0 {
-                        flip.stretch(old / new, at);
-                        flip.animate_to(1.0, transition.timing, at);
+                for (near_edge, far_edge, near, far, ahead) in axes {
+                    let (near_timing, far_timing) = if ahead < 0.0 {
+                        (trailing, transition.timing)
+                    } else if ahead > 0.0 {
+                        (transition.timing, trailing)
+                    } else {
+                        (transition.timing, transition.timing)
+                    };
+                    for (flip, delta, timing) in
+                        [(near_edge, near, near_timing), (far_edge, far, far_timing)]
+                    {
+                        flip.shift(delta, at);
+                        flip.animate_to(0.0, timing, at);
                         wake |= flip.is_animating();
                     }
                 }

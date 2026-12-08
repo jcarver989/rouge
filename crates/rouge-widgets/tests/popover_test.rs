@@ -304,10 +304,10 @@ fn a_glass_popover_lets_what_is_behind_it_show_through_its_panel() -> TestResult
         let point = ui.center_of("panel")?;
         ui.pixel(point.x as u32, point.y as u32)
     };
-    let [red, green, ..] = panel(Material::Surface)?;
-    assert_eq!(red, green, "a solid surface hides the page");
-    let [red, green, ..] = panel(Material::Glass)?;
-    assert!(red > green, "glass shows the page through its tint");
+    let foam = Color::from(UiPalette::light().elevated).to_rgba8();
+    assert_eq!(panel(Material::Foam)?, foam, "foam hides the page");
+    let [red, green, ..] = panel(Material::SeaGlass)?;
+    assert!(red > green, "sea glass shows the page through its tint");
     Ok(())
 }
 
@@ -421,7 +421,7 @@ fn a_tooltip_or_popover_allowed_to_shrink_truncates_its_target() -> TestResult {
 }
 
 #[rouge_core::test]
-fn tooltip_takes_the_surface_of_a_dark_theme() -> TestResult {
+fn a_tooltip_is_the_one_inverted_surface() -> TestResult {
     let mut ui = builder().build(|| {
         Theme::provide(UiPalette::dark());
         viewport()
@@ -446,8 +446,8 @@ fn tooltip_takes_the_surface_of_a_dark_theme() -> TestResult {
     };
     let palette = UiPalette::dark().map(Color::from);
     assert!(
-        distance(palette.elevated) < distance(palette.text),
-        "the bubble is dark glass behind light text, not inverted: {bubble:?}"
+        distance(palette.text) < distance(palette.elevated),
+        "in a dark theme the bubble is pale behind dark text: {bubble:?}"
     );
     Ok(())
 }

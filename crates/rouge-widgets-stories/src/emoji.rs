@@ -18,7 +18,7 @@ fn picked_line(picked: Signal<String>) -> impl View {
 
 fn panel(on_pick: Callback<(String,)>, frequent: Vec<&'static str>) -> impl View {
     view! {
-        <div material=Material::Glass rounded=Radius::Floating>
+        <div material=Material::SeaGlass rounded=Radius::Panel>
             <emoji_picker on_pick=on_pick frequent=frequent test_id="emoji"/>
         </div>
     }

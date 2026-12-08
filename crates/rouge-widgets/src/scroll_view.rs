@@ -152,7 +152,7 @@ fn refresher(state: Signal<ScrollState>, refreshing: Signal<bool>) -> impl View 
             </dynamic>
         };
         let disc = view! {
-            <div flex items_center justify_center size=GROUP_HEIGHT material=Material::Glass
+            <div flex items_center justify_center size=GROUP_HEIGHT material=Material::SeaGlass
                  rounded=Radius::Full>
                 {mark}
             </div>

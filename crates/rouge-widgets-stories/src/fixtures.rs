@@ -1,4 +1,11 @@
-use rouge::core::{ImageData, ImageSource};
+use rouge::core::{
+    Canvas, Color, ImageData, ImageSource, Mask, Path, Point, Styled, Theme, canvas,
+};
+use rouge::widgets::tokens::{Radius, Space};
+
+const DARK_STRIPE: u32 = 0x1d_21_61;
+const LIGHT_STRIPE: u32 = 0xd5_e8_de;
+const SUN: u32 = 0xf0_b9_3a;
 
 pub(crate) const PEOPLE: [&str; 8] = [
     "Ines Okafor",
@@ -108,4 +115,47 @@ pub(crate) fn landscape(seed: usize) -> Option<ImageSource> {
     ImageData::rgba8(WIDTH, HEIGHT, pixels)
         .ok()
         .map(ImageSource::Data)
+}
+
+pub(crate) fn scenery() -> Canvas {
+    let theme = Theme::current();
+    canvas(move |painter| {
+        let size = painter.size();
+        let whole = Path::builder()
+            .move_to(0.0, 0.0)
+            .line_to(size.width, 0.0)
+            .line_to(size.width, size.height)
+            .line_to(0.0, size.height)
+            .close()
+            .build();
+        painter.fill(&whole, Color::rgb(LIGHT_STRIPE));
+        let short = size.width.min(size.height);
+        let band = (short / 6.0).clamp(Space::X4.px(), Space::X12.px());
+        let lean = size.height * 0.45;
+        let mut x = -lean;
+        while x < size.width {
+            let stripe = Path::builder()
+                .move_to(x + lean, 0.0)
+                .line_to(x + lean + band / 2.0, 0.0)
+                .line_to(x + band / 2.0, size.height)
+                .line_to(x, size.height)
+                .close()
+                .build();
+            painter.fill(&stripe, Color::rgb(DARK_STRIPE));
+            x += band;
+        }
+        let disc = |x: f32, y: f32, radius: f32| {
+            Path::builder()
+                .circle(Point::new(size.width * x, size.height * y), radius)
+                .build()
+        };
+        painter.fill(&disc(0.16, 0.3, short * 0.32), theme.get().accent);
+        painter.fill(&disc(0.86, 0.8, short * 0.42), Color::rgb(SUN));
+    })
+    .element(|div| {
+        div.absolute()
+            .inset(0.0)
+            .rounded(Radius::Panel)
+            .mask(Mask::shape())
+    })
 }

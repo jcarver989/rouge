@@ -90,5 +90,6 @@ fn swapped_fonts() -> Fonts {
     Fonts {
         ui: CODE_FONT.into(),
         code: UI_FONT.into(),
+        ..Fonts::default()
     }
 }

@@ -1,12 +1,14 @@
 use crate::components::{IconButton, icon_button};
+use crate::effects::Stream;
 use crate::icon::IconName;
+use crate::tokens::{Hold, MotionScale};
 use rouge_core::Role;
 use rouge_core::component;
 use rouge_core::{
-    BuildCx, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length, Prop, Styled, Theme,
-    View, div,
+    BuildCx, Container, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length, Prop, Rect,
+    Styled, Theme, View, div, dynamic, motion, overlay,
 };
-use rouge_reactive::{Memo, Signal, effect, memo, signal};
+use rouge_reactive::{Memo, Signal, effect, memo, signal, spawn};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -21,6 +23,17 @@ pub enum Side {
     Right,
     Top,
     Bottom,
+}
+
+impl Side {
+    const fn opposite(self) -> Side {
+        match self {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+            Side::Top => Side::Bottom,
+            Side::Bottom => Side::Top,
+        }
+    }
 }
 
 pub struct ResizablePanel {
@@ -104,16 +117,74 @@ impl View for ResizablePanel {
             open,
         } = self;
         let size = sizing.size;
-        let shown = move || open.is_none_or(|open| open.get());
+        let edge = sizing.side;
+        let flowing = open.filter(|_| MotionScale::current() == MotionScale::Full);
+        let draining = signal(false);
+        let shown = move || open.is_none_or(|open| open.get()) || draining.get();
         let extent = move || if shown() { size.get() } else { 0.0 };
         if open.is_some() {
             root = root
                 .overflow_hidden()
                 .when(move || !shown(), Styled::invisible);
         }
-        thickness(root, sizing.side, extent)
-            .child(sizing.handle())
-            .build(cx);
+        let water = flowing.map(|open| {
+            let stream = Stream::LARGE.from(edge).square();
+            let (pour, drain) = (motion(stream.seconds()), motion(0.0));
+            let (falling, mounted) = (signal(false), Cell::new(false));
+            effect(move || {
+                let open = open.get();
+                if !mounted.replace(true) {
+                    return;
+                }
+                let (clock, seconds, running) = if open {
+                    (pour, stream.seconds(), falling)
+                } else {
+                    (drain, stream.drain_seconds(), draining)
+                };
+                falling.set(false);
+                draining.set(false);
+                running.set(true);
+                clock.set(0.0);
+                let done = clock.animate_to(seconds, Hold::seconds(seconds));
+                spawn(async move {
+                    if done.await {
+                        running.set(false);
+                    }
+                });
+            });
+            let (bounds, host) = (signal(Rect::ZERO), Container::overlay_host());
+            let sheet = overlay(move || {
+                dynamic(move || {
+                    let sheet = if falling.get() {
+                        stream.sheet(pour, false)
+                    } else if draining.get() {
+                        stream.from(edge.opposite()).sheet(drain, true)
+                    } else {
+                        return None;
+                    };
+                    let at = host.localize(bounds.get());
+                    Some(
+                        div()
+                            .absolute()
+                            .pass_through()
+                            .left(at.origin.x)
+                            .top(at.origin.y)
+                            .w(at.size.width)
+                            .h(at.size.height)
+                            .child(sheet),
+                    )
+                })
+            });
+            (stream, pour, sheet, bounds)
+        });
+        let root = thickness(root, edge, extent).child(sizing.handle());
+        match water {
+            Some((stream, pour, sheet, bounds)) => {
+                stream.reveal(root.track_bounds(bounds), pour).child(sheet)
+            }
+            None => root,
+        }
+        .build(cx);
     }
 }
 

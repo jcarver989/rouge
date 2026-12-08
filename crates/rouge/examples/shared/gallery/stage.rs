@@ -11,10 +11,10 @@ use rouge::widgets::{
 
 const TILE: f32 = 112.0;
 const SIDEBAR_CORNERS: Corners = Corners {
-    top_left: Radii::DEFAULT.px(Radius::Floating),
+    top_left: Radii::DEFAULT.px(Radius::Panel),
     top_right: 0.0,
     bottom_right: 0.0,
-    bottom_left: Radii::DEFAULT.px(Radius::Floating),
+    bottom_left: Radii::DEFAULT.px(Radius::Panel),
 };
 const THUMBNAIL: f32 = 40.0;
 const TRACK_SECONDS: f32 = 242.0;
@@ -160,7 +160,7 @@ pub(crate) fn hero(status: Signal<String>) -> Div {
     };
     let hints = [
         "Change the sort. Tiles travel to their new places with a layout transition, and a second click mid-flight retargets them.",
-        "Scroll the albums under the glass toolbars. The glass is the same Material::Glass every menu and popover uses.",
+        "Scroll the albums under the glass toolbars. The glass is the same Material::SeaGlass every menu and popover uses.",
         "Light, Dark and the accent switch in the top bar swap the palette. Every colour here is a role read from the theme.",
     ]
     .map(|hint| cell("", 1.0, "", view! { <text body secondary>{hint}</text> }).plain());
@@ -199,7 +199,7 @@ fn window(status: Signal<String>) -> Div {
     };
     let compact = compact();
     view! {
-        <div flex h=520.0 rounded=Radius::Floating border=1.0 border_color=Role::Border overflow_hidden
+        <div flex h=520.0 rounded=Radius::Panel border=1.0 border_color=Role::Border overflow_hidden
              test_id="stage">
             <show when={move || !compact()} children=sidebar/>
             <div relative flex_1 min_w=0.0>
@@ -253,7 +253,7 @@ fn toolbar(sort: Signal<usize>, play: impl Fn(usize) + Copy + 'static) -> Div {
     };
     view! {
         <div absolute top=12.0 left=12.0 right=12.0 h=48.0 flex items_center gap=12.0 px=12.0
-             material=Material::Glass>
+             material=Material::SeaGlass>
             <segmented_control test_id="sort">
                 {..[
                    pick(0, "Recent"),
@@ -298,7 +298,7 @@ fn player(playing: Signal<usize>) -> Div {
     .on_activate(move || paused.toggle());
     view! {
         <div absolute bottom=12.0 left=12.0 right=12.0 h=64.0 flex items_center gap=12.0 px=12.0
-             material=Material::Glass>
+             material=Material::SeaGlass>
             <dynamic>{art(&ALBUMS[playing.get()], THUMBNAIL)}</dynamic>
             <div flex col flex_1 min_w=0.0 max_w=148.0>
                 <text body_strong primary no_wrap>{move || ALBUMS[playing.get()].title.to_owned()}</text>

@@ -210,10 +210,15 @@ fn group_of(role: Role) -> Group {
         | Role::Chrome
         | Role::Elevated
         | Role::Input
-        | Role::Scrim => Group::Surfaces,
+        | Role::Sunken
+        | Role::Scrim
+        | Role::Glass
+        | Role::Deep => Group::Surfaces,
         Role::Text | Role::TextSecondary | Role::TextMuted => Group::Text,
         Role::Border | Role::BorderSubtle => Group::Lines,
-        Role::Accent | Role::AccentForeground => Group::Accent,
+        Role::Accent | Role::AccentHover | Role::AccentTint | Role::AccentForeground => {
+            Group::Accent
+        }
         Role::Info
         | Role::Positive
         | Role::Warning
@@ -224,20 +229,25 @@ fn group_of(role: Role) -> Group {
 
 fn usage(role: Role) -> &'static str {
     match role {
-        Role::Canvas => "The page behind everything",
+        Role::Canvas => "Shore: the page behind everything",
         Role::Surface => "Cards and sheets",
         Role::SurfaceHover => "A row under the pointer",
         Role::SurfaceSelected => "A selected row, skeletons",
         Role::Chrome => "Sidebars, wells and code",
-        Role::Elevated => "The tint of glass, secondary buttons",
+        Role::Elevated => "Foam: cards, dialogs and secondary buttons",
         Role::Input => "The well of a text field",
-        Role::Scrim => "Dims the page behind a modal",
+        Role::Sunken => "Wells and tracks",
+        Role::Scrim => "Deep water over the page behind a modal",
+        Role::Glass => "What sea glass, mist and dew are mixed from",
+        Role::Deep => "The darkest water, mixed into every shadow",
         Role::Text => "Primary text and icons",
         Role::TextSecondary => "Body copy and notes",
         Role::TextMuted => "Hints and placeholders",
         Role::Border => "The edges of controls",
         Role::BorderSubtle => "Dividers between rows",
         Role::Accent => "Pigment, focus and selection",
+        Role::AccentHover => "The accent under the pointer",
+        Role::AccentTint => "Selection and highlighted rows",
         Role::AccentForeground => "Text on the accent",
         Role::Info => "Neutral notices",
         Role::Positive => "Success",

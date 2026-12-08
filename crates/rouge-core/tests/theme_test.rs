@@ -19,7 +19,8 @@ fn a_default_theme_is_provided_and_switching_it_repaints_bound_props_only() -> T
         (root, theme)
     });
     assert_eq!(theme.get_untracked(), UiPalette::light().map(Color::from));
-    assert_near(ui.pixel(100, 50)?, [255, 255, 255, 255], "light surface");
+    let elevated = Color::from(UiPalette::light().elevated).to_rgba8();
+    assert_near(ui.pixel(100, 50)?, elevated, "light surface");
     let (layouts, _) = ui.passes();
     theme.set(Palette {
         elevated: Color::RED,
