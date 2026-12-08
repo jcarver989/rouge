@@ -74,31 +74,30 @@ impl ScrollHandle {
 
     #[track_caller]
     pub fn y_below<T>(&self, threshold: impl IntoProp<f32, T>) -> Memo<bool> {
-        let threshold = threshold.into_prop();
-        self.fenced_memo(move |offset| {
-            let threshold = threshold.get();
-            let below = offset.y < threshold;
-            let span = if below {
-                SpanFence::below(threshold.next_down())
-            } else {
-                SpanFence::above(threshold)
-            };
-            (below, RectFence::vertical(span))
-        })
+        self.y_past(threshold.into_prop(), false)
     }
 
     #[track_caller]
     pub fn y_above<T>(&self, threshold: impl IntoProp<f32, T>) -> Memo<bool> {
-        let threshold = threshold.into_prop();
+        self.y_past(threshold.into_prop(), true)
+    }
+
+    #[track_caller]
+    fn y_past(&self, threshold: Prop<f32>, above: bool) -> Memo<bool> {
         self.fenced_memo(move |offset| {
             let threshold = threshold.get();
-            let above = offset.y > threshold;
-            let span = if above {
-                SpanFence::above(threshold.next_up())
+            let past = if above {
+                offset.y > threshold
             } else {
-                SpanFence::below(threshold)
+                offset.y < threshold
             };
-            (above, RectFence::vertical(span))
+            let span = match (past == above, past) {
+                (true, true) => SpanFence::above(threshold.next_up()),
+                (true, false) => SpanFence::above(threshold),
+                (false, true) => SpanFence::below(threshold.next_down()),
+                (false, false) => SpanFence::below(threshold),
+            };
+            (past, RectFence::vertical(span))
         })
     }
 
