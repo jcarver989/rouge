@@ -1,13 +1,54 @@
 use rouge_core::editor::{Document, Editor, Patch};
-use rouge_core::{Color, SpanStyle, Underline, WrapIndent};
+use rouge_core::{Color, Palette, SpanStyle, Underline, WrapIndent};
 use rouge_reactive::{ReadSignal, Signal, effect, signal};
 use rouge_syntax::{
-    DocumentHighlights, HighlightLine, MAX_SOURCE_BYTES, SyntaxStream, SyntaxTheme,
+    DocumentHighlights, FontStyle, HighlightLine, MAX_SOURCE_BYTES, SyntaxStream, SyntaxStyle,
+    SyntaxTheme,
 };
+use rouge_theme::Rgba;
 use std::ops::Range;
 use std::sync::Arc;
 
 pub const CODE_WRAP: WrapIndent = WrapIndent::Leading { extra_columns: 2 };
+
+/// The colours code wears in a palette: keywords in the accent, names in the status colours and
+/// comments muted. Code editors and Markdown use it until they are given a theme of their own.
+#[must_use]
+pub fn syntax_theme(palette: &Palette) -> SyntaxTheme {
+    let (plain, slanted) = (
+        FontStyle::default(),
+        FontStyle {
+            italic: true,
+            ..FontStyle::default()
+        },
+    );
+    let captures = [
+        ("keyword", palette.accent, plain),
+        ("operator", palette.text_secondary, plain),
+        ("punctuation", palette.text_secondary, plain),
+        ("function", palette.info, plain),
+        ("constructor", palette.info, plain),
+        ("type", palette.warning, plain),
+        ("attribute", palette.warning, plain),
+        ("tag", palette.accent, plain),
+        ("string", palette.positive, plain),
+        ("number", palette.destructive, plain),
+        ("constant", palette.destructive, plain),
+        ("comment", palette.text_muted, slanted),
+    ]
+    .into_iter()
+    .map(|(name, color, font_style)| {
+        let [red, green, blue, alpha] = color.to_rgba8();
+        let foreground = Rgba::new(red, green, blue, alpha);
+        let style = SyntaxStyle {
+            foreground,
+            font_style,
+        };
+        (name.to_owned(), style)
+    })
+    .collect();
+    SyntaxTheme::new(&captures)
+}
 
 #[must_use]
 pub fn document_highlights(

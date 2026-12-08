@@ -1,6 +1,6 @@
 use crate::fonts::{FontRole, UI_FONT};
 use crate::progress::rail;
-use crate::syntax::{CODE_WRAP, syntax_spans};
+use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
 use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
 use crate::typography::{BODY_STRONG, CODE, READING, TypeScale, apply_preset, preset};
 use crate::{IconName, UiStyle, UiStyles, icon_button};
@@ -52,7 +52,7 @@ impl MarkdownPaint {
                     code_background: rgba(ui.text.with_alpha(CODE_TINT)),
                 })
             }),
-            syntax: memo(SyntaxTheme::default),
+            syntax: memo(move || theme.with(syntax_theme)),
             on_link: Callback::default(),
             me: None,
             compact: false,

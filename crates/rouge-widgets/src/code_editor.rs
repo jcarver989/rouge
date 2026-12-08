@@ -1,4 +1,4 @@
-use crate::syntax::syntax_spans;
+use crate::syntax::{syntax_spans, syntax_theme};
 use crate::tokens::{HAIRLINE, Space, UNIT};
 use crate::typography::{CODE, UiStyles};
 use crate::util::{TestId, field_name};
@@ -18,7 +18,7 @@ pub struct CodeEditor {
     editor: Signal<Editor>,
     view: ViewId,
     highlights: Option<Highlights>,
-    syntax: Prop<SyntaxTheme>,
+    syntax: Option<Prop<SyntaxTheme>>,
     line_numbers: bool,
     tab_size: u8,
     handle: Option<VirtualListHandle>,
@@ -31,7 +31,7 @@ pub fn code_editor(binding: (Signal<Editor>, ViewId)) -> CodeEditor {
         editor: binding.0,
         view: binding.1,
         highlights: None,
-        syntax: Prop::Static(SyntaxTheme::default()),
+        syntax: None,
         line_numbers: true,
         tab_size: TAB_SIZE,
         handle: None,
@@ -46,7 +46,7 @@ impl CodeEditor {
     }
 
     pub fn syntax<T>(mut self, syntax: impl IntoProp<SyntaxTheme, T>) -> Self {
-        self.syntax = syntax.into_prop();
+        self.syntax = Some(syntax.into_prop());
         self
     }
 
@@ -94,12 +94,16 @@ impl View for CodeEditor {
                 Some(model.document().offset_to_point(head).line)
             })
         });
+        let theme = Theme::current();
         let syntax = self.syntax;
         let handle = self.handle.unwrap_or_else(virtual_list_handle);
         let lines = Lines {
             editor,
             highlights: self.highlights,
-            syntax: memo(move || syntax.get()),
+            syntax: memo(move || match &syntax {
+                Some(syntax) => syntax.get(),
+                None => theme.with(syntax_theme),
+            }),
             current: selector(move || caret.get()),
             gutter: self
                 .line_numbers

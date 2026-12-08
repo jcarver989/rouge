@@ -150,7 +150,7 @@ pub use split_view::{
 };
 pub use style::UiStyle;
 #[cfg(feature = "syntax")]
-pub use syntax::{CODE_WRAP, document_highlights, syntax_spans};
+pub use syntax::{CODE_WRAP, document_highlights, syntax_spans, syntax_theme};
 pub use tabs::{Tabs, tabs};
 pub use tag_input::{TagInput, tag_input};
 pub use toast::{Toast, Toasts, toast};
