@@ -1,10 +1,9 @@
-use crate::handle::Handle;
+use crate::handle::{Handle, impl_handle};
 use crate::runtime::{Graph, NodeId, Value, with_rt};
 use crate::sender::SignalSender;
 use slotmap::Key;
 use std::cell::RefCell;
-use std::fmt::{Debug, Display, Formatter, Result as FmtResult};
-use std::hash::{Hash, Hasher};
+use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::marker::PhantomData;
 use std::mem::replace;
 use std::ops::Deref;
@@ -18,61 +17,8 @@ pub struct ReadSignal<T> {
 
 pub struct Signal<T>(ReadSignal<T>);
 
-impl<T> Clone for ReadSignal<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for ReadSignal<T> {}
-
-impl<T> PartialEq for ReadSignal<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.handle == other.handle
-    }
-}
-
-impl<T> Eq for ReadSignal<T> {}
-
-impl<T> Hash for ReadSignal<T> {
-    fn hash<U: Hasher>(&self, state: &mut U) {
-        self.handle.hash(state);
-    }
-}
-
-impl<T> Debug for ReadSignal<T> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        f.debug_tuple("ReadSignal").field(&self.handle).finish()
-    }
-}
-
-impl<T> Clone for Signal<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for Signal<T> {}
-
-impl<T> PartialEq for Signal<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-}
-
-impl<T> Eq for Signal<T> {}
-
-impl<T> Hash for Signal<T> {
-    fn hash<U: Hasher>(&self, state: &mut U) {
-        self.0.hash(state);
-    }
-}
-
-impl<T> Debug for Signal<T> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        f.debug_tuple("Signal").field(&self.0).finish()
-    }
-}
+impl_handle!(ReadSignal<T>, handle);
+impl_handle!(Signal<T>, 0);
 
 #[track_caller]
 pub fn signal<T: 'static>(value: T) -> Signal<T> {

@@ -95,3 +95,42 @@ impl Handle {
         Some(result)
     }
 }
+
+macro_rules! impl_handle {
+    ($name:ident < $($param:ident),+ >) => {
+        impl<$($param),+> Clone for $name<$($param),+> {
+            fn clone(&self) -> Self {
+                *self
+            }
+        }
+
+        impl<$($param),+> Copy for $name<$($param),+> {}
+    };
+    ($name:ident < $param:ident >, $field:tt) => {
+        $crate::handle::impl_handle!($name<$param>);
+
+        impl<$param> PartialEq for $name<$param> {
+            fn eq(&self, other: &Self) -> bool {
+                self.$field == other.$field
+            }
+        }
+
+        impl<$param> Eq for $name<$param> {}
+
+        impl<$param> std::hash::Hash for $name<$param> {
+            fn hash<U: std::hash::Hasher>(&self, state: &mut U) {
+                self.$field.hash(state);
+            }
+        }
+
+        impl<$param> std::fmt::Debug for $name<$param> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_tuple(stringify!($name))
+                    .field(&self.$field)
+                    .finish()
+            }
+        }
+    };
+}
+
+pub(crate) use impl_handle;

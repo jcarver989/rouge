@@ -1,3 +1,4 @@
+use crate::handle::impl_handle;
 use crate::memo::{Memo, memo};
 use crate::scope::{Scope, batch};
 use crate::signal::{ReadSignal, Signal, signal};
@@ -152,13 +153,7 @@ pub struct KeyedList<K: 'static, V: 'static> {
     revision: Signal<u64>,
 }
 
-impl<K, V> Clone for KeyedList<K, V> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<K, V> Copy for KeyedList<K, V> {}
+impl_handle!(KeyedList<T, U>);
 
 impl<K, V> Debug for KeyedList<K, V> {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
