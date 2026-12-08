@@ -2,7 +2,8 @@ use crate::common::builder;
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
 use rouge_core::{Color, ContentType, EnterKey, InputHints, Styled, UiPalette, div, view};
 use rouge_reactive::signal;
-use rouge_widgets::text_input;
+use rouge_widgets::testing::component_test;
+use rouge_widgets::{modal, text_input};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -104,5 +105,22 @@ fn placeholder_is_shown_only_while_empty_and_multiline_input_takes_newlines() ->
     ui.press("enter");
     ui.type_text("b");
     assert_eq!(notes.get(), "a\nb");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_autofocused_text_input_takes_typing_when_its_modal_opens() -> TestResult {
+    let (open, value) = (signal(false), signal(String::new()));
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        view! {
+            <modal open=open title="New channel">
+                <text_input value autofocus w=200.0/>
+            </modal>
+        }
+    });
+    open.set(true);
+    ui.run(1.0);
+    ui.type_text("design");
+    assert_eq!(value.get(), "design");
     Ok(())
 }

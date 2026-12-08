@@ -16,6 +16,7 @@ pub struct TextInput {
     max_rows: Option<usize>,
     multiline: bool,
     submit_on_enter: bool,
+    autofocus: bool,
     hints: InputHints,
     on_submit: Callback<(String,)>,
     style: StyleDelta,
@@ -31,6 +32,7 @@ pub fn text_input(value: Signal<String>) -> TextInput {
         max_rows: None,
         multiline: false,
         submit_on_enter: false,
+        autofocus: false,
         hints: InputHints::default(),
         on_submit: Callback::default(),
         style: StyleDelta::default(),
@@ -68,6 +70,11 @@ impl TextInput {
         self
     }
 
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
+        self
+    }
+
     pub fn input_hints(mut self, hints: InputHints) -> Self {
         self.hints = hints;
         self
@@ -96,6 +103,7 @@ impl View for TextInput {
             max_rows,
             multiline,
             submit_on_enter,
+            autofocus,
             hints,
             on_submit,
             mut style,
@@ -110,6 +118,7 @@ impl View for TextInput {
         .input_hints(hints)
         .on_submit(move |text| on_submit.call(text.to_owned()))
         .when(multiline, Editable::multiline)
+        .when(autofocus, Editable::autofocus)
         .when_some(placeholder, |field, hint| {
             field.placeholder(hint, Role::TextMuted)
         })
