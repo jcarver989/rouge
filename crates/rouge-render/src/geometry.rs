@@ -116,6 +116,14 @@ impl Rect {
         point.x >= self.origin.x && point.y >= self.origin.y && point.x < max.x && point.y < max.y
     }
 
+    pub fn covers(&self, other: &Rect) -> bool {
+        let (max, other_max) = (self.max(), other.max());
+        self.origin.x <= other.origin.x
+            && self.origin.y <= other.origin.y
+            && max.x >= other_max.x
+            && max.y >= other_max.y
+    }
+
     pub fn intersect(&self, other: &Rect) -> Rect {
         let (a, b) = (self.max(), other.max());
         Rect::from_min_max(

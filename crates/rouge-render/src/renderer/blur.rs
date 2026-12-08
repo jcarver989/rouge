@@ -1,4 +1,5 @@
-use super::{Attachment, Mapping, Record, Records, RegionRecord, texel_bounds, texels};
+use super::Attachment;
+use super::records::{Mapping, Record, Records, RegionRecord, texel_bounds, texels};
 use crate::{Point, Rect};
 use std::ops::Range;
 

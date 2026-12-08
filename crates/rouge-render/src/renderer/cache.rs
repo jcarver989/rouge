@@ -1,6 +1,6 @@
-use super::{Area, IDLE_SECONDS};
+use super::Area;
 use crate::gpu::create_texture;
-use crate::image::ImageData;
+use crate::image::{ImageData, ImageFormat};
 use crate::scene::{DrawList, Instance};
 use bytemuck::cast_slice;
 use rustc_hash::{FxHashMap, FxHasher};
@@ -13,9 +13,10 @@ use wgpu::{
 };
 
 pub(super) const GROUP_TEXTURE_STEP: u32 = 64;
-pub(super) const IMAGE_BUDGET_BYTES: u64 = 256 << 20;
+const IMAGE_BUDGET_BYTES: u64 = 256 << 20;
 const INSTANCE_MIN_BYTES: u64 = 64 << 10;
-pub(super) const QUADS: u64 = 0;
+const IDLE_SECONDS: f64 = 10.0;
+const QUADS: u64 = 0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Stamp {
@@ -26,6 +27,11 @@ pub(super) struct Stamp {
 impl Stamp {
     pub(super) fn expires(self) -> f64 {
         self.at + IDLE_SECONDS
+    }
+
+    pub(super) fn touch(&mut self, frame: Stamp, touched: &mut usize) {
+        *touched += usize::from(self.frame != frame.frame);
+        *self = frame;
     }
 }
 
@@ -116,6 +122,20 @@ impl Textures {
         )
     }
 
+    pub(super) fn sampled(
+        &self,
+        device: &Device,
+        label: &str,
+        size: (u32, u32),
+        format: ImageFormat,
+    ) -> Target {
+        let format = match format {
+            ImageFormat::Rgba8 => TextureFormat::Rgba8Unorm,
+            ImageFormat::Alpha8 => TextureFormat::R8Unorm,
+        };
+        self.target(device, label, size, format, TextureUsages::COPY_DST)
+    }
+
     pub(super) fn ensure(
         &self,
         device: &Device,
@@ -131,18 +151,18 @@ impl Textures {
     }
 }
 
-pub(super) struct Slot {
-    pub(super) start: u32,
-    pub(super) capacity: u32,
-    pub(super) revision: u64,
-    pub(super) used: Stamp,
+struct Slot {
+    start: u32,
+    capacity: u32,
+    revision: u64,
+    used: Stamp,
 }
 
 pub(super) struct Instances {
-    pub(super) buffer: Buffer,
-    pub(super) used: u64,
-    pub(super) slots: FxHashMap<u64, Slot>,
-    pub(super) free: FxHashMap<u32, Vec<u32>>,
+    buffer: Buffer,
+    used: u64,
+    slots: FxHashMap<u64, Slot>,
+    free: FxHashMap<u32, Vec<u32>>,
 }
 
 impl Instances {
@@ -153,6 +173,22 @@ impl Instances {
             slots: FxHashMap::default(),
             free: FxHashMap::default(),
         }
+    }
+
+    pub(super) fn buffer(&self) -> &Buffer {
+        &self.buffer
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        self.buffer.size()
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub(super) fn stamps(&self) -> impl Iterator<Item = Stamp> + '_ {
+        self.slots.values().map(|slot| slot.used)
     }
 
     pub(super) fn release(&mut self, lists: &[u64]) {
@@ -169,9 +205,10 @@ impl Instances {
         queue: &Queue,
         list: &DrawList,
         frame: Stamp,
+        touched: &mut usize,
     ) -> (u32, u64) {
         let slot = (list.id(), list.revision());
-        self.upload(device, queue, slot, list.instances(), frame)
+        self.upload(device, queue, slot, list.instances(), frame, touched)
     }
 
     pub(super) fn sync_quads(
@@ -180,11 +217,19 @@ impl Instances {
         queue: &Queue,
         quads: &[Instance],
         frame: Stamp,
+        touched: &mut usize,
     ) -> (u32, u64) {
         let bytes: &[u8] = cast_slice(quads);
         let mut hasher = FxHasher::default();
         bytes.hash(&mut hasher);
-        self.upload(device, queue, (QUADS, hasher.finish()), quads, frame)
+        self.upload(
+            device,
+            queue,
+            (QUADS, hasher.finish()),
+            quads,
+            frame,
+            touched,
+        )
     }
 
     fn upload(
@@ -194,12 +239,13 @@ impl Instances {
         (id, revision): (u64, u64),
         instances: &[Instance],
         frame: Stamp,
+        touched: &mut usize,
     ) -> (u32, u64) {
         let bytes: &[u8] = cast_slice(instances);
         let uploaded = bytes.len() as u64;
         let len = instances.len() as u32;
         if let Some(slot) = self.slots.get_mut(&id) {
-            slot.used = frame;
+            slot.used.touch(frame, touched);
             if slot.revision == revision {
                 return (slot.start, 0);
             }
@@ -208,6 +254,8 @@ impl Instances {
                 queue.write_buffer(&self.buffer, u64::from(slot.start) * Instance::SIZE, bytes);
                 return (slot.start, uploaded);
             }
+        } else {
+            Stamp::default().touch(frame, touched);
         }
         let capacity = len.next_power_of_two();
         let start = match self.free.get_mut(&capacity).and_then(Vec::pop) {
@@ -229,7 +277,7 @@ impl Instances {
         (start, uploaded)
     }
 
-    pub(super) fn reserve(&mut self, device: &Device, queue: &Queue, capacity: u32) -> u32 {
+    fn reserve(&mut self, device: &Device, queue: &Queue, capacity: u32) -> u32 {
         let offset = self.used;
         self.used += u64::from(capacity) * Instance::SIZE;
         if self.used > self.buffer.size() {
@@ -253,34 +301,79 @@ impl Instances {
         let capacities = self.slots.values().map(|slot| u64::from(slot.capacity));
         let live = capacities.sum::<u64>() * Instance::SIZE;
         if self.used > INSTANCE_MIN_BYTES && self.used > live * 2 {
-            self.slots.clear();
-            self.free.clear();
-            self.used = 0;
+            self.reset();
         }
     }
 
     pub(super) fn clear(&mut self, device: &Device) {
         self.buffer = instance_buffer(device, INSTANCE_MIN_BYTES);
+        self.reset();
+    }
+
+    fn reset(&mut self) {
         self.used = 0;
         self.slots.clear();
         self.free.clear();
     }
 }
 
-pub(super) struct CachedImage {
-    pub(super) target: Target,
-    pub(super) bytes: u64,
-    pub(super) used: Stamp,
+struct CachedImage {
+    target: Target,
+    bytes: u64,
+    used: Stamp,
 }
 
 #[derive(Default)]
 pub(super) struct Images {
-    pub(super) cached: FxHashMap<u64, CachedImage>,
-    pub(super) bytes: u64,
-    pub(super) idle: Vec<(u64, u64)>,
+    cached: FxHashMap<u64, CachedImage>,
+    bytes: u64,
+    idle: Vec<(u64, u64)>,
 }
 
 impl Images {
+    pub(super) fn sync(
+        &mut self,
+        textures: &Textures,
+        device: &Device,
+        queue: &Queue,
+        image: &ImageData,
+        frame: Stamp,
+        touched: &mut usize,
+    ) -> u64 {
+        let mut uploaded = 0;
+        let cached = self.cached.entry(image.id()).or_insert_with(|| {
+            let size = (image.width(), image.height());
+            let target = textures.sampled(device, "rouge image", size, image.format());
+            write_region(queue, &target.texture, (0, 0), image);
+            let bytes = image.byte_len();
+            self.bytes += bytes;
+            uploaded = bytes;
+            CachedImage {
+                target,
+                bytes,
+                used: Stamp::default(),
+            }
+        });
+        cached.used.touch(frame, touched);
+        uploaded
+    }
+
+    pub(super) fn get(&self, id: u64) -> Option<&Target> {
+        self.cached.get(&id).map(|image| &image.target)
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.cached.len()
+    }
+
+    pub(super) fn stamps(&self) -> impl Iterator<Item = Stamp> + '_ {
+        self.cached.values().map(|image| image.used)
+    }
+
     pub(super) fn expire(&mut self, stale: impl Fn(Stamp) -> bool) {
         let bytes = &mut self.bytes;
         self.cached.retain(|_, image| {

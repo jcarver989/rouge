@@ -1,14 +1,18 @@
-use super::{Area, matrix};
+use super::Area;
 use crate::{Affine, Corners, Rect};
 use bytemuck::{Pod, Zeroable, bytes_of};
 use std::ops::Range;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindingResource, Buffer,
-    BufferBinding, BufferDescriptor, BufferSize, BufferUsages, Device,
+    BufferBinding, BufferDescriptor, BufferSize, BufferUsages, Device, Queue,
 };
 
 pub(super) const PAGE_BYTES: usize = 16 << 10;
-pub(super) const ROW_BYTES: usize = 16;
+const ROW_BYTES: usize = 16;
+
+pub(super) fn matrix(transform: &Affine) -> [f32; 4] {
+    [transform.a, transform.b, transform.c, transform.d]
+}
 
 pub(super) fn texels(origin: (f32, f32), size: (f32, f32), dims: (u32, u32)) -> [f32; 4] {
     let (width, height) = (dims.0 as f32, dims.1 as f32);
@@ -120,6 +124,16 @@ pub(super) struct RegionRecord {
     pub(super) options: [f32; 4],
 }
 
+impl RegionRecord {
+    pub(super) fn full(options: [f32; 4]) -> RegionRecord {
+        RegionRecord {
+            rect: [0.0, 0.0, 1.0, 1.0],
+            bounds: [0.0, 0.0, 1.0, 1.0],
+            options,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Record {
     pub(super) page: u32,
@@ -154,28 +168,49 @@ impl Records {
     }
 }
 
-pub(super) fn records_buffer(
-    device: &Device,
-    layout: &BindGroupLayout,
-    size: u64,
-) -> (Buffer, BindGroup) {
-    let buffer = device.create_buffer(&BufferDescriptor {
-        label: Some("rouge records"),
-        size,
-        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let bind_group = device.create_bind_group(&BindGroupDescriptor {
-        label: Some("rouge records"),
-        layout,
-        entries: &[BindGroupEntry {
-            binding: 0,
-            resource: BindingResource::Buffer(BufferBinding {
-                buffer: &buffer,
-                offset: 0,
-                size: BufferSize::new(PAGE_BYTES as u64),
-            }),
-        }],
-    });
-    (buffer, bind_group)
+pub(super) struct RecordsBuffer {
+    pub(super) buffer: Buffer,
+    pub(super) bind_group: BindGroup,
+}
+
+impl RecordsBuffer {
+    pub(super) fn new(device: &Device, layout: &BindGroupLayout) -> Self {
+        Self::allocate(device, layout, PAGE_BYTES as u64)
+    }
+
+    pub(super) fn upload(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        layout: &BindGroupLayout,
+        records: &Records,
+    ) {
+        let needed = records.bytes.len().next_multiple_of(PAGE_BYTES) as u64;
+        if needed > self.buffer.size() {
+            *self = Self::allocate(device, layout, needed.next_power_of_two());
+        }
+        queue.write_buffer(&self.buffer, 0, &records.bytes);
+    }
+
+    fn allocate(device: &Device, layout: &BindGroupLayout, size: u64) -> Self {
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("rouge records"),
+            size,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("rouge records"),
+            layout,
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: BindingResource::Buffer(BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: BufferSize::new(PAGE_BYTES as u64),
+                }),
+            }],
+        });
+        RecordsBuffer { buffer, bind_group }
+    }
 }

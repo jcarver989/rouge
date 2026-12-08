@@ -1,10 +1,111 @@
-use super::{Area, Drawn, Reads, Redraw, Scissor};
+use super::Area;
 use crate::Rect;
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
 const MAX_DAMAGE_RECTS: usize = 6;
 pub(super) const DIRECT_DAMAGE: f64 = 0.7;
 const DAMAGE_SLACK: f32 = 2.0;
+
+#[derive(Clone, Copy)]
+pub(super) struct Summary {
+    pub(super) fingerprint: u64,
+    pub(super) extent: Rect,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Reads {
+    pub(super) region: Rect,
+    pub(super) reach: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drawn {
+    pub(super) summary: Summary,
+    pub(super) reads: Option<Reads>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Scissor {
+    pub(super) x: u32,
+    pub(super) y: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
+}
+
+impl Scissor {
+    pub(super) fn full((width, height): (u32, u32)) -> Self {
+        Scissor {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
+    pub(super) fn intersect(self, other: Scissor) -> Option<Scissor> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.width).min(other.x + other.width);
+        let bottom = (self.y + self.height).min(other.y + other.height);
+        (right > x && bottom > y).then(|| Scissor {
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        })
+    }
+
+    pub(super) fn contains(self, other: Scissor) -> bool {
+        self.x <= other.x
+            && self.y <= other.y
+            && self.x + self.width >= other.x + other.width
+            && self.y + self.height >= other.y + other.height
+    }
+
+    pub(super) fn pixels(self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
+    pub(super) fn shifted(self, (ox, oy): (f32, f32), (w, h): (u32, u32)) -> Option<Scissor> {
+        let (ox, oy) = (ox as i64, oy as i64);
+        let (sx, sy) = (i64::from(w), i64::from(h));
+        let x = (i64::from(self.x) - ox).clamp(0, sx) as u32;
+        let y = (i64::from(self.y) - oy).clamp(0, sy) as u32;
+        let right = (i64::from(self.x + self.width) - ox).clamp(0, sx) as u32;
+        let bottom = (i64::from(self.y + self.height) - oy).clamp(0, sy) as u32;
+        (right > x && bottom > y).then(|| Scissor {
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        })
+    }
+}
+
+pub(super) enum Redraw {
+    Unchanged,
+    Full,
+    Partial(Vec<Scissor>),
+}
+
+impl Redraw {
+    pub(super) fn pixels(&self, area: Area) -> u64 {
+        match self {
+            Redraw::Unchanged => 0,
+            Redraw::Full => Scissor::full(area.size).pixels(),
+            Redraw::Partial(clips) => clips.iter().copied().map(Scissor::pixels).sum(),
+        }
+    }
+
+    pub(super) fn covers(&self, area: Area, region: &Rect) -> bool {
+        match self {
+            Redraw::Unchanged => false,
+            Redraw::Full => true,
+            Redraw::Partial(clips) => area
+                .cover_scissor(region)
+                .is_some_and(|need| clips.iter().any(|clip| clip.contains(need))),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Hash)]
 pub(super) struct DamageKey {
@@ -24,31 +125,24 @@ impl Damage {
     }
 
     pub(super) fn since(&self, previous: Option<&Damage>, area: Area) -> Redraw {
-        let Some(previous) = previous.filter(|previous| {
-            previous.key == self.key && previous.readers().count() == self.readers().count()
-        }) else {
-            return Redraw::Full;
-        };
-        let Some(rects) = changed(&previous.drawn, &self.drawn) else {
+        let Some(previous) = previous.filter(|previous| previous.key == self.key) else {
             return Redraw::Full;
         };
         let before: Vec<_> = previous.readers().collect();
         let after: Vec<_> = self.readers().collect();
+        if before.len() != after.len() {
+            return Redraw::Full;
+        }
+        let Some(rects) = changed(&previous.drawn, &self.drawn) else {
+            return Redraw::Full;
+        };
         let clips: Vec<Scissor> = settle(rects, &before, &after, area.rect())
             .iter()
-            .filter_map(|rect| area.cover(rect))
-            .map(|cover| {
-                [
-                    cover.origin.0 as u32,
-                    cover.origin.1 as u32,
-                    cover.size.0,
-                    cover.size.1,
-                ]
-            })
+            .filter_map(|rect| area.cover_scissor(rect))
             .collect();
         if clips.is_empty() {
             Redraw::Unchanged
-        } else if clips == [[0, 0, area.size.0, area.size.1]] {
+        } else if clips == [Scissor::full(area.size)] {
             Redraw::Full
         } else {
             Redraw::Partial(clips)
@@ -74,7 +168,7 @@ impl Depth {
 }
 
 fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
-    let same = |(was, is): &(&Drawn, &Drawn)| was.fingerprint == is.fingerprint;
+    let same = |(was, is): &(&Drawn, &Drawn)| was.summary.fingerprint == is.summary.fingerprint;
     let start = before.iter().zip(after).take_while(same).count();
     let (rest_before, rest_after) = (&before[start..], &after[start..]);
     let end = (rest_before.iter().rev())
@@ -88,7 +182,7 @@ fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
     let tail = &rest_before[rest_before.len() - end..];
     let (start, end) = if tail
         .iter()
-        .all(|drawn| was.get(&drawn.fingerprint) == is.get(&drawn.fingerprint))
+        .all(|drawn| was.get(&drawn.summary.fingerprint) == is.get(&drawn.summary.fingerprint))
     {
         (start, end)
     } else {
@@ -116,7 +210,7 @@ fn changed(before: &[Drawn], after: &[Drawn]) -> Option<Vec<(Rect, Depth)>> {
 fn counts(drawn: &[Drawn]) -> FxHashMap<u64, usize> {
     let mut counts = FxHashMap::with_capacity_and_hasher(drawn.len(), FxBuildHasher);
     for drawn in drawn {
-        *counts.entry(drawn.fingerprint).or_default() += 1;
+        *counts.entry(drawn.summary.fingerprint).or_default() += 1;
     }
     counts
 }
@@ -130,12 +224,12 @@ fn unmatched(
 ) -> Vec<u64> {
     let mut kept = Vec::new();
     for (index, drawn) in from.iter().enumerate() {
-        match counts.get_mut(&drawn.fingerprint) {
+        match counts.get_mut(&drawn.summary.fingerprint) {
             Some(count) if *count > 0 => {
                 *count -= 1;
-                kept.push(drawn.fingerprint);
+                kept.push(drawn.summary.fingerprint);
             }
-            _ => rects.push((drawn.extent, depth(start + index))),
+            _ => rects.push((drawn.summary.extent, depth(start + index))),
         }
     }
     kept
@@ -177,7 +271,7 @@ fn settle(
                     reads.region
                 };
                 let covered = (rects.iter())
-                    .any(|(other, depth)| *depth == Depth::Under && other.union(&piece) == *other);
+                    .any(|(other, depth)| *depth == Depth::Under && other.covers(&piece));
                 if !covered {
                     pieces[reader] += 1;
                     let piece = if pieces[reader] > MAX_DAMAGE_RECTS {

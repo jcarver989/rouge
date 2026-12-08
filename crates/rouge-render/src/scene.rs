@@ -1,8 +1,11 @@
 use crate::atlas::AtlasRect;
+use crate::effect::EffectDraw;
 use crate::image::{ImageData, ImageFormat};
-use crate::{Color, Corners, Edges, Point, Rect, Size};
+use crate::surface::SurfaceId;
+use crate::{Affine, Color, Corners, Edges, Point, Rect, Size};
 use bytemuck::{Pod, Zeroable, cast_slice};
 use slotmap::{SlotMap, new_key_type};
+use std::hash::{Hash, Hasher};
 use std::mem::take;
 use std::ops::Range;
 use std::sync::Arc;
@@ -537,5 +540,120 @@ impl DrawList {
             return None;
         }
         self.instances().first()?.opaque_fill()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Node {
+    pub transform: Affine,
+    pub opacity: f32,
+    pub scissor: Option<Rect>,
+    pub offset: Option<(i32, i32)>,
+    pub fill: [f32; 4],
+    pub radii: Corners,
+}
+
+impl Default for Node {
+    fn default() -> Self {
+        Node {
+            transform: Affine::IDENTITY,
+            opacity: 1.0,
+            scissor: None,
+            offset: None,
+            fill: [0.0; 4],
+            radii: Corners::ZERO,
+        }
+    }
+}
+
+impl Node {
+    pub(crate) fn shift(&self) -> Point {
+        let (x, y) = self.offset.unwrap_or_default();
+        Point::new(x as f32, y as f32)
+    }
+
+    pub(crate) fn hash_into<T: Hasher>(&self, hasher: &mut T) {
+        let Affine { a, b, c, d, tx, ty } = self.transform;
+        [a, b, c, d, tx, ty, self.opacity]
+            .map(f32::to_bits)
+            .hash(hasher);
+        self.scissor
+            .map(|rect| rect.to_array().map(f32::to_bits))
+            .hash(hasher);
+        self.offset.hash(hasher);
+        self.fill.map(f32::to_bits).hash(hasher);
+        self.radii.to_array().map(f32::to_bits).hash(hasher);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerDraw {
+    pub node: u32,
+    pub list: Option<ListKey>,
+    pub backdrop: Option<u32>,
+}
+
+impl LayerDraw {
+    pub fn new(node: u32, list: ListKey) -> Self {
+        LayerDraw {
+            node,
+            list: Some(list),
+            backdrop: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Group {
+    pub node: u32,
+    pub key: u64,
+    pub effect: Option<u32>,
+    pub len: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfaceDraw {
+    pub node: u32,
+    pub id: SurfaceId,
+    pub bounds: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    Draw(LayerDraw),
+    Group(Group),
+    Surface(SurfaceDraw),
+}
+
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub nodes: &'a [Node],
+    pub effects: &'a [EffectDraw],
+    pub commands: &'a [Command],
+    pub lists: &'a DrawLists,
+}
+
+impl<'a> Scene<'a> {
+    pub(crate) fn node(&self, index: u32) -> Option<&'a Node> {
+        self.nodes.get(index as usize)
+    }
+
+    pub(crate) fn effect(&self, index: Option<u32>) -> Option<&'a EffectDraw> {
+        self.effects.get(index? as usize)
+    }
+
+    pub(crate) fn next(&self, index: usize) -> usize {
+        match &self.commands[index] {
+            Command::Group(group) => index + 1 + group.len as usize,
+            Command::Draw(_) | Command::Surface(_) => index + 1,
+        }
+    }
+
+    pub(crate) fn direct(&self, index: usize) -> bool {
+        let Command::Group(group) = &self.commands[index] else {
+            return false;
+        };
+        self.node(group.node)
+            .is_none_or(|node| node.offset.is_none())
     }
 }
