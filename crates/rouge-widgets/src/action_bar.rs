@@ -6,11 +6,10 @@ use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, PRESS_SCALE, Pace, Radius,
 use crate::typography::UiStyles;
 use crate::util::{chrome, focus_ring, slotted};
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Div, Role, StyleDelta, Styled, View,
-    anchor, component, div, dynamic, keyboard_inset, safe_area, text, view,
+    AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Role, StyleDelta, Styled, View,
+    anchor, component, div, dynamic, keyboard_inset, safe_area, show, text, view,
 };
 use rouge_theme::ButtonVariant;
-use std::rc::Rc;
 
 pub struct ActionBar {
     actions: Vec<RowAction>,
@@ -53,7 +52,7 @@ fn labelled(action: RowAction) -> AnyView {
         .into_any()
 }
 
-fn cell(action: RowAction) -> Div {
+fn cell(action: RowAction) -> AnyView {
     let ink = if action.destructive {
         Role::Destructive
     } else {
@@ -71,21 +70,15 @@ fn cell(action: RowAction) -> Div {
         .active(|style| style.scale(PRESS_SCALE))
         .transition(Pace::Press)
         .on_activate(move || on_select.call())
+        .into_any()
 }
 
-struct BarSpec {
-    actions: Vec<RowAction>,
-    test_id: Option<String>,
-    style: StyleDelta,
-}
-
-impl BarSpec {
-    fn docked(&self, children: Vec<AnyView>) -> Div {
+impl View for ActionBar {
+    fn build(self, cx: &mut BuildCx<'_>) {
+        let compact = Container::overlay_host().is_compact();
         let (dock, keyboard, safe) = (Dock::current(), keyboard_inset(), safe_area());
+        let docked = move || compact.get();
         let covers = !self.actions.is_empty();
-        if covers {
-            dock.cover();
-        }
         let size = anchor();
         let bottom = move || {
             let keyboard = keyboard.get();
@@ -96,61 +89,46 @@ impl BarSpec {
             };
             dock.below(Tier::Actions).max(floor) + BAR_INSET
         };
-        dock.hold(Tier::Actions, move || {
-            let height = size.size().height;
-            if height > 0.0 { bottom() + height } else { 0.0 }
-        });
         let spacing = if covers { Space::X1 } else { Space::X2 };
-        let cells = self.actions.iter().cloned().map(cell);
-        let shared = children
-            .into_iter()
-            .map(|child| view! { <div flex col flex_1 min_w=0.0>{child}</div> });
-        view! {
-            <div test_id?={self.test_id.clone()} absolute left=BAR_INSET right=BAR_INSET bottom=bottom flex items_center
-                 gap=spacing p=spacing material=Material::Glass anchor=size>
-                {..cells}
-                {..shared}
-            </div>
-        }
-    }
-
-    fn inline(&self, children: Vec<AnyView>) -> Div {
-        let actions = self.actions.iter().cloned().map(labelled);
+        let columns = u16::try_from(self.actions.len() + self.children.len()).unwrap_or(u16::MAX);
+        let actions = self.actions;
+        let actions = dynamic(move || {
+            let build = if compact.get() { cell } else { labelled };
+            actions.iter().cloned().map(build).collect::<Vec<_>>()
+        });
         let root = view! {
-            <div test_id?={self.test_id.clone()} flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
-                 bg=Role::Chrome>
-                {..actions}
-                {children}
+            <div test_id?=self.test_id flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
+                 bg=Role::Chrome anchor=size>
+                <show when=docked>
+                    {
+                        if covers {
+                            dock.cover();
+                        }
+                        dock.hold(Tier::Actions, move || {
+                            let height = size.size().height;
+                            if height > 0.0 { bottom() + height } else { 0.0 }
+                        });
+                        view! { <div absolute inset=0.0 material=Material::Glass/> }
+                    }
+                </show>
+                {actions}
+                {self.children}
             </div>
         };
-        self.style.clone().apply(root)
-    }
-}
-
-impl View for ActionBar {
-    fn build(self, cx: &mut BuildCx<'_>) {
-        let compact = Container::overlay_host().is_compact();
-        let spec = BarSpec {
-            actions: self.actions,
-            test_id: self.test_id,
-            style: self.style,
-        };
-        if self.children.is_empty() {
-            let bar = Rc::new(spec);
-            dynamic(move || {
-                if compact.get() {
-                    bar.docked(Vec::new())
-                } else {
-                    bar.inline(Vec::new())
-                }
+        self.style
+            .apply(root)
+            .when(docked, |style| {
+                style
+                    .absolute()
+                    .left(BAR_INSET)
+                    .right(BAR_INSET)
+                    .bottom(bottom)
+                    .grid()
+                    .grid_cols(columns)
+                    .gap(spacing)
+                    .p(spacing)
+                    .bg(Color::TRANSPARENT)
             })
             .build(cx);
-            return;
-        }
-        if compact.get_untracked() {
-            spec.docked(self.children).build(cx);
-        } else {
-            spec.inline(self.children).build(cx);
-        }
     }
 }
