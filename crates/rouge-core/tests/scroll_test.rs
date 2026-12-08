@@ -5,8 +5,8 @@ use rouge_core::testing::{
 };
 use rouge_core::view;
 use rouge_core::{
-    Align, Color, DragAxis, DragEvent, IntoProp, Point, Pose, RectFence, RowHeight, ScrollEvent,
-    ScrollExtent, ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View,
+    Align, Color, DragAxis, DragEvent, IntoProp, Leader, Link, Point, Pose, RectFence, RowHeight,
+    ScrollEvent, ScrollExtent, ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View,
     VirtualItems, VirtualListHandle, VirtualSource, div, dynamic, scroll, scroll_handle, show,
     text, virtual_list, virtual_list_handle, virtual_row_index,
 };
@@ -632,6 +632,134 @@ fn list_reveal_leaves_space_for_an_overlay_at_the_top() -> TestResult {
     assert_eq!(list.row_y(80), Some(80.0));
     list.reveal(0, 32.0);
     assert_eq!(list.row_y(0), Some(0.0));
+    Ok(())
+}
+
+#[rouge_core::test]
+fn content_insets_pad_the_rows_inside_the_scrolled_content() -> TestResult {
+    let handle = virtual_list_handle();
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
+        virtual_list(
+            || 100,
+            20.0,
+            |index| div().test_id(format!("row-{index}")).h(20.0),
+        )
+        .content_insets(16.0, 24.0)
+        .pinned(|| vec![3])
+        .follow_end(signal(true))
+        .handle(handle)
+        .size_full()
+    });
+    ui.advance(0.0);
+    assert_eq!(handle.scroll_handle().extent().content.height, 2040.0);
+    assert_eq!(ui.rect_of("row-99")?.max().y, 76.0);
+    handle.scroll_to_row(20, Align::Top);
+    ui.advance(0.0);
+    assert_eq!(handle.top_row().get(), 20);
+    assert_eq!(handle.row_top(20), 416.0);
+    assert_eq!(handle.row_bounds(20).ok_or("row is mounted")?.origin.y, 0.0);
+    assert_eq!(ui.rect_of("row-3")?.origin.y, -340.0);
+    handle.scroll_to_row(0, Align::Top);
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("row-0")?.origin.y, 16.0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn content_insets_keep_the_partial_anchor_when_rows_change_height() -> TestResult {
+    let expanded = signal(Vec::<usize>::new());
+    let handle = virtual_list_handle();
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
+        virtual_list(
+            || 100,
+            20.0,
+            move |index| {
+                div().h(move || {
+                    if expanded.with(|expanded| expanded.contains(&index)) {
+                        50.0
+                    } else {
+                        20.0
+                    }
+                })
+            },
+        )
+        .measure_rows()
+        .content_insets(16.0, 24.0)
+        .handle(handle)
+        .size_full()
+    });
+    ui.update();
+    assert_eq!(handle.scroll_handle().offset().y, 0.0);
+    handle.scroll_to(Point::new(0.0, 421.0));
+    ui.update();
+    assert_eq!(
+        handle.row_bounds(20).ok_or("anchor is mounted")?.origin.y,
+        -5.0
+    );
+    expanded.set(vec![19]);
+    ui.update();
+    assert_eq!(handle.row_top(20), 446.0);
+    assert_eq!(
+        handle.row_bounds(20).ok_or("anchor is mounted")?.origin.y,
+        -5.0
+    );
+    expanded.set(vec![19, 20]);
+    ui.update();
+    assert_eq!(
+        handle.row_bounds(20).ok_or("anchor is mounted")?.origin.y,
+        -5.0
+    );
+    assert_eq!(
+        handle.row_bounds(21).ok_or("next row is mounted")?.origin.y,
+        45.0
+    );
+    assert!(!ui.update(), "the anchor settles");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_rows_sticky_toolbar_stays_in_view_while_the_row_is_partly_scrolled_off() -> TestResult {
+    let handle = virtual_list_handle();
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
+        virtual_list(
+            || 100,
+            40.0,
+            |index| {
+                let toolbar = div()
+                    .test_id(format!("toolbar-{index}"))
+                    .absolute()
+                    .top(-12.0)
+                    .right(0.0)
+                    .w(40.0)
+                    .h(16.0)
+                    .linked(Leader::Scroller, Link::Sticky { top: 0.0 });
+                div().relative().h(40.0).child(toolbar)
+            },
+        )
+        .content_insets(16.0, 24.0)
+        .handle(handle)
+        .size_full()
+    });
+    ui.update();
+    for (offset, row_20, row_21, place) in [
+        (
+            826.0,
+            0.0,
+            18.0,
+            "pins to the top while its row is partly off",
+        ),
+        (
+            846.0,
+            -6.0,
+            0.0,
+            "leaves with its row as the next toolbar pins",
+        ),
+    ] {
+        handle.scroll_to(Point::new(0.0, offset));
+        ui.update();
+        assert_eq!(ui.rect_of("toolbar-20")?.origin.y, row_20, "{place}");
+        assert_eq!(ui.rect_of("toolbar-21")?.origin.y, row_21, "{place}");
+    }
     Ok(())
 }
 
