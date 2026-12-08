@@ -235,7 +235,7 @@ fn cell(emoji: &'static Emoji, highlighted: ReadSignal<bool>) -> Div {
         <div flex flex_none items_center justify_center size=CELL rounded=Radius::Inner
              border=1.0 border_color=Color::TRANSPARENT role=AccessRole::Button
              access_label={format!(":{}:", code(emoji))}
-             bg={move || if highlighted.get() { Fill::Role(Role::SurfaceSelected) } else { Fill::Color(Color::TRANSPARENT) }}>
+             bg={move || if highlighted.get() { Fill::Role(Role::Accent) } else { Fill::Color(Color::TRANSPARENT) }}>
             <text text_size=EMOJI_SIZE no_wrap>{emoji.as_str()}</text>
         </div>
     }

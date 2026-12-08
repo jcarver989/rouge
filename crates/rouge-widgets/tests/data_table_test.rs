@@ -19,16 +19,16 @@ fn rows_select_by_pointer_and_keyboard_and_open_on_enter() -> TestResult {
     ui.run(0.3);
     let row = ui.rect_of("tracks-row-1")?;
     let (x, other) = (row.origin.x as u32 + 2, ui.rect_of("tracks-row-0")?);
-    let [red, green, blue, _] = ui.pixel(x, row.center().y as u32)?;
-    assert_ne!(
-        [red, green, blue],
-        ui.pixel(x, other.center().y as u32)?[..3],
-        "the selected row is tinted"
-    );
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
-    assert!(
-        red > accent[0] && green > accent[1],
-        "with the accent, not filled with it, so its cells stay readable"
+    assert_eq!(
+        ui.pixel(x, row.center().y as u32)?,
+        accent,
+        "the selected row is a solid accent chip like every other selection"
+    );
+    assert_ne!(
+        ui.pixel(x, other.center().y as u32)?,
+        accent,
+        "and the others are not"
     );
     ui.press("down");
     assert_eq!(selection.get(), Some("Low Tide"));

@@ -35,8 +35,8 @@ fn semantic_states_resolve_before_renderer_conversion() {
         ButtonVariant::Ghost,
         ControlState::new(InteractionState::Hovered).selected(true),
     );
-    assert_eq!(selected_hover.background, Some(ui.accent_tint));
-    assert_eq!(selected_hover.foreground, ui.accent);
+    assert_eq!(selected_hover.background, Some(ui.accent));
+    assert_eq!(selected_hover.foreground, ui.accent_foreground);
 
     let focused = ui.selection_style(SelectionState::Focused);
     assert_eq!(focused.background, Some(ui.accent));

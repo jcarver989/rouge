@@ -145,12 +145,13 @@ impl<T: Copy> UiPalette<T> {
             (ButtonVariant::Primary, InteractionState::Hovered, _) => {
                 (self.accent_foreground, Some(self.accent_hover))
             }
-            (ButtonVariant::Primary, _, _) => (self.accent_foreground, Some(self.accent)),
+            (ButtonVariant::Primary, _, _) | (ButtonVariant::Ghost, _, true) => {
+                (self.accent_foreground, Some(self.accent))
+            }
             (ButtonVariant::Destructive, InteractionState::Hovered, _) => {
                 (self.destructive, Some(self.surface_hover))
             }
             (ButtonVariant::Destructive, _, _) => (self.destructive, None),
-            (ButtonVariant::Ghost, _, true) => (self.accent, Some(self.accent_tint)),
             (ButtonVariant::Secondary | ButtonVariant::Ghost, InteractionState::Hovered, _) => {
                 (self.text, Some(self.surface_hover))
             }
@@ -172,8 +173,8 @@ impl<T: Copy> UiPalette<T> {
                 emphasized: false,
             },
             SelectionState::Selected => SemanticStyle {
-                foreground: self.text,
-                background: Some(self.surface_selected),
+                foreground: self.accent_foreground,
+                background: Some(self.accent),
                 emphasized: false,
             },
             SelectionState::Focused => SemanticStyle {
