@@ -430,12 +430,20 @@ fn dragged_scrolling_rubber_bands_then_springs_back() -> TestResult {
     ui.render()?;
     let stats = ui.stats();
     ui.pointer_moved(Point::new(50.0, 50.0));
+    ui.scroll_drag(Point::new(30.0, 30.0));
+    ui.advance(0.0);
+    assert_eq!(handle.offset().x, 0.0, "nothing to scroll sideways");
+    assert_eq!(handle.offset().y, -30.0, "pulled past the top");
     ui.scroll_drag(Point::new(0.0, 30.0));
     ui.advance(0.0);
-    assert_eq!(handle.offset().y, -30.0, "pulled past the top");
+    let pulled = handle.offset().y;
+    assert!(
+        pulled < -30.0 && pulled > -45.0,
+        "further pulling meets resistance: {pulled}"
+    );
     let img = ui.render()?;
     assert_eq!(
-        (img.pixel(50, 10), img.pixel(50, 40)),
+        (img.pixel(50, 10), img.pixel(50, 50)),
         (WHITE, RED),
         "the content follows the finger"
     );
@@ -448,6 +456,31 @@ fn dragged_scrolling_rubber_bands_then_springs_back() -> TestResult {
     assert_eq!(ui.pixel(50, 10)?, RED);
     assert_eq!(ui.next_frame(), Wake::Idle);
     only_composited(ui.stats() - stats)?;
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_shrinking_extent_turns_a_glide_into_a_bounce() -> TestResult {
+    let handle = scroll_handle();
+    let height = signal(1000.0_f32);
+    let mut ui = TestUiBuilder::default()
+        .size(100.0, 100.0)
+        .clear(Color::WHITE)
+        .build(move || {
+            scroll()
+                .size_full()
+                .scroll_handle(handle)
+                .child(div().w_full().h(move || height.get()).bg(Color::RED))
+        });
+    ui.pointer_moved(Point::new(50.0, 50.0));
+    flick(&mut ui, 400.0, 0.05);
+    ui.run(0.2);
+    height.set(150.0);
+    ui.advance(0.0);
+    assert!(ui.is_animating(), "still moving");
+    ui.run(5.0);
+    assert!((handle.offset().y - 50.0).abs() < 0.01);
+    assert!(!ui.is_animating());
     Ok(())
 }
 

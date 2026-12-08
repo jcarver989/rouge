@@ -76,4 +76,4 @@ impl Link {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Lead(pub LayerId, pub Rect);
+pub(crate) struct Lead(pub(crate) LayerId, pub(crate) Rect);

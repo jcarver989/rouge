@@ -1,62 +1,101 @@
 use rouge_core::testing::{RED, TestResult, TestUiBuilder, WHITE};
 use rouge_core::{
-    Color, Content, LayerId, LayerModel, Layers, Lead, Nested, Placed, Placement, Point, Pose,
-    Rect, Size, Styled, Tween, anchor, div, show,
+    Color, Placed, Placement, Point, Pose, Rect, Size, Styled, Tween, anchor, div, scroll, show,
 };
 use rouge_reactive::signal;
-use rouge_render::DrawList;
 
-#[test]
+#[rouge_core::test]
 fn a_follower_rides_its_leaders_fling_in_lockstep_on_the_replica() -> TestResult {
-    let (mut layers, scene) = fling_scene();
-    let mut replica = LayerModel::new();
-    replica.apply(layers.commit().layers);
-    for at in [0.0, 0.05, 0.1, 0.2, 0.35, 0.6] {
-        let leader = layers
-            .read()
-            .world_transform(scene.leader, at)
-            .ok_or("leader")?
-            .apply_rect(&Rect::new(0.0, 0.0, 60.0, 20.0));
-        let expected = below(LEADER).origin(leader);
-        let follower = |model: &LayerModel| {
-            let world = model.world_transform(scene.follower, at)?;
-            Some(world.apply_rect(&Rect::new(0.0, 0.0, PANEL.width, PANEL.height)))
-        };
-        let ui = follower(&layers.read()).ok_or("follower")?;
-        assert_eq!(ui.origin, expected, "at {at}");
-        assert_eq!(follower(&replica), Some(ui), "the replica agrees at {at}");
+    let leader = anchor();
+    let mut ui = TestUiBuilder::default()
+        .size(WINDOW.width, WINDOW.height)
+        .clear(Color::WHITE)
+        .build(move || {
+            let target = div()
+                .test_id("leader")
+                .absolute()
+                .left(LEADER.origin.x)
+                .top(LEADER.origin.y)
+                .w(LEADER.size.width)
+                .h(LEADER.size.height)
+                .anchor(leader);
+            let scroller = scroll()
+                .size_full()
+                .child(div().w_full().h(2000.0).child(target));
+            let follower = div()
+                .test_id("follower")
+                .absolute()
+                .left(0.0)
+                .top(0.0)
+                .w(PANEL.width)
+                .h(PANEL.height)
+                .bg(Color::RED)
+                .linked(leader, below(LEADER).link());
+            div().size_full().child(scroller).child(follower)
+        });
+    ui.pointer_moved(Point::new(100.0, 150.0));
+    ui.scroll_drag(Point::new(0.0, -30.0));
+    ui.advance(0.02);
+    ui.scroll_drag(Point::new(0.0, -30.0));
+    ui.scroll_release();
+    let start = ui.rect_of("follower")?.origin.y;
+    for step in 0..5 {
+        if step > 0 {
+            ui.advance(0.05);
+        }
+        let expected = below(LEADER).origin(ui.rect_of("leader")?);
+        let follower = ui.rect_of("follower")?;
+        assert!(
+            (follower.origin.x - expected.x).abs() < 0.01
+                && (follower.origin.y - expected.y).abs() < 0.01,
+            "step {step}: {follower:?} vs {expected:?}"
+        );
+        let img = ui.render()?;
+        let x = (follower.origin.x + 10.0) as u32;
+        let top = follower.origin.y.round() as i32;
+        if top > 1 && top + 2 < WINDOW.height as i32 {
+            assert_eq!(
+                img.pixel(x, (top - 2) as u32),
+                WHITE,
+                "above at step {step}"
+            );
+            assert_eq!(img.pixel(x, (top + 2) as u32), RED, "inside at step {step}");
+        }
     }
     assert!(
-        layers.read().is_layer_moving(scene.follower),
-        "a follower moves while its leader does"
+        ui.rect_of("follower")?.origin.y < start,
+        "the follower rode the fling"
     );
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_link_that_leads_into_its_own_subtree_stays_finite() -> TestResult {
-    let mut layers = Layers::new();
-    let [root, follower, child] = [(); 3].map(|()| layers.write().create_layer());
-    layers.write().set_root(root);
-    layers
-        .write()
-        .set_frame(root, Rect::new(0.0, 0.0, 200.0, 300.0));
-    layers
-        .write()
-        .set_frame(follower, Rect::new(0.0, 0.0, 80.0, 60.0));
-    layers
-        .write()
-        .set_frame(child, Rect::new(10.0, 10.0, 20.0, 20.0));
-    nest(&mut layers, root, &[follower]);
-    nest(&mut layers, follower, &[child]);
-    let lead = Lead(child, Rect::new(0.0, 0.0, 20.0, 20.0));
-    let link = below(Rect::new(10.0, 10.0, 20.0, 20.0)).link();
-    layers.write().set_link(follower, Some((lead, link)), false);
-    let world = layers
-        .read()
-        .world_transform(follower, 0.0)
-        .ok_or("follower")?;
-    assert!(world.tx.is_finite() && world.ty.is_finite());
+    let child = anchor();
+    let mut ui = TestUiBuilder::default()
+        .size(WINDOW.width, WINDOW.height)
+        .build(move || {
+            let inner = div()
+                .absolute()
+                .left(10.0)
+                .top(10.0)
+                .w(20.0)
+                .h(20.0)
+                .anchor(child);
+            let follower = div()
+                .test_id("follower")
+                .absolute()
+                .left(0.0)
+                .top(0.0)
+                .w(80.0)
+                .h(60.0)
+                .linked(child, below(Rect::new(10.0, 10.0, 20.0, 20.0)).link())
+                .child(inner);
+            div().size_full().child(follower)
+        });
+    let rect = ui.rect_of("follower")?;
+    assert!(rect.origin.x.is_finite() && rect.origin.y.is_finite());
+    ui.render()?;
     Ok(())
 }
 
@@ -170,49 +209,4 @@ const TARGET: Rect = Rect::new(40.0, 100.0, 60.0, 20.0);
 
 fn below(target: Rect) -> Placed {
     Placement::Below.solve(target, PANEL, WINDOW, 4.0, &[])
-}
-
-struct FlingScene {
-    leader: LayerId,
-    follower: LayerId,
-}
-
-fn fling_scene() -> (Layers, FlingScene) {
-    let mut layers = Layers::new();
-    let [root, scroller, leader, follower] = [(); 4].map(|()| layers.write().create_layer());
-    let window = Rect::new(0.0, 0.0, WINDOW.width, WINDOW.height);
-    layers.write().set_root(root);
-    layers.write().set_frame(root, window);
-    layers.write().set_frame(scroller, window);
-    layers.write().set_frame(leader, LEADER);
-    layers
-        .write()
-        .set_frame(follower, Rect::new(0.0, 0.0, PANEL.width, PANEL.height));
-    nest(&mut layers, root, &[scroller, follower]);
-    nest(&mut layers, scroller, &[leader]);
-    layers
-        .write()
-        .set_scroll_extent(scroller, WINDOW, Size::new(WINDOW.width, 2000.0));
-    let lead = Lead(leader, Rect::new(0.0, 0.0, 60.0, 20.0));
-    let link = below(LEADER).link();
-    layers.write().set_link(follower, Some((lead, link)), false);
-    layers
-        .write()
-        .scroll_release(scroller, Point::new(0.0, 3000.0));
-    (layers, FlingScene { leader, follower })
-}
-
-fn nest(layers: &mut Layers, parent: LayerId, children: &[LayerId]) {
-    let nested = children.iter().map(|&layer| Nested {
-        layer,
-        clip: None,
-        segment: 0,
-    });
-    layers.set_content(
-        parent,
-        Content {
-            lists: vec![DrawList::new()],
-            nested: nested.collect(),
-        },
-    );
 }

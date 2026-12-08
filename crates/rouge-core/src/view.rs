@@ -11,7 +11,7 @@ use crate::event::{
 };
 use crate::focus::FocusHandle;
 use crate::motion::{MotionOp, MotionProp, UiContext};
-use crate::prop::{AnyEffect, IntoProp, Prop, PropFrom};
+use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
 use crate::style::{Declaration, DelegateStyle, POSED, StyleDelta, StyleState, Styled};
 use crate::text::{SpanStyle, TextAlign, TextStyle, TextSystem, TextWrap, WrapIndent};
@@ -48,7 +48,7 @@ pub(crate) enum Op {
     State(Interaction, bool),
     Condition(usize, bool),
     LayerProp(LayerProp, MotionProp),
-    Effect(EffectSlot, EffectInstance),
+    Effect(EffectSlot, Option<EffectInstance>),
     Link(Leader, Link),
     LayoutTransition(LayoutTransition),
     Access(AccessOp),
@@ -497,13 +497,7 @@ impl Div {
         self.bind(value, move |value| Op::LayerProp(prop, value))
     }
 
-    fn apply_effect<T: 'static, U>(self, slot: EffectSlot, effect: impl IntoProp<T, U>) -> Self
-    where
-        AnyEffect: PropFrom<T>,
-    {
-        let effect = effect
-            .into_prop()
-            .map(|effect| AnyEffect::prop_from(effect).0);
+    fn apply_effect(self, slot: EffectSlot, effect: Prop<Option<EffectInstance>>) -> Self {
         self.layer()
             .bind(effect, move |effect| Op::Effect(slot, effect))
     }
@@ -789,18 +783,27 @@ impl Div {
     pub fn effect<T>(mut self, effect: impl IntoProp<AnyEffect, T>) -> Self {
         let slot = EffectSlot::Content(self.effects);
         self.effects += 1;
-        self.apply_effect(slot, effect)
+        self.apply_effect(slot, effect.into_prop().map(|effect| effect.0))
     }
 
     pub fn backdrop<T>(self, effect: impl IntoProp<AnyEffect, T>) -> Self {
-        self.apply_effect(EffectSlot::Backdrop, effect)
+        self.apply_effect(
+            EffectSlot::Backdrop,
+            effect.into_prop().map(|effect| effect.0),
+        )
     }
 
-    pub fn mask<T>(self, mask: impl IntoProp<Mask, T>) -> Self {
+    pub fn mask<T>(self, mask: impl IntoProp<Option<Mask>, T>) -> Self {
+        let mask = mask
+            .into_prop()
+            .map(|mask| mask.map(|mask| EffectInstance::new(&mask)));
         self.apply_effect(EffectSlot::Mask, mask)
     }
 
-    pub fn blend<T>(self, mode: impl IntoProp<BlendMode, T>) -> Self {
+    pub fn blend<T>(self, mode: impl IntoProp<Option<BlendMode>, T>) -> Self {
+        let mode = mode
+            .into_prop()
+            .map(|mode| mode.map(|mode| EffectInstance::new(&mode)));
         self.apply_effect(EffectSlot::Blend, mode)
     }
 

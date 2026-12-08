@@ -2,7 +2,7 @@ use crate::Cursor;
 use crate::animation::{LayoutTransition, Spring, Timing, Tween};
 use crate::length::Length;
 use rouge_reactive::{ReadSignal, Signal, memo};
-use rouge_render::{Color, EffectInstance, ShaderEffect};
+use rouge_render::{BlendMode, Color, EffectInstance, Mask, ShaderEffect};
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -126,11 +126,34 @@ impl PropFrom<u32> for Color {
     }
 }
 
-pub struct AnyEffect(pub(crate) EffectInstance);
+impl PropFrom<Mask> for Option<Mask> {
+    fn prop_from(value: Mask) -> Self {
+        Some(value)
+    }
+}
+
+impl PropFrom<BlendMode> for Option<BlendMode> {
+    fn prop_from(value: BlendMode) -> Self {
+        Some(value)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct AnyEffect(pub(crate) Option<EffectInstance>);
+
+impl AnyEffect {
+    pub fn new(effect: impl ShaderEffect) -> Self {
+        AnyEffect(Some(EffectInstance::new(&effect)))
+    }
+
+    pub const fn none() -> Self {
+        AnyEffect(None)
+    }
+}
 
 impl<T: ShaderEffect> PropFrom<T> for AnyEffect {
     fn prop_from(effect: T) -> Self {
-        AnyEffect(EffectInstance::new(&effect))
+        Self::new(effect)
     }
 }
 

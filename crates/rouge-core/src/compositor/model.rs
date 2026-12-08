@@ -16,11 +16,11 @@ const FLIP: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 const LINK_DEPTH: u8 = 8;
 
 new_key_type! {
-    pub struct LayerId;
+    pub(crate) struct LayerId;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct MotionId(pub u64);
+pub(crate) struct MotionId(pub(crate) u64);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollExtent {
@@ -49,17 +49,17 @@ pub(crate) struct ScrollState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LayerPose {
-    pub translate: Point,
-    pub scroll: Point,
-    pub stretch: Size,
-    pub scale: f32,
-    pub rotate: f32,
-    pub opacity: f32,
+pub(crate) struct LayerPose {
+    pub(crate) translate: Point,
+    pub(crate) scroll: Point,
+    pub(crate) stretch: Size,
+    pub(crate) scale: f32,
+    pub(crate) rotate: f32,
+    pub(crate) opacity: f32,
 }
 
 impl LayerPose {
-    pub fn transform(&self, bounds: Rect) -> Affine {
+    pub(crate) fn transform(&self, bounds: Rect) -> Affine {
         let offset = self.translate - self.scroll;
         self.shape(bounds)
             .then(&Affine::translate(offset.x, offset.y))
@@ -75,7 +75,7 @@ impl LayerPose {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum EffectSlot {
+pub(crate) enum EffectSlot {
     Content(usize),
     Mask,
     Blend,
@@ -83,10 +83,10 @@ pub enum EffectSlot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Nested {
-    pub layer: LayerId,
-    pub clip: Option<Rect>,
-    pub segment: usize,
+pub(crate) struct Nested {
+    pub(crate) layer: LayerId,
+    pub(crate) clip: Option<Rect>,
+    pub(crate) segment: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -294,7 +294,7 @@ pub(crate) struct Look {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct LayerDelta {
+pub(crate) struct LayerDelta {
     time: f64,
     root: Option<LayerId>,
     settles: Option<f64>,
@@ -305,7 +305,7 @@ pub struct LayerDelta {
 }
 
 impl LayerDelta {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.layers.is_empty()
             && self.cores.is_empty()
             && self.tracks.is_empty()
@@ -314,16 +314,16 @@ impl LayerDelta {
 }
 
 #[derive(Debug, Default)]
-pub struct LayerChanges {
-    pub removed: Vec<LayerId>,
-    pub surfaces: Vec<(SurfaceId, bool)>,
-    pub touched: Vec<LayerId>,
-    pub reshaped: Vec<LayerId>,
-    pub rerooted: bool,
+pub(crate) struct LayerChanges {
+    pub(crate) removed: Vec<LayerId>,
+    pub(crate) surfaces: Vec<(SurfaceId, bool)>,
+    pub(crate) touched: Vec<LayerId>,
+    pub(crate) reshaped: Vec<LayerId>,
+    pub(crate) rerooted: bool,
 }
 
 #[derive(Default)]
-pub struct LayerModel {
+pub(crate) struct LayerModel {
     now: f64,
     ids: SlotMap<LayerId, ()>,
     layers: SecondaryMap<LayerId, Layer>,
@@ -339,11 +339,7 @@ pub struct LayerModel {
 }
 
 impl LayerModel {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn apply(&mut self, delta: LayerDelta) -> LayerChanges {
+    pub(crate) fn apply(&mut self, delta: LayerDelta) -> LayerChanges {
         let mut changes = LayerChanges::default();
         let tracked = delta.tracks.iter().filter_map(|(key, _)| match key {
             Key::Layer(id, _) => Some(*id),
@@ -441,11 +437,11 @@ impl LayerModel {
         delta
     }
 
-    pub fn time(&self) -> f64 {
+    pub(crate) fn time(&self) -> f64 {
         self.now
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub(crate) fn is_animating(&self) -> bool {
         self.tracks.values().any(|track| track.end().is_some())
     }
 
@@ -453,23 +449,19 @@ impl LayerModel {
         self.motions.contains_key(&id)
     }
 
-    pub fn is_moving(&self, id: MotionId) -> bool {
+    pub(crate) fn is_moving(&self, id: MotionId) -> bool {
         self.tracks.contains_key(&Key::Motion(id))
     }
 
-    pub fn layer_count(&self) -> usize {
-        self.layers.len()
-    }
-
-    pub fn has_surfaces(&self) -> bool {
+    pub(crate) fn has_surfaces(&self) -> bool {
         self.surface_layers > 0
     }
 
-    pub fn root(&self) -> Option<LayerId> {
+    pub(crate) fn root(&self) -> Option<LayerId> {
         self.root
     }
 
-    pub fn pose(&self, id: LayerId, at: f64) -> Option<LayerPose> {
+    pub(crate) fn pose(&self, id: LayerId, at: f64) -> Option<LayerPose> {
         let layer = self.layers.get(id)?;
         Some(self.look(id, layer, at).pose)
     }
@@ -523,18 +515,10 @@ impl LayerModel {
         self.scroll_crossing(mover, fence, at)
     }
 
-    pub fn scroll_offset(&self, id: LayerId, at: f64) -> Option<Point> {
+    pub(crate) fn scroll_offset(&self, id: LayerId, at: f64) -> Option<Point> {
         self.layers.get(id)?.core.scroll?;
         let [x, y] = flings(id).map(|key| self.value(key, at));
         Some(Point::new(x, y))
-    }
-
-    pub fn scroll_extent(&self, id: LayerId) -> Option<ScrollExtent> {
-        Some(self.layers.get(id)?.core.scroll?.extent)
-    }
-
-    pub fn world_transform(&self, id: LayerId, at: f64) -> Option<Affine> {
-        self.world(id, at, 0)
     }
 
     fn world(&self, id: LayerId, at: f64, depth: u8) -> Option<Affine> {
@@ -556,11 +540,11 @@ impl LayerModel {
         })
     }
 
-    pub fn motion(&self, id: MotionId, at: f64) -> Option<f32> {
+    pub(crate) fn motion(&self, id: MotionId, at: f64) -> Option<f32> {
         (self.has_motion(id)).then(|| self.value(Key::Motion(id), at))
     }
 
-    pub fn is_layer_moving(&self, id: LayerId) -> bool {
+    pub(crate) fn is_layer_moving(&self, id: LayerId) -> bool {
         self.moving_within(id, 0)
     }
 
@@ -594,16 +578,12 @@ impl LayerModel {
             .reduce(f64::max)
     }
 
-    pub fn settles_at(&self) -> Option<f64> {
-        self.settles
-    }
-
-    pub fn rests_at(&self) -> Option<f64> {
+    pub(crate) fn rests_at(&self) -> Option<f64> {
         let ends = self.tracks.values().filter_map(Track::end);
         ends.filter(|end| end.is_finite()).reduce(f64::max)
     }
 
-    pub fn next_change(&self, since: f64) -> Option<f64> {
+    pub(crate) fn next_change(&self, since: f64) -> Option<f64> {
         self.settles.filter(|end| *end > since)?;
         (self.tracks.values())
             .filter_map(|track| track.next_change(since, false))
@@ -614,7 +594,7 @@ impl LayerModel {
         self.settles.is_some_and(f64::is_infinite)
     }
 
-    pub fn motion_end(&self, id: MotionId) -> Option<f64> {
+    pub(crate) fn motion_end(&self, id: MotionId) -> Option<f64> {
         self.tracks.get(&Key::Motion(id))?.end()
     }
 
@@ -952,18 +932,18 @@ impl LayerModel {
         self.mark(id, false);
     }
 
-    pub fn create_layer(&mut self) -> LayerId {
+    pub(crate) fn create_layer(&mut self) -> LayerId {
         let id = self.ids.insert(());
         self.layers.insert(id, Layer::default());
         self.touch(id, true);
         id
     }
 
-    pub fn set_root(&mut self, id: LayerId) {
+    pub(crate) fn set_root(&mut self, id: LayerId) {
         self.root = Some(id);
     }
 
-    pub fn set_prop(&mut self, id: LayerId, prop: LayerProp, value: f32, animate: bool) {
+    pub(crate) fn set_prop(&mut self, id: LayerId, prop: LayerProp, value: f32, animate: bool) {
         self.update(id, |model, _| {
             let transition = model.layers[id].core.transition.filter(|_| animate);
             model.retarget(
@@ -976,7 +956,7 @@ impl LayerModel {
         });
     }
 
-    pub fn bind_prop(&mut self, id: LayerId, prop: LayerProp, motion: MotionId) {
+    pub(crate) fn bind_prop(&mut self, id: LayerId, prop: LayerProp, motion: MotionId) {
         self.bind_mapped(id, prop, motion, MotionMap::IDENTITY);
     }
 
@@ -993,15 +973,19 @@ impl LayerModel {
         });
     }
 
-    pub fn set_transition(&mut self, id: LayerId, timing: Option<Timing>) {
+    pub(crate) fn set_transition(&mut self, id: LayerId, timing: Option<Timing>) {
         self.edit(id, |core| core.transition = timing);
     }
 
-    pub fn set_layout_transition(&mut self, id: LayerId, transition: Option<LayoutTransition>) {
+    pub(crate) fn set_layout_transition(
+        &mut self,
+        id: LayerId,
+        transition: Option<LayoutTransition>,
+    ) {
         self.edit(id, |core| core.layout_transition = transition);
     }
 
-    pub fn animate(&mut self, id: LayerId, keyframes: Keyframes) {
+    pub(crate) fn animate(&mut self, id: LayerId, keyframes: Keyframes) {
         self.update(id, |model, at| {
             let start = keyframes.start(at);
             let key = Key::Layer(id, Channel::Keyframes);
@@ -1009,13 +993,21 @@ impl LayerModel {
         });
     }
 
-    pub fn set_effect(
+    pub(crate) fn set_effect(
         &mut self,
         id: LayerId,
         slot: EffectSlot,
         effect: Option<EffectInstance>,
         animate: bool,
     ) {
+        if effect.is_none()
+            && self
+                .layers
+                .get(id)
+                .is_some_and(|layer| !layer.effects.contains_key(&slot))
+        {
+            return;
+        }
         self.update(id, |model, at| {
             let layer = &model.layers[id];
             let transition = layer.core.transition.filter(|_| animate);
@@ -1050,11 +1042,11 @@ impl LayerModel {
         });
     }
 
-    pub fn set_rasterize(&mut self, id: LayerId, rasterize: bool) {
+    pub(crate) fn set_rasterize(&mut self, id: LayerId, rasterize: bool) {
         self.edit(id, |core| core.rasterize = rasterize);
     }
 
-    pub fn set_surface(&mut self, id: LayerId, surface: Option<SurfaceId>) {
+    pub(crate) fn set_surface(&mut self, id: LayerId, surface: Option<SurfaceId>) {
         self.update(id, |model, _| {
             let was = replace(&mut model.layers[id].core.surface, surface);
             model.surface_layers += usize::from(surface.is_some());
@@ -1062,7 +1054,7 @@ impl LayerModel {
         });
     }
 
-    pub fn set_link(&mut self, id: LayerId, link: Option<(Lead, Link)>, animate: bool) {
+    pub(crate) fn set_link(&mut self, id: LayerId, link: Option<(Lead, Link)>, animate: bool) {
         self.update(id, |model, at| {
             let before = model.follow(&model.layers[id], at, 0);
             let core = &mut model.layers[id].core;
@@ -1080,7 +1072,7 @@ impl LayerModel {
         });
     }
 
-    pub fn freeze_link(&mut self, id: LayerId) {
+    pub(crate) fn freeze_link(&mut self, id: LayerId) {
         let spatial = (self.layers.get(id))
             .and_then(|layer| layer.core.link)
             .is_some_and(|(_, link)| link.is_spatial());
@@ -1103,7 +1095,7 @@ impl LayerModel {
         });
     }
 
-    pub fn set_frame(&mut self, id: LayerId, frame: Rect) {
+    pub(crate) fn set_frame(&mut self, id: LayerId, frame: Rect) {
         self.update(id, |model, _| {
             let core = &mut model.layers[id].core;
             let placed = core.frame.replace(frame).filter(|old| !old.is_empty());
@@ -1189,7 +1181,7 @@ impl LayerModel {
         });
     }
 
-    pub fn set_scroll_extent(&mut self, id: LayerId, viewport: Size, content: Size) {
+    pub(crate) fn set_scroll_extent(&mut self, id: LayerId, viewport: Size, content: Size) {
         self.update(id, |model, at| {
             let flinging = model.flinging(id);
             let scroll = model.layers[id].core.scroll.get_or_insert_default();
@@ -1212,15 +1204,15 @@ impl LayerModel {
         });
     }
 
-    pub fn scroll_by(&mut self, id: LayerId, delta: Point) {
+    pub(crate) fn scroll_by(&mut self, id: LayerId, delta: Point) {
         self.scroll_rest(id, |scroll| scroll.extent.clamp(scroll.offset + delta));
     }
 
-    pub fn scroll_to(&mut self, id: LayerId, offset: Point) {
+    pub(crate) fn scroll_to(&mut self, id: LayerId, offset: Point) {
         self.scroll_rest(id, |scroll| scroll.extent.clamp(offset));
     }
 
-    pub fn scroll_carry(&mut self, id: LayerId, delta: Point) -> bool {
+    pub(crate) fn scroll_carry(&mut self, id: LayerId, delta: Point) -> bool {
         let mut carried = false;
         self.update(id, |model, _| {
             let scroll = model.layers[id].core.scroll;
@@ -1242,7 +1234,7 @@ impl LayerModel {
         carried
     }
 
-    pub fn scroll_drag(&mut self, id: LayerId, delta: Point) {
+    pub(crate) fn scroll_drag(&mut self, id: LayerId, delta: Point) {
         self.scroll_rest(id, |scroll| {
             let (max, viewport) = (scroll.extent.max_offset(), scroll.extent.viewport);
             let pull = |offset: f32, delta: f32, max: f32, extent: f32| {
@@ -1266,7 +1258,7 @@ impl LayerModel {
         });
     }
 
-    pub fn scroll_release(&mut self, id: LayerId, velocity: Point) {
+    pub(crate) fn scroll_release(&mut self, id: LayerId, velocity: Point) {
         self.update(id, |model, _| {
             let Some(scroll) = model.layers[id].core.scroll else {
                 return;
@@ -1280,7 +1272,7 @@ impl LayerModel {
         });
     }
 
-    pub fn enter(&mut self, id: LayerId, from: Pose, timing: Timing) {
+    pub(crate) fn enter(&mut self, id: LayerId, from: Pose, timing: Timing) {
         self.update(id, |model, _| {
             for (prop, value) in from.iter() {
                 model.retarget(Key::Layer(id, Channel::Prop(prop)), |curve, at| {
@@ -1292,7 +1284,7 @@ impl LayerModel {
         });
     }
 
-    pub fn exit(&mut self, id: LayerId, to: Pose, timing: Timing) {
+    pub(crate) fn exit(&mut self, id: LayerId, to: Pose, timing: Timing) {
         if !self.layers.contains_key(id) {
             return;
         }
@@ -1328,7 +1320,7 @@ impl LayerModel {
         self.touched_motions.insert(id);
     }
 
-    pub fn create_motion(&mut self, id: MotionId, value: f32) {
+    pub(crate) fn create_motion(&mut self, id: MotionId, value: f32) {
         self.motions.insert(id, value);
         self.put(Key::Motion(id), None);
         self.moved(id);
@@ -1385,7 +1377,7 @@ impl LayerModel {
         Some(layer)
     }
 
-    pub fn remove_layer(&mut self, id: LayerId) {
+    pub(crate) fn remove_layer(&mut self, id: LayerId) {
         let Some(layer) = self.unlink(id) else { return };
         for orphan in layer.orphans {
             self.remove_subtree(orphan);

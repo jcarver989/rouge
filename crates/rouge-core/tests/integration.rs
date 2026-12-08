@@ -12,12 +12,8 @@ mod clipboard_test;
 mod compositor_actor_test;
 #[path = "compositor/commit_test.rs"]
 mod compositor_commit_test;
-#[path = "compositor/layers_test.rs"]
-mod compositor_layers_test;
 #[path = "compositor/link_test.rs"]
 mod compositor_link_test;
-#[path = "compositor/model_test.rs"]
-mod compositor_model_test;
 mod compositor_test;
 #[path = "compositor/thread_test.rs"]
 mod compositor_thread_test;

@@ -241,24 +241,27 @@ fn a_commit_after_a_resize_carries_the_exact_pixel_size() -> TestResult {
     let (mut ui, size) = TestUiBuilder::default().build_with(|| (div(), window_size()));
     ui.resize((301, 201), 2.0);
     ui.update();
-    assert_eq!(ui.commit().size, Some((301, 201)));
+    let image = ui.render()?;
+    assert_eq!((image.width, image.height), (301, 201));
     assert_eq!(size.get_untracked(), Size::new(150.5, 100.5));
     Ok(())
 }
 
 #[rouge_core::test]
-fn a_commit_at_an_unchanged_size_does_not_repeat_it() {
+fn a_commit_at_an_unchanged_size_does_not_repeat_it() -> TestResult {
     let mut ui = TestUiBuilder::default()
         .size(120.0, 80.0)
         .scale(1.5)
         .build(div);
-    assert_eq!(ui.commit().size, Some((180, 120)), "the first commit");
+    assert!(!ui.commit().is_empty(), "the first commit");
     ui.set_size(Size::new(120.0, 80.0));
     ui.update();
-    assert_eq!(ui.commit().size, None);
+    assert!(ui.commit().is_empty());
     ui.set_size(Size::new(100.0, 80.0));
     ui.update();
-    assert_eq!(ui.commit().size, Some((150, 120)));
+    let image = ui.render()?;
+    assert_eq!((image.width, image.height), (150, 120));
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -1139,12 +1142,14 @@ fn a_commit_carries_the_scale_its_content_was_painted_at_whenever_it_changes() -
     let (mut ui, zoom) = TestUiBuilder::default()
         .scale(2.0)
         .build_with(|| (div().size_full().bg(Color::RED), zoom()));
-    assert_eq!(ui.commit().scale, Some(2.0));
+    assert!(!ui.commit().is_empty());
+    assert_eq!(ui.scale(), 2.0);
     ui.advance(0.0);
-    assert_eq!(ui.commit().scale, None, "an unchanged scale is not resent");
+    assert!(ui.commit().is_empty(), "an unchanged scale is not resent");
     zoom.set(0.75);
     ui.advance(0.0);
-    assert_eq!(ui.commit().scale, Some(1.5), "zoom reaches the compositor");
+    assert!(!ui.commit().is_empty(), "zoom reaches the compositor");
+    assert_eq!(ui.scale(), 1.5);
     Ok(())
 }
 

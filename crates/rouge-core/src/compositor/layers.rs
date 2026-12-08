@@ -8,22 +8,22 @@ use std::mem::take;
 use std::rc::{Rc, Weak};
 
 #[derive(Default)]
-pub struct Layers {
+pub(crate) struct Layers {
     model: Rc<RefCell<LayerModel>>,
     content: Vec<(LayerId, Vec<DrawList>)>,
     waiting: Vec<(MotionId, Completion)>,
 }
 
 impl Layers {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn read(&self) -> Ref<'_, LayerModel> {
+    pub(crate) fn read(&self) -> Ref<'_, LayerModel> {
         self.model.borrow()
     }
 
-    pub fn write(&mut self) -> RefMut<'_, LayerModel> {
+    pub(crate) fn write(&mut self) -> RefMut<'_, LayerModel> {
         self.model.borrow_mut()
     }
 
@@ -31,7 +31,7 @@ impl Layers {
         Rc::downgrade(&self.model)
     }
 
-    pub fn completion_deadline(&self) -> Option<f64> {
+    pub(crate) fn completion_deadline(&self) -> Option<f64> {
         let model = self.read();
         self.waiting
             .iter()
@@ -39,7 +39,7 @@ impl Layers {
             .reduce(f64::min)
     }
 
-    pub fn commit(&mut self) -> Commit {
+    pub(crate) fn commit(&mut self) -> Commit {
         let layers = self.write().take_delta();
         Commit {
             layers,
@@ -48,34 +48,34 @@ impl Layers {
         }
     }
 
-    pub fn advance(&mut self, time: f64) {
+    pub(crate) fn advance(&mut self, time: f64) {
         self.write().advance(time);
         self.resolve(true, |model, id| !model.is_moving(id));
     }
 
-    pub fn set_content(&mut self, id: LayerId, content: Content) {
+    pub(crate) fn set_content(&mut self, id: LayerId, content: Content) {
         self.write().set_nested(id, content.nested);
         self.content.push((id, content.lists));
     }
 
-    pub fn set_motion(&mut self, id: MotionId, value: f32) {
+    pub(crate) fn set_motion(&mut self, id: MotionId, value: f32) {
         self.interrupt(id);
         self.write()
             .drive_motion(id, |motion, _| *motion = Animated::new(value));
     }
 
-    pub fn stop_motion(&mut self, id: MotionId) {
+    pub(crate) fn stop_motion(&mut self, id: MotionId) {
         self.interrupt(id);
         self.write()
             .drive_motion(id, |motion, at| *motion = Animated::new(motion.value(at)));
     }
 
-    pub fn remove_motion(&mut self, id: MotionId) {
+    pub(crate) fn remove_motion(&mut self, id: MotionId) {
         self.interrupt(id);
         self.write().remove_motion(id);
     }
 
-    pub fn animate_motion(
+    pub(crate) fn animate_motion(
         &mut self,
         id: MotionId,
         target: f32,
@@ -89,7 +89,13 @@ impl Layers {
         });
     }
 
-    pub fn decay_motion(&mut self, id: MotionId, velocity: f32, decay: Decay, done: Completion) {
+    pub(crate) fn decay_motion(
+        &mut self,
+        id: MotionId,
+        velocity: f32,
+        decay: Decay,
+        done: Completion,
+    ) {
         self.drive(id, done, |motion, at| motion.decay(velocity, decay, at));
     }
 

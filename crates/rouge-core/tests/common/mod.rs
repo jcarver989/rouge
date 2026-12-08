@@ -1,21 +1,20 @@
 #![allow(dead_code)]
 
 use rouge_core::access::Role;
-use rouge_core::testing::{LINEAR, TestUi, Work, WorkError};
+use rouge_core::testing::{TestUi, Work, WorkError};
 use rouge_core::{
-    Animation, Color, Commit, CompositorActor, CompositorEvent, Content, Credit, EffectSlot, Frame,
-    LayerId, LayerProp, Layers, Message, MotionId, Nested, Pacing, Point, Pose, Quad, Rect,
-    ShaderEffect, Size, SurfaceOp, SurfaceSource, SurfaceStatus, Timing, Warmup, WindowConfig,
-    WindowId,
+    Animation, AnyEffect, AnyView, BlendMode, Color, CompositorActor, CompositorEvent, Corners,
+    Credit, Div, Frame, FrameStats, ImeEvent, Keyframes, Mask, Message, Pacing, Point,
+    ShaderEffect, Size, Styled, SurfaceSource, SurfaceStatus, Timing, Ui, View, Warmup,
+    WindowConfig, WindowId, div, editable, show, surface, text,
 };
-use rouge_core::{FrameStats, ImeEvent, Styled, div, editable, show, text};
 use rouge_reactive::{Signal, signal};
 use rouge_render::headless::{Image, headless_gpu};
 use rouge_render::testing::RecordingPresenter;
 use rouge_render::{
-    Command, DrawList, EffectInstance, GpuError, Handoff, Presenting, RenderMemory, RenderStats,
-    SurfaceConfig, Surfaces, Target,
+    Command, GpuError, Handoff, Presenting, RenderMemory, RenderStats, Surfaces, Target,
 };
+use std::cell::Cell;
 use std::error::Error;
 use std::future::Future;
 use std::mem::take;
@@ -34,27 +33,24 @@ pub(crate) const CONFIG: WindowConfig = WindowConfig {
     pacing: Pacing::Compositor,
 };
 
-pub(crate) fn quads(quads: impl IntoIterator<Item = Quad>) -> DrawList {
-    let mut list = DrawList::new();
-    quads.into_iter().for_each(|quad| list.push_quad(quad));
-    list
-}
+type ViewFactory = Box<dyn FnOnce() -> AnyView>;
 
-pub(crate) fn background() -> DrawList {
-    quads([Quad::new(Rect::new(0.0, 0.0, 100.0, 100.0), Color::WHITE)])
-}
-
-pub(crate) fn square() -> DrawList {
-    quads([Quad::new(Rect::new(0.0, 0.0, 20.0, 20.0), Color::RED)])
+enum ChildKind {
+    None,
+    Empty,
+    Square,
+    View(ViewFactory),
+    Surface(SurfaceSource),
 }
 
 pub(crate) struct StageBuilder {
-    background: Option<DrawList>,
-    child: Option<DrawList>,
+    root: Option<ViewFactory>,
+    child: ChildKind,
     origin: Point,
     size: Size,
-    clip: Option<Rect>,
-    surface: Option<SurfaceSource>,
+    rasterize: bool,
+    transition: Option<Timing>,
+    keyframes: Option<Keyframes>,
     warmup: Warmup,
     handoff: Handoff,
     pacing: Pacing,
@@ -63,12 +59,13 @@ pub(crate) struct StageBuilder {
 impl Default for StageBuilder {
     fn default() -> Self {
         StageBuilder {
-            background: None,
-            child: None,
+            root: None,
+            child: ChildKind::None,
             origin: Point::ZERO,
             size: Size::new(20.0, 20.0),
-            clip: None,
-            surface: None,
+            rasterize: false,
+            transition: None,
+            keyframes: None,
             warmup: Warmup::default(),
             handoff: Handoff::Shown,
             pacing: Pacing::Compositor,
@@ -77,8 +74,23 @@ impl Default for StageBuilder {
 }
 
 impl StageBuilder {
-    pub(crate) fn background(mut self, list: DrawList) -> Self {
-        self.background = Some(list);
+    pub(crate) fn root<T: View>(mut self, view: impl FnOnce() -> T + 'static) -> Self {
+        self.root = Some(Box::new(move || view().into_any()));
+        self
+    }
+
+    pub(crate) fn square(mut self) -> Self {
+        self.child = ChildKind::Square;
+        self
+    }
+
+    pub(crate) fn empty_child(mut self) -> Self {
+        self.child = ChildKind::Empty;
+        self
+    }
+
+    pub(crate) fn child<T: View>(mut self, view: impl FnOnce() -> T + 'static) -> Self {
+        self.child = ChildKind::View(Box::new(move || view().into_any()));
         self
     }
 
@@ -87,23 +99,28 @@ impl StageBuilder {
         self
     }
 
-    pub(crate) fn child(mut self, list: DrawList) -> Self {
-        self.child = Some(list);
-        self
-    }
-
-    pub(crate) fn clip(mut self, clip: Rect) -> Self {
-        self.clip = Some(clip);
-        self
-    }
-
     pub(crate) fn sized(mut self, width: f32, height: f32) -> Self {
         self.size = Size::new(width, height);
         self
     }
 
+    pub(crate) fn rasterize(mut self) -> Self {
+        self.rasterize = true;
+        self
+    }
+
+    pub(crate) fn transition(mut self, timing: impl Into<Timing>) -> Self {
+        self.transition = Some(timing.into());
+        self
+    }
+
+    pub(crate) fn animate(mut self, keyframes: Keyframes) -> Self {
+        self.keyframes = Some(keyframes);
+        self
+    }
+
     pub(crate) fn surface(mut self, source: SurfaceSource) -> Self {
-        self.surface = Some(source);
+        self.child = ChildKind::Surface(source);
         self
     }
 
@@ -122,6 +139,14 @@ impl StageBuilder {
         self
     }
 
+    pub(crate) fn shown(self) -> Result<Stage, GpuError> {
+        let mut stage = self.build()?;
+        stage.frame(0.0);
+        stage.frames();
+        stage.handed();
+        Ok(stage)
+    }
+
     pub(crate) fn build(self) -> Result<Stage, GpuError> {
         let gpu = headless_gpu()?.with_warmup(self.warmup);
         let mut actor = CompositorActor::new(gpu.clone(), Surfaces::new(&gpu));
@@ -132,180 +157,235 @@ impl StageBuilder {
             ..CONFIG
         };
         actor.handle(Message::Open(WINDOW, target, config));
-        let mut layers = Layers::new();
-        let (root, child) = {
-            let mut model = layers.write();
-            (model.create_layer(), model.create_layer())
+
+        let root_opacity = signal(1.0_f32);
+        let child_x = signal(0.0_f32);
+        let child_y = signal(0.0_f32);
+        let child_scale = signal(1.0_f32);
+        let child_opacity = signal(1.0_f32);
+        let child_radii = signal(Corners::ZERO);
+        let child_mounted = signal(true);
+        let child_effect = [signal(AnyEffect::none()), signal(AnyEffect::none())];
+        let child_mask = signal(None::<Mask>);
+        let child_blend = signal(None::<BlendMode>);
+        let child_backdrop = signal(AnyEffect::none());
+
+        let size = Size::new(SIZE.0 as f32, SIZE.1 as f32);
+        let ui = if let Some(root) = self.root {
+            Ui::new(size, root)
+        } else {
+            let (origin, child_size) = (self.origin, self.size);
+            let (rasterize, transition, keyframes) =
+                (self.rasterize, self.transition, self.keyframes);
+            let child = self.child;
+            Ui::new(size, move || {
+                let styled = |node: Div| {
+                    let node = node
+                        .test_id("child")
+                        .absolute()
+                        .left(origin.x)
+                        .top(origin.y)
+                        .w(child_size.width)
+                        .h(child_size.height)
+                        .layer()
+                        .translate_x(move || child_x.get())
+                        .translate_y(move || child_y.get())
+                        .scale(move || child_scale.get())
+                        .opacity(move || child_opacity.get())
+                        .rounded(move || child_radii.get())
+                        .effect(child_effect[0])
+                        .effect(child_effect[1])
+                        .mask(child_mask)
+                        .blend(child_blend)
+                        .backdrop(child_backdrop);
+                    let node = if rasterize { node.rasterize() } else { node };
+                    let node = match transition {
+                        Some(timing) => node.transition(timing),
+                        None => node,
+                    };
+                    match keyframes {
+                        Some(keyframes) => node.animate(keyframes),
+                        None => node,
+                    }
+                };
+                let body: Option<AnyView> = match child {
+                    ChildKind::None => None,
+                    ChildKind::Empty => Some(styled(div()).into_any()),
+                    ChildKind::Square => Some(styled(div().bg(Color::RED)).into_any()),
+                    ChildKind::View(make) => Some(styled(div().child(make())).into_any()),
+                    ChildKind::Surface(source) => {
+                        let source = Cell::new(Some(source));
+                        Some(
+                            show(
+                                move || child_mounted.get(),
+                                move || {
+                                    source.take().map(|source| {
+                                        let inner = surface(source)
+                                            .size_full()
+                                            .rounded(move || child_radii.get())
+                                            .scale(move || child_scale.get())
+                                            .opacity(move || child_opacity.get());
+                                        div()
+                                            .test_id("child")
+                                            .absolute()
+                                            .left(origin.x)
+                                            .top(origin.y)
+                                            .w(child_size.width)
+                                            .h(child_size.height)
+                                            .layer()
+                                            .translate_x(move || child_x.get())
+                                            .translate_y(move || child_y.get())
+                                            .effect(child_effect[0])
+                                            .effect(child_effect[1])
+                                            .mask(child_mask)
+                                            .blend(child_blend)
+                                            .backdrop(child_backdrop)
+                                            .child(inner)
+                                    })
+                                },
+                            )
+                            .into_any(),
+                        )
+                    }
+                };
+                div()
+                    .size_full()
+                    .bg(Color::WHITE)
+                    .layer()
+                    .opacity(move || root_opacity.get())
+                    .child(body)
+            })
         };
+
         let mut stage = Stage {
-            root,
-            child,
-            layers,
+            ui,
             actor,
             credit: Credit::default(),
-            surfaces: Vec::new(),
+            root_opacity,
+            child_x,
+            child_y,
+            child_scale,
+            child_opacity,
+            child_radii,
+            child_mounted,
+            child_effect,
+            child_mask,
+            child_blend,
+            child_backdrop,
             status: SurfaceStatus::Waiting,
             frames: Vec::new(),
             announced: 0,
             handed,
-            size: Some(SIZE),
-            scale: None,
             time: 0.0,
             config,
         };
-        stage.layers.write().set_root(stage.root);
-        stage
-            .layers
-            .write()
-            .set_frame(stage.root, Rect::new(0.0, 0.0, 100.0, 100.0));
-        let mut nested = Vec::new();
-        let surface = self.surface.map(|source| {
-            let id = source.id();
-            let placement = SurfaceConfig {
-                width: self.size.width as u32,
-                height: self.size.height as u32,
-                scale: 1.0,
-                visible: true,
-            };
-            stage.surfaces.push(SurfaceOp::Attach(source));
-            stage.surfaces.push(SurfaceOp::Place(id, placement));
-            id
-        });
-        let child = self.child.or_else(|| surface.map(|_| DrawList::new()));
-        if let Some(list) = child {
-            let frame = Rect {
-                origin: self.origin,
-                size: self.size,
-            };
-            stage.layers.write().set_frame(stage.child, frame);
-            stage.layers.write().set_surface(stage.child, surface);
-            stage.content(stage.child, vec![list], vec![]);
-            nested.push(Nested {
-                layer: stage.child,
-                clip: self.clip,
-                segment: 0,
-            });
-        }
-        let behind = self.background.unwrap_or_else(background);
-        stage.content(stage.root, vec![behind, DrawList::new()], nested);
         stage.sync();
         Ok(stage)
     }
 }
 
 pub(crate) struct Stage {
-    pub(crate) root: LayerId,
-    pub(crate) child: LayerId,
-    pub(crate) layers: Layers,
+    pub(crate) ui: Ui,
     pub(crate) actor: CompositorActor,
     pub(crate) credit: Credit,
-    surfaces: Vec<SurfaceOp>,
+    root_opacity: Signal<f32>,
+    child_x: Signal<f32>,
+    child_y: Signal<f32>,
+    child_scale: Signal<f32>,
+    child_opacity: Signal<f32>,
+    child_radii: Signal<Corners>,
+    child_mounted: Signal<bool>,
+    child_effect: [Signal<AnyEffect>; 2],
+    child_mask: Signal<Option<Mask>>,
+    child_blend: Signal<Option<BlendMode>>,
+    child_backdrop: Signal<AnyEffect>,
     status: SurfaceStatus,
     frames: Vec<Frame>,
     announced: usize,
     handed: Receiver<Presenting>,
-    size: Option<(u32, u32)>,
-    scale: Option<f32>,
     time: f64,
     config: WindowConfig,
 }
 
 impl Stage {
-    pub(crate) fn set(&mut self, id: LayerId, prop: LayerProp, value: f32) {
-        self.layers.write().set_prop(id, prop, value, false);
+    pub(crate) fn set_root_opacity(&self, opacity: f32) {
+        self.root_opacity.set(opacity);
     }
 
-    pub(crate) fn pose(&mut self, id: LayerId, pose: Pose, animate: bool) {
-        for (prop, value) in pose.iter() {
-            self.layers.write().set_prop(id, prop, value, animate);
-        }
+    pub(crate) fn set_x(&self, x: f32) {
+        self.child_x.set(x);
     }
 
-    pub(crate) fn effect<T: ShaderEffect>(
-        &mut self,
-        id: LayerId,
-        slot: EffectSlot,
-        effect: &T,
-        animate: bool,
-    ) {
-        let effect = Some(EffectInstance::new(effect));
-        self.layers.write().set_effect(id, slot, effect, animate);
+    pub(crate) fn set_y(&self, y: f32) {
+        self.child_y.set(y);
     }
 
-    pub(crate) fn effect_off(&mut self, id: LayerId, slot: EffectSlot) {
-        self.layers.write().set_effect(id, slot, None, false);
+    pub(crate) fn set_scale(&self, scale: f32) {
+        self.child_scale.set(scale);
     }
 
-    pub(crate) fn exit(&mut self, to: Pose) {
-        self.layers.write().exit(self.child, to, LINEAR.into());
+    pub(crate) fn set_opacity(&self, opacity: f32) {
+        self.child_opacity.set(opacity);
     }
 
-    pub(crate) fn scroll_extent(&mut self, height: f32) {
-        let (viewport, content) = (Size::new(100.0, 100.0), Size::new(100.0, height));
-        self.layers
-            .write()
-            .set_scroll_extent(self.child, viewport, content);
+    pub(crate) fn set_radii(&self, radii: Corners) {
+        self.child_radii.set(radii);
     }
 
-    pub(crate) fn offset(&self) -> Point {
-        let model = self.layers.read();
-        model
-            .scroll_offset(self.child, model.time())
-            .unwrap_or(Point::new(f32::NAN, f32::NAN))
+    pub(crate) fn unmount_child(&self) {
+        self.child_mounted.set(false);
     }
 
-    pub(crate) fn bind(&mut self, motion: MotionId, initial: f32) {
-        self.layers.write().create_motion(motion, initial);
-        self.layers
-            .write()
-            .bind_prop(self.child, LayerProp::TranslateX, motion);
+    pub(crate) fn set_effect(&self, slot: usize, effect: impl ShaderEffect) {
+        self.child_effect[slot].set(AnyEffect::new(effect));
     }
 
-    pub(crate) fn animate(&mut self, motion: MotionId, target: f32, timing: Timing) -> Animation {
-        let (done, animation) = Animation::pending();
-        self.layers
-            .animate_motion(motion, target, None, timing, done);
-        animation
+    pub(crate) fn clear_effect(&self, slot: usize) {
+        self.child_effect[slot].set(AnyEffect::none());
     }
 
-    pub(crate) fn content(&mut self, id: LayerId, lists: Vec<DrawList>, nested: Vec<Nested>) {
-        self.layers.set_content(id, Content { lists, nested });
+    pub(crate) fn set_mask(&self, mask: Option<Mask>) {
+        self.child_mask.set(mask);
+    }
+
+    pub(crate) fn set_blend(&self, mode: Option<BlendMode>) {
+        self.child_blend.set(mode);
+    }
+
+    pub(crate) fn set_backdrop(&self, effect: impl ShaderEffect) {
+        self.child_backdrop.set(AnyEffect::new(effect));
+    }
+
+    pub(crate) fn clear_backdrop(&self) {
+        self.child_backdrop.set(AnyEffect::none());
     }
 
     pub(crate) fn run(&mut self, seconds: f32) {
         let frames = (seconds * 100.0).round() as usize;
         for _ in 0..frames {
             self.time += 0.01;
-            self.layers.advance(self.time);
+            self.ui.update_at(self.time);
         }
     }
 
-    pub(crate) fn x(&self, id: LayerId) -> f32 {
-        let model = self.layers.read();
-        let x = model
-            .pose(id, model.time())
-            .map_or(f32::NAN, |pose| pose.translate.x);
-        (x * 100.0).round() / 100.0
+    pub(crate) fn update(&mut self) {
+        self.ui.update_at(self.time);
     }
 
     pub(crate) fn sync(&mut self) {
-        let commit = self.credit.send(Commit {
-            size: self.size.take(),
-            scale: self.scale.take(),
-            surfaces: take(&mut self.surfaces),
-            ..self.layers.commit()
-        });
+        self.ui.update_at(self.time);
+        let commit = self.credit.send(self.ui.commit());
         self.actor.handle(Message::Commit(WINDOW, commit));
         self.collect();
     }
 
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
-        self.size = Some((width, height));
+        self.ui.resize((width, height), self.ui.scale());
         self.sync();
     }
 
     pub(crate) fn rescale(&mut self, scale: f32) {
-        self.scale = Some(scale);
+        self.ui.resize(self.ui.pixel_size(), scale);
         self.sync();
     }
 
@@ -337,7 +417,8 @@ impl Stage {
 
     pub(crate) fn redraw(&mut self, now: f64) -> bool {
         let (reply, drawn) = channel();
-        let commit = self.credit.send(self.layers.commit());
+        self.ui.update_at(self.time);
+        let commit = self.credit.send(self.ui.commit());
         self.actor
             .handle(Message::Redraw(WINDOW, commit, now, reply));
         self.collect();
@@ -351,6 +432,7 @@ impl Stage {
     }
 
     pub(crate) fn reconnect(&mut self) -> Result<(), GpuError> {
+        self.ui.repaint_all();
         self.actor.handle(Message::Reconnect(headless_gpu()?));
         self.collect();
         Ok(())

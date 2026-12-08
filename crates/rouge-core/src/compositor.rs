@@ -21,14 +21,15 @@ use tracing::trace_span;
 #[cfg(not(target_arch = "wasm32"))]
 pub use actor::Captured;
 pub use actor::{CompositorActor, Message, WindowConfig, WindowId};
-pub use commit::{Commit, CompositorEvent, Credit, Debt, Frame, SurfaceOp};
-pub use layers::Layers;
-pub use link::{Lead, Link};
+pub(crate) use commit::SurfaceOp;
+pub use commit::{Commit, CompositorEvent, Credit, Frame};
+pub(crate) use layers::Layers;
+pub(crate) use link::Lead;
+pub use link::Link;
 pub use mailbox::{Events, Mailbox, mailbox};
-pub(crate) use model::ScrollState;
-pub use model::{
-    EffectSlot, LayerChanges, LayerDelta, LayerId, LayerModel, LayerPose, MotionId, Nested,
-    ScrollExtent,
+pub use model::ScrollExtent;
+pub(crate) use model::{
+    EffectSlot, LayerDelta, LayerId, LayerModel, MotionId, Nested, ScrollState,
 };
 pub use pacing::Pacing;
 #[cfg(not(target_arch = "wasm32"))]
@@ -38,9 +39,9 @@ const STAGE_BITS: u32 = 8;
 const ROOT: u32 = u32::MAX;
 
 #[derive(Default)]
-pub struct Content {
-    pub lists: Vec<DrawList>,
-    pub nested: Vec<Nested>,
+pub(crate) struct Content {
+    pub(crate) lists: Vec<DrawList>,
+    pub(crate) nested: Vec<Nested>,
 }
 
 #[derive(Default)]

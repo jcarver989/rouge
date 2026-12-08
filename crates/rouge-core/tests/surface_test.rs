@@ -3,17 +3,16 @@ use rouge_core::testing::{
     BLUE, GREEN, LINEAR, RED, TestResult, TestUi, TestUiBuilder, WHITE, assert_near,
 };
 use rouge_core::{
-    Color, ColorMatrix, EffectSlot, Glass, LayerProp, Nested, Pose, Rect, Scrollable, Styled,
-    SurfaceError, SurfaceSource, SurfaceStatus, View, div, scroll, scroll_handle, show, surface,
-    text,
+    Color, ColorMatrix, Corners, Glass, Pose, Rect, Scrollable, Styled, SurfaceError,
+    SurfaceSource, SurfaceStatus, View, div, scroll, scroll_handle, show, surface, text,
 };
 use rouge_reactive::signal;
 #[cfg(target_os = "macos")]
 use rouge_render::Sharing;
 use rouge_render::testing::{Pattern, TestSurface, TestSurfaceBuilder, TestSurfaceError};
 use rouge_render::{
-    AlphaMode, BufferDesc, DrawList, Frame, GpuError, Origin, Point, SurfaceConfig, SurfaceEvent,
-    SurfaceId, surface_channel,
+    AlphaMode, BufferDesc, Frame, GpuError, Origin, Point, SurfaceConfig, SurfaceEvent, SurfaceId,
+    surface_channel,
 };
 use std::assert_matches;
 use std::cell::Cell;
@@ -192,7 +191,7 @@ fn removing_a_surface_detaches_the_producer_after_its_exit() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_presented_frame_is_sampled_in_place_and_costs_no_upload() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     surface.present(QUADRANTS)?;
@@ -216,7 +215,7 @@ fn a_presented_frame_is_sampled_in_place_and_costs_no_upload() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn bottom_left_frames_are_flipped_while_sampling() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     surface.present_flipped(QUADRANTS, |frame| frame.origin(Origin::BottomLeft))?;
@@ -227,7 +226,7 @@ fn bottom_left_frames_are_flipped_while_sampling() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn alpha_modes_blend_premultiplied_pixels_or_ignore_alpha() -> TestResult {
     let half = [0, 0, 128, 128];
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
@@ -241,7 +240,7 @@ fn alpha_modes_blend_premultiplied_pixels_or_ignore_alpha() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn the_region_selects_part_of_the_buffer_and_stretches_it() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     surface.present_frame(QUADRANTS, |frame| {
@@ -254,14 +253,12 @@ fn the_region_selects_part_of_the_buffer_and_stretches_it() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_surface_layer_is_clipped_transformed_and_faded_like_any_layer() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
-    for prop in LayerProp::RADII {
-        stage.set(stage.child, prop, 30.0);
-    }
-    stage.set(stage.child, LayerProp::Scale, 0.5);
-    stage.set(stage.child, LayerProp::Opacity, 0.5);
+    stage.set_radii(Corners::all(30.0));
+    stage.set_scale(0.5);
+    stage.set_opacity(0.5);
     surface.present(Pattern::Solid(RED))?;
     stage.draw();
     let image = stage.image()?;
@@ -271,15 +268,10 @@ fn a_surface_layer_is_clipped_transformed_and_faded_like_any_layer() -> TestResu
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_content_effect_over_a_surface_refreshes_on_every_frame() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
-    stage.effect(
-        stage.child,
-        EffectSlot::Content(0),
-        &ColorMatrix::IDENTITY,
-        false,
-    );
+    stage.set_effect(0, ColorMatrix::IDENTITY);
     surface.present(Pattern::Solid(RED))?;
     stage.draw();
     assert_near(stage.pixel(50, 50)?, RED, "first frame");
@@ -290,31 +282,32 @@ fn a_content_effect_over_a_surface_refreshes_on_every_frame() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn glass_over_a_surface_does_not_reuse_a_stale_backdrop() -> TestResult {
-    let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
-    let glass = stage.layers.write().create_layer();
-    stage
-        .layers
-        .write()
-        .set_frame(glass, Rect::new(20.0, 20.0, 60.0, 60.0));
-    stage.effect(glass, EffectSlot::Backdrop, &Glass::frosted(8.0), false);
-    stage.content(glass, vec![DrawList::new()], vec![]);
-    let nested = [(0, stage.child), (1, glass)].map(|(segment, layer)| Nested {
-        layer,
-        clip: None,
-        segment,
-    });
-    stage.content(
-        stage.root,
-        Vec::from_fn(3, |_| DrawList::new()),
-        nested.to_vec(),
-    );
-    surface.present(Pattern::Solid(RED))?;
+    let (mut producer, source) = TestSurface::builder().size(100, 100).build();
+    let mut stage = StageBuilder::default()
+        .root(move || {
+            div()
+                .size_full()
+                .bg(Color::WHITE)
+                .child(surface(source).size(100.0))
+                .child(
+                    div()
+                        .absolute()
+                        .left(20.0)
+                        .top(20.0)
+                        .size(60.0)
+                        .backdrop(Glass::frosted(8.0)),
+                )
+        })
+        .build()?;
+    stage.draw();
+    producer.pump()?;
+    producer.present(Pattern::Solid(RED))?;
     stage.draw();
     let before = stage.pixel(50, 50)?;
     stage.draw();
-    surface.present(Pattern::Solid(BLUE))?;
+    producer.present(Pattern::Solid(BLUE))?;
     let stats = stage.draw();
     let after = stage.pixel(50, 50)?;
     assert!(
@@ -325,7 +318,7 @@ fn glass_over_a_surface_does_not_reuse_a_stale_backdrop() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn the_mailbox_keeps_the_newest_frame_and_returns_the_rest() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     surface.present(Pattern::Solid(RED))?;
@@ -342,7 +335,7 @@ fn the_mailbox_keeps_the_newest_frame_and_returns_the_rest() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_replaced_buffer_is_released_after_the_gpu_finishes_with_it() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100).buffers(2))?;
     surface.present(Pattern::Solid(RED))?;
@@ -361,7 +354,7 @@ fn a_replaced_buffer_is_released_after_the_gpu_finishes_with_it() -> TestResult 
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn frame_requests_are_answered_after_presenting_only_while_visible() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     let now = Instant::now();
@@ -386,7 +379,7 @@ fn frame_requests_are_answered_after_presenting_only_while_visible() -> TestResu
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn configuration_changes_are_sent_once() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder())?;
     assert!(surface.config().is_some());
@@ -406,7 +399,7 @@ fn configuration_changes_are_sent_once() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_detached_surface_keeps_its_last_frame_until_its_layer_is_gone() -> TestResult {
     let (mut surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     surface.present(Pattern::Solid(RED))?;
@@ -418,7 +411,7 @@ fn a_detached_surface_keeps_its_last_frame_until_its_layer_is_gone() -> TestResu
     assert_near(stage.pixel(50, 50)?, RED, "the last frame stays");
     assert_eq!(stage.surfaces().stats().surfaces, 1);
 
-    stage.layers.write().remove_layer(stage.child);
+    stage.unmount_child();
     stage.draw();
     stage.wait()?;
     stage.surfaces().maintain();
@@ -428,7 +421,7 @@ fn a_detached_surface_keeps_its_last_frame_until_its_layer_is_gone() -> TestResu
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_failing_producer_reports_its_error() -> TestResult {
     let (surface, mut stage) = scene(TestSurface::builder().size(100, 100))?;
     surface.fail(SurfaceError::Producer("the page crashed".into()));
@@ -440,7 +433,7 @@ fn a_failing_producer_reports_its_error() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn srgb_buffers_are_rejected() -> TestResult {
     let builder = TestSurface::builder()
         .size(100, 100)
@@ -460,7 +453,7 @@ fn srgb_buffers_are_rejected() -> TestResult {
     Ok(())
 }
 
-#[test]
+#[rouge_core::test]
 fn a_producer_can_drive_the_protocol_directly() -> TestResult {
     let (mut producer, source) = surface_channel();
     let mut stage = staged(source)?;
@@ -493,7 +486,7 @@ fn a_producer_can_drive_the_protocol_directly() -> TestResult {
 }
 
 #[cfg(target_os = "macos")]
-#[test]
+#[rouge_core::test]
 fn io_surface_buffers_are_rendered_into_and_sampled_without_copies() -> TestResult {
     let builder = TestSurface::builder()
         .size(100, 100)
@@ -509,7 +502,7 @@ fn io_surface_buffers_are_rendered_into_and_sampled_without_copies() -> TestResu
 }
 
 #[cfg(target_os = "macos")]
-#[test]
+#[rouge_core::test]
 fn an_io_surface_written_by_the_producer_is_shown_as_is() -> TestResult {
     let (mut producer, source) = surface_channel();
     let mut stage = staged(source)?;

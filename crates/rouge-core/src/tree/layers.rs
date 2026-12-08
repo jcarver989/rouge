@@ -383,12 +383,10 @@ impl Tree {
         &mut self,
         id: ElementId,
         slot: EffectSlot,
-        effect: EffectInstance,
+        effect: Option<EffectInstance>,
     ) {
         if let Some(layer) = self.layer_id(id, Slot::Own) {
-            self.layers
-                .write()
-                .set_effect(layer, slot, Some(effect), true);
+            self.layers.write().set_effect(layer, slot, effect, true);
             self.mark(Dirty::Composite);
         }
     }

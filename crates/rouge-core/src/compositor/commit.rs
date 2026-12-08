@@ -4,7 +4,7 @@ use rouge_render::{
     AtlasUploads, Color, DrawList, SurfaceConfig, SurfaceId, SurfaceSource, SurfaceStatus,
 };
 
-pub enum SurfaceOp {
+pub(crate) enum SurfaceOp {
     Attach(SurfaceSource),
     Place(SurfaceId, SurfaceConfig),
     Detach(SurfaceId),
@@ -12,14 +12,14 @@ pub enum SurfaceOp {
 
 #[derive(Default)]
 pub struct Commit {
-    pub seq: u64,
-    pub layers: LayerDelta,
-    pub content: Vec<(LayerId, Vec<DrawList>)>,
-    pub atlas: AtlasUploads,
-    pub surfaces: Vec<SurfaceOp>,
-    pub clear: Option<Color>,
-    pub scale: Option<f32>,
-    pub size: Option<(u32, u32)>,
+    pub(crate) seq: u64,
+    pub(crate) layers: LayerDelta,
+    pub(crate) content: Vec<(LayerId, Vec<DrawList>)>,
+    pub(crate) atlas: AtlasUploads,
+    pub(crate) surfaces: Vec<SurfaceOp>,
+    pub(crate) clear: Option<Color>,
+    pub(crate) scale: Option<f32>,
+    pub(crate) size: Option<(u32, u32)>,
 }
 
 impl Commit {
@@ -87,7 +87,7 @@ impl Credit {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Debt {
+pub(crate) struct Debt {
     received: u64,
     answered: u64,
     shown: u64,
@@ -95,11 +95,11 @@ pub struct Debt {
 }
 
 impl Debt {
-    pub fn receive(&mut self, seq: u64) {
+    pub(crate) fn receive(&mut self, seq: u64) {
         self.received = seq;
     }
 
-    pub fn answer(
+    pub(crate) fn answer(
         &mut self,
         size: (u32, u32),
         composite: Option<CompositeTiming>,
@@ -114,31 +114,31 @@ impl Debt {
         })
     }
 
-    pub fn require(&mut self) {
+    pub(crate) fn require(&mut self) {
         self.required = self.received + 1;
     }
 
-    pub fn held(&self) -> bool {
+    pub(crate) fn held(&self) -> bool {
         self.received < self.required
     }
 
-    pub fn due(&self) -> bool {
+    pub(crate) fn due(&self) -> bool {
         self.shown < self.received
     }
 
-    pub fn settled(&self) -> bool {
+    pub(crate) fn settled(&self) -> bool {
         self.answered >= self.required
     }
 
-    pub fn show(&mut self) {
+    pub(crate) fn show(&mut self) {
         self.shown = self.received;
     }
 
-    pub fn lose(&mut self) {
+    pub(crate) fn lose(&mut self) {
         self.shown = 0;
     }
 
-    pub fn lost(&self) -> bool {
+    pub(crate) fn lost(&self) -> bool {
         self.shown == 0
     }
 }

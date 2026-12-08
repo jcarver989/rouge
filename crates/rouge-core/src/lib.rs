@@ -47,9 +47,8 @@ pub use clipboard::{Clipboard, ClipboardMedia, MemoryClipboard, PasteRequest};
 #[cfg(not(target_arch = "wasm32"))]
 pub use compositor::{Captured, ThreadError, spawn};
 pub use compositor::{
-    Commit, CompositorActor, CompositorEvent, Content, Credit, Debt, EffectSlot, Events, Frame,
-    LayerChanges, LayerDelta, LayerId, LayerModel, LayerPose, Layers, Lead, Link, Mailbox, Message,
-    MotionId, Nested, Pacing, ScrollExtent, SurfaceOp, WindowConfig, WindowId, mailbox,
+    Commit, CompositorActor, CompositorEvent, Credit, Events, Frame, Link, Mailbox, Message,
+    Pacing, ScrollExtent, WindowConfig, WindowId, mailbox,
 };
 pub use container::{
     COMPACT_WIDTH, Container, InputKind, container_size, input, is_compact, keyboard_inset,
