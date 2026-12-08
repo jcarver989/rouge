@@ -1,34 +1,25 @@
-use crate::handle::{Bound, Demand, HandleCore, Hosted};
+use crate::handle::{Demand, Handle};
 use crate::motion::UiContext;
 use crate::view::Patch;
-use rouge_reactive::{Stored, expect_context, stored};
+use rouge_reactive::expect_context;
 use std::cell::Cell;
 
+#[derive(Default)]
 struct Shared {
-    bound: Bound,
     focused: Cell<bool>,
     seen: Demand<bool>,
 }
 
-impl Hosted for Shared {
-    fn bound(&self) -> &Bound {
-        &self.bound
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusHandle {
-    shared: Stored<Shared>,
+    shared: Handle<Shared>,
 }
 
 #[track_caller]
 pub fn focus_handle() -> FocusHandle {
+    let context = expect_context::<UiContext>();
     FocusHandle {
-        shared: stored(Shared {
-            bound: Bound::of(Some(&expect_context::<UiContext>())),
-            focused: Cell::new(false),
-            seen: Demand::default(),
-        }),
+        shared: Handle::new(Some(context), Shared::default()),
     }
 }
 
@@ -38,7 +29,7 @@ impl FocusHandle {
     }
 
     pub(crate) fn publish(&self, focused: bool) {
-        self.shared.try_with(|shared| {
+        self.shared.with(|shared| {
             shared.focused.set(focused);
             shared.seen.publish(|| focused);
         });
@@ -55,6 +46,6 @@ impl FocusHandle {
     #[track_caller]
     pub fn is_focused(&self) -> bool {
         self.shared
-            .read(|shared| &shared.seen, |shared| shared.focused.get())
+            .demand(|shared| &shared.seen, |shared| shared.focused.get())
     }
 }

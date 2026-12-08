@@ -2,93 +2,143 @@ use crate::animation::RectFence;
 use crate::compositor::LayerModel;
 use crate::motion::UiContext;
 use crate::view::Patch;
-use rouge_reactive::{Signal, Stored, observer, on_cleanup, signal};
-use rouge_render::{Rect, Size};
-use std::cell::{Cell, RefCell};
+use rouge_reactive::{Signal, Stored, observer, signal, stored};
+use rouge_render::{Point, Size};
+use std::cell::{Cell, RefCell, RefMut};
+use std::fmt::{Debug, Formatter, Result};
+use std::hash::{Hash, Hasher};
 
-#[derive(Default)]
-pub(crate) struct Bound(RefCell<Option<UiContext>>);
+type Bound = RefCell<Option<UiContext>>;
 
-impl Bound {
+pub(crate) struct Handle<T: 'static>(Stored<(Bound, T)>);
+
+impl<T> Clone for Handle<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Handle<T> {}
+
+impl<T> PartialEq for Handle<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<T> Eq for Handle<T> {}
+
+impl<T> Hash for Handle<T> {
+    fn hash<U: Hasher>(&self, state: &mut U) {
+        self.0.hash(state);
+    }
+}
+
+impl<T> Debug for Handle<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<T> Handle<T> {
+    #[track_caller]
+    pub(crate) fn new(context: Option<UiContext>, shared: T) -> Self {
+        Handle(stored((RefCell::new(context), shared)))
+    }
+
+    pub(crate) fn id(&self) -> u64 {
+        self.0.id()
+    }
+
     pub(crate) fn attach(&self, context: &UiContext) {
-        *self.0.borrow_mut() = Some(context.clone());
+        self.0
+            .try_with(|(bound, _)| bound.replace(Some(context.clone())));
     }
 
-    pub(crate) fn of(context: Option<&UiContext>) -> Self {
-        Bound(RefCell::new(context.cloned()))
+    pub(crate) fn push(&self, patch: Patch) {
+        self.0.try_with(|(bound, _)| {
+            if let Some(context) = bound.borrow().as_ref() {
+                context.queue.push(patch);
+            }
+        });
     }
 
-    pub(crate) fn with<T>(&self, f: impl FnOnce(&UiContext) -> T) -> Option<T> {
-        self.0.borrow().as_ref().map(f)
+    pub(crate) fn with<U>(&self, f: impl FnOnce(&T) -> U) -> Option<U> {
+        self.0.try_with(|(_, shared)| f(shared))
     }
 
-    pub(crate) fn sample<T>(&self, read: impl FnOnce(&LayerModel, f64) -> T) -> Option<T> {
-        self.with(|context| {
-            Some(read(
-                &context.layers.upgrade()?.borrow(),
-                context.clock.get().now(),
-            ))
+    pub(crate) fn sample<U>(&self, read: impl FnOnce(&T, &LayerModel, f64) -> U) -> Option<U> {
+        self.0.try_with(|(bound, shared)| {
+            let bound = bound.borrow();
+            let context = bound.as_ref()?;
+            let layers = context.layers.upgrade()?;
+            Some(read(shared, &layers.borrow(), context.clock.get().now()))
         })?
     }
-}
-
-pub(crate) trait Hosted: 'static {
-    fn bound(&self) -> &Bound;
-}
-
-pub(crate) trait HandleCore<T> {
-    fn attach(&self, context: &UiContext);
-
-    fn push(&self, patch: Patch);
-
-    fn observes(&self, observed: impl FnOnce(&T) -> bool) -> bool;
 
     #[track_caller]
-    fn read<U: Clone + Default + PartialEq + 'static>(
-        &self,
-        slot: impl FnOnce(&T) -> &Demand<U>,
-        live: impl FnOnce(&T) -> U,
-    ) -> U;
-}
-
-impl<T: Hosted> HandleCore<T> for Stored<T> {
-    fn attach(&self, context: &UiContext) {
-        self.try_with(|shared| shared.bound().attach(context));
-    }
-
-    fn push(&self, patch: Patch) {
-        self.try_with(|shared| shared.bound().with(|host| host.queue.push(patch)));
-    }
-
-    fn observes(&self, observed: impl FnOnce(&T) -> bool) -> bool {
-        self.try_with(observed).unwrap_or(false)
-    }
-
-    #[track_caller]
-    fn read<U: Clone + Default + PartialEq + 'static>(
+    pub(crate) fn demand<U: Clone + Default + PartialEq + 'static>(
         &self,
         slot: impl FnOnce(&T) -> &Demand<U>,
         live: impl FnOnce(&T) -> U,
     ) -> U {
-        let owner = *self;
-        (owner.try_with(|shared| slot(shared).read(owner, live(shared)))).unwrap_or_default()
+        let owner = self.0;
+        (owner.try_with(|(_, shared)| slot(shared).read(owner, live(shared)))).unwrap_or_default()
     }
 }
 
-struct Watch {
-    crossed: Signal<u64>,
-    fence: Option<(RectFence, Size)>,
+pub(crate) struct Watch {
+    tick: Signal<u64>,
+    fence: Cell<Option<(RectFence, Size)>>,
+}
+
+impl Watch {
+    #[track_caller]
+    pub(crate) fn new() -> Stored<Watch> {
+        stored(Watch {
+            tick: signal(0),
+            fence: Cell::new(None),
+        })
+    }
+
+    pub(crate) fn read<T>(
+        watch: Stored<Watch>,
+        at: Point,
+        size: Size,
+        compute: impl FnOnce() -> (T, RectFence),
+    ) -> T {
+        let (value, fence) = compute();
+        let tick = watch.try_with(|watch| {
+            watch.fence.set(Some((fence.around(at), size)));
+            watch.tick
+        });
+        if let Some(tick) = tick {
+            tick.get();
+        }
+        value
+    }
 }
 
 #[derive(Default)]
-pub(crate) struct Watches(RefCell<Vec<Watch>>);
+pub(crate) struct Watches(RefCell<Vec<Stored<Watch>>>);
 
 impl Watches {
+    pub(crate) fn push(&self, watch: Stored<Watch>) {
+        self.0.borrow_mut().push(watch);
+    }
+
+    fn live(&self) -> RefMut<'_, Vec<Stored<Watch>>> {
+        let mut watches = self.0.borrow_mut();
+        watches.retain(Stored::is_alive);
+        watches
+    }
+
     pub(crate) fn fence(&self) -> Option<(RectFence, Option<Size>)> {
-        let watches = self.0.borrow();
-        let observed = watches.iter().filter(|watch| watch.crossed.is_observed());
-        observed
-            .filter_map(|watch| watch.fence)
+        let watches = self.live();
+        let held = |watch: &Stored<Watch>| {
+            watch.try_with(|watch| watch.fence.get().filter(|_| watch.tick.is_observed()))?
+        };
+        (watches.iter().filter_map(held))
             .map(|(fence, size)| (fence, Some(size)))
             .reduce(|(fence, size), (other, other_size)| {
                 (
@@ -98,20 +148,21 @@ impl Watches {
             })
     }
 
-    pub(crate) fn cross(&self, at: impl FnOnce() -> Rect) -> Vec<Signal<u64>> {
-        let mut watches = self.0.borrow_mut();
-        if watches.iter().all(|watch| watch.fence.is_none()) {
+    pub(crate) fn cross(&self, at: impl FnOnce() -> (Point, Size)) -> Vec<Signal<u64>> {
+        let watches = self.live();
+        let held = |watch: &Stored<Watch>| watch.try_with(|watch| watch.fence.get())?;
+        if watches.iter().all(|watch| held(watch).is_none()) {
             return Vec::new();
         }
-        let at = at();
-        let outside = |watch: &&mut Watch| {
-            watch
-                .fence
-                .is_some_and(|(fence, size)| !fence.contains(at.origin) || size != at.size)
-        };
-        let crossed = watches.iter_mut().filter(outside).map(|watch| {
-            watch.fence = None;
-            watch.crossed
+        let (origin, size) = at();
+        let crossed = watches.iter().filter_map(|watch| {
+            watch.try_with(|watch| {
+                let (fence, held) = watch.fence.get()?;
+                (!fence.contains(origin) || held != size).then(|| {
+                    watch.fence.set(None);
+                    watch.tick
+                })
+            })?
         });
         crossed.collect()
     }
@@ -120,62 +171,6 @@ impl Watches {
 pub(crate) fn wake(crossed: Option<Vec<Signal<u64>>>) {
     for crossed in crossed.into_iter().flatten() {
         crossed.try_update(|count| *count += 1);
-    }
-}
-
-pub(crate) trait Fenced: Hosted {
-    fn watches(&self) -> &Watches;
-
-    fn seen(&self) -> Rect;
-}
-
-pub(crate) struct FenceWatch<T> {
-    owner: Stored<T>,
-    crossed: Signal<u64>,
-}
-
-impl<T> Clone for FenceWatch<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for FenceWatch<T> {}
-
-impl<T: Fenced> FenceWatch<T> {
-    #[track_caller]
-    pub(crate) fn new(owner: Stored<T>) -> Self {
-        let crossed = signal(0);
-        owner.try_with(|shared| {
-            let watch = Watch {
-                crossed,
-                fence: None,
-            };
-            shared.watches().0.borrow_mut().push(watch);
-        });
-        on_cleanup(move || {
-            owner.try_with(|shared| {
-                let mut watches = shared.watches().0.borrow_mut();
-                watches.retain(|watch| watch.crossed != crossed);
-            });
-        });
-        FenceWatch { owner, crossed }
-    }
-
-    pub(crate) fn read<U>(&self, compute: impl FnOnce(Rect) -> (U, RectFence)) -> U {
-        self.crossed.get();
-        let seen = self.owner.try_with(T::seen).unwrap_or_default();
-        let (value, fence) = compute(seen);
-        self.owner.try_with(|shared| {
-            let mut watches = shared.watches().0.borrow_mut();
-            let held = watches
-                .iter_mut()
-                .find(|watch| watch.crossed == self.crossed);
-            if let Some(watch) = held {
-                watch.fence = Some((fence.around(seen.origin), seen.size));
-            }
-        });
-        value
     }
 }
 

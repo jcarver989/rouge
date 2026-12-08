@@ -1,9 +1,9 @@
 use crate::animation::{Decay, Timing};
 use crate::compositor::{LayerModel, MotionId};
-use crate::handle::{Bound, Demand, HandleCore, Hosted, Optimistic};
+use crate::handle::{Demand, Handle, Optimistic};
 use crate::prop::PropFrom;
 use crate::view::{Patch, Queue};
-use rouge_reactive::{Stored, expect_context, on_cleanup, stored};
+use rouge_reactive::{expect_context, on_cleanup};
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
@@ -75,34 +75,24 @@ pub(crate) enum MotionOp {
 
 #[derive(Default)]
 struct Shared {
-    bound: Bound,
-    latest: Cell<f32>,
     value: Demand<f32>,
     pending: Optimistic<f32>,
 }
 
-impl Hosted for Shared {
-    fn bound(&self) -> &Bound {
-        &self.bound
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Motion {
-    shared: Stored<Shared>,
+    shared: Handle<Shared>,
 }
 
 #[track_caller]
 pub fn motion(initial: f32) -> Motion {
     let context = expect_context::<UiContext>();
+    let queue = context.queue.clone();
     let handle = Motion {
-        shared: stored(Shared {
-            bound: Bound::of(Some(&context)),
-            latest: Cell::new(initial),
-            ..Shared::default()
-        }),
+        shared: Handle::new(Some(context), Shared::default()),
     };
-    let (id, queue) = (handle.id(), context.queue.clone());
+    handle.shared.with(|shared| shared.pending.hold(initial));
+    let id = handle.id();
     queue.push(Patch::Motion(id, MotionOp::Create(handle)));
     on_cleanup(move || queue.push(Patch::Motion(id, MotionOp::Remove)));
     handle
@@ -114,9 +104,8 @@ impl Motion {
     }
 
     pub(crate) fn initial(&self) -> f32 {
-        self.shared
-            .try_with(|shared| shared.latest.get())
-            .unwrap_or(0.0)
+        let held = self.shared.with(|shared| shared.pending.take());
+        held.flatten().unwrap_or_default()
     }
 
     fn command(&self, op: MotionOp) {
@@ -125,23 +114,22 @@ impl Motion {
 
     #[track_caller]
     pub fn get(&self) -> f32 {
-        let id = self.id();
-        self.shared.read(
+        let (id, handle) = (self.id(), self.shared);
+        self.shared.demand(
             |shared| &shared.value,
             |shared| {
-                let live = shared.pending.pending().or_else(|| {
-                    (shared.bound)
-                        .sample(|layers, at| layers.motion(id, at))
-                        .flatten()
-                });
-                live.unwrap_or(shared.latest.get())
+                let live = shared
+                    .pending
+                    .pending()
+                    .or_else(|| handle.sample(|_, layers, at| layers.motion(id, at))?);
+                live.unwrap_or_default()
             },
         )
     }
 
     pub(crate) fn publish(&self, layers: &LayerModel, at: f64) {
         let id = self.id();
-        self.shared.try_with(|shared| {
+        self.shared.with(|shared| {
             if let Some(slot) = shared.value.observed()
                 && let Some(current) = layers.motion(id, at)
             {
@@ -151,17 +139,16 @@ impl Motion {
     }
 
     pub(crate) fn follows(&self) -> bool {
-        self.shared
-            .observes(|shared| shared.value.observed().is_some())
+        let observed = self.shared.with(|shared| shared.value.observed().is_some());
+        observed.unwrap_or(false)
     }
 
     pub(crate) fn ack(&self, seq: u64) {
-        self.shared.try_with(|shared| shared.pending.ack(seq));
+        self.shared.with(|shared| shared.pending.ack(seq));
     }
 
     pub fn set(&self, value: f32) {
-        let seq = self.shared.try_with(|shared| {
-            shared.latest.set(value);
+        let seq = self.shared.with(|shared| {
             let seq = shared.pending.propose(value);
             shared.value.publish(|| value);
             seq

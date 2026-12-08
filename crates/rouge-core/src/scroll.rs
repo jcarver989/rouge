@@ -2,9 +2,7 @@ use crate::anchor::{Anchor, anchor};
 use crate::animation::{RectFence, SpanFence};
 use crate::compositor::{LayerId, ScrollExtent, ScrollState};
 use crate::control::each;
-use crate::handle::{
-    Bound, Demand, FenceWatch, Fenced, HandleCore, Hosted, Optimistic, Watches, wake,
-};
+use crate::handle::{Demand, Handle, Optimistic, Watch, Watches, wake};
 use crate::motion::UiContext;
 use crate::prop::{IntoProp, Prop};
 use crate::style::{DelegateStyle, Styled};
@@ -34,7 +32,6 @@ const FOLLOW_SLOP: f32 = 2.0;
 
 #[derive(Default)]
 struct ScrollShared {
-    bound: Bound,
     layer: Cell<Option<LayerId>>,
     offset: Demand<Point>,
     extent: Demand<ScrollExtent>,
@@ -42,69 +39,28 @@ struct ScrollShared {
     watches: Watches,
 }
 
-impl Hosted for ScrollShared {
-    fn bound(&self) -> &Bound {
-        &self.bound
-    }
-}
-
-impl ScrollShared {
-    fn state(&self) -> Option<ScrollState> {
-        let layer = self.layer.get()?;
-        self.bound.sample(|layers, now| layers.scroll(layer, now))?
-    }
-
-    fn live(&self) -> Point {
-        let pending = self.pending.pending();
-        pending
-            .or_else(|| Some(self.state()?.offset))
-            .unwrap_or_default()
-    }
-}
-
-impl Fenced for ScrollShared {
-    fn watches(&self) -> &Watches {
-        &self.watches
-    }
-
-    fn seen(&self) -> Rect {
-        Rect {
-            origin: self.live(),
-            size: Size::ZERO,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollHandle {
-    shared: Stored<ScrollShared>,
+    shared: Handle<ScrollShared>,
 }
 
 #[track_caller]
 pub fn scroll_handle() -> ScrollHandle {
     ScrollHandle {
-        shared: stored(ScrollShared {
-            bound: Bound::of(use_context::<UiContext>().as_ref()),
-            ..ScrollShared::default()
-        }),
+        shared: Handle::new(use_context::<UiContext>(), ScrollShared::default()),
     }
 }
-
-type ScrollWatch = FenceWatch<ScrollShared>;
 
 impl ScrollHandle {
     #[track_caller]
     pub fn extent(&self) -> ScrollExtent {
-        self.shared.read(
-            |shared| &shared.extent,
-            |shared| shared.state().map_or_default(|state| state.extent),
-        )
+        let state = || self.state().map_or_default(|state| state.extent);
+        self.shared.demand(|shared| &shared.extent, |_| state())
     }
 
     #[track_caller]
     pub fn offset(&self) -> Point {
-        self.shared
-            .read(|shared| &shared.offset, ScrollShared::live)
+        self.shared.demand(|shared| &shared.offset, |_| self.live())
     }
 
     #[track_caller]
@@ -112,8 +68,8 @@ impl ScrollHandle {
         &self,
         compute: impl Fn(Point) -> (T, RectFence) + 'static,
     ) -> Memo<T> {
-        let watch = self.watch();
-        memo(move || watch.read(|seen| compute(seen.origin)))
+        let (watch, scroll) = (self.watch(), *self);
+        memo(move || scroll.read(watch, &compute))
     }
 
     #[track_caller]
@@ -147,14 +103,32 @@ impl ScrollHandle {
     }
 
     #[track_caller]
-    fn watch(&self) -> ScrollWatch {
-        FenceWatch::new(self.shared)
+    fn watch(&self) -> Stored<Watch> {
+        let watch = Watch::new();
+        self.shared.with(|shared| shared.watches.push(watch));
+        watch
+    }
+
+    fn read<T>(&self, watch: Stored<Watch>, compute: impl FnOnce(Point) -> (T, RectFence)) -> T {
+        let offset = self.live();
+        Watch::read(watch, offset, Size::ZERO, || compute(offset))
+    }
+
+    fn state(&self) -> Option<ScrollState> {
+        (self.shared).sample(|shared, layers, now| layers.scroll(shared.layer.get()?, now))?
+    }
+
+    fn live(&self) -> Point {
+        let pending = self.shared.with(|shared| shared.pending.pending());
+        pending
+            .flatten()
+            .or_else(|| Some(self.state()?.offset))
+            .unwrap_or_default()
     }
 
     pub(crate) fn fence(&self) -> Option<RectFence> {
-        (self.shared)
-            .try_with(|shared| shared.watches.fence().map(|(fence, _)| fence))
-            .flatten()
+        let fence = self.shared.with(|shared| shared.watches.fence());
+        fence.flatten().map(|(fence, _)| fence)
     }
 
     pub fn scroll_to(&self, offset: Point) {
@@ -166,14 +140,14 @@ impl ScrollHandle {
     }
 
     fn command(&self, offset: Point, anchored: bool) {
-        let seq = (self.shared).try_with(|shared| shared.pending.propose(offset));
+        let seq = self.shared.with(|shared| shared.pending.propose(offset));
         if let Some(seq) = seq {
             (self.shared).push(Patch::Scroll(self.id(), seq, offset, anchored));
         }
     }
 
     pub(crate) fn ack(&self, seq: u64) {
-        self.shared.try_with(|shared| shared.pending.ack(seq));
+        self.shared.with(|shared| shared.pending.ack(seq));
     }
 
     pub(crate) fn attach(&self, context: &UiContext) {
@@ -185,19 +159,19 @@ impl ScrollHandle {
     }
 
     pub(crate) fn follows(&self) -> bool {
-        self.shared
-            .observes(|shared| shared.offset.observed().is_some())
+        let observed = (self.shared).with(|shared| shared.offset.observed().is_some());
+        observed.unwrap_or(false)
     }
 
     pub(crate) fn bind(&self, layer: LayerId) -> Option<Point> {
-        self.shared.try_with(|shared| {
+        self.shared.with(|shared| {
             shared.layer.set(Some(layer));
             shared.pending.take()
         })?
     }
 
     pub(crate) fn unbind(&self, layer: LayerId, offset: Option<Point>) {
-        self.shared.try_with(|shared| {
+        self.shared.with(|shared| {
             if shared.layer.get() == Some(layer) {
                 shared.layer.set(None);
                 if let Some(offset) = offset {
@@ -208,13 +182,10 @@ impl ScrollHandle {
     }
 
     pub(crate) fn publish(&self, state: ScrollState) {
-        let crossed = self.shared.try_with(|shared| {
+        let crossed = self.shared.with(|shared| {
             shared.offset.publish(|| state.offset);
             shared.extent.publish(|| state.extent);
-            shared.watches.cross(|| Rect {
-                origin: state.offset,
-                size: Size::ZERO,
-            })
+            shared.watches.cross(|| (state.offset, Size::ZERO))
         });
         wake(crossed);
     }
@@ -523,7 +494,7 @@ impl<T: View, U: VirtualSource> View for VirtualList<T, U> {
         if let Some(tracked) = self.visible {
             let (rows, watch) = (rows.clone(), scroll.watch());
             effect(move || {
-                watch.read(|Rect { origin: offset, .. }| {
+                scroll.read(watch, |offset| {
                     let viewport = scroll.extent().viewport;
                     let (range, fence) = rows.with(|heights| visible(heights, offset.y, viewport));
                     tracked.set_if_changed(range);
@@ -629,7 +600,7 @@ fn follow_end(handle: VirtualListHandle, count: Memo<usize>, following: Signal<b
     }));
     effect(move || {
         let (rows, follow) = (count.get(), following.get());
-        watch.read(|Rect { origin: offset, .. }| {
+        scroll.read(watch, |offset| {
             let extent = scroll.extent();
             let (before, followed, previous, was) = last.get();
             let bottom = extent.max_offset().y - FOLLOW_SLOP;

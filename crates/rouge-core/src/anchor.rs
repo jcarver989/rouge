@@ -1,11 +1,11 @@
 use crate::animation::RectFence;
 use crate::compositor::{LayerId, LayerModel};
-use crate::handle::{Bound, Demand, FenceWatch, Fenced, HandleCore, Hosted, Watches, wake};
+use crate::handle::{Demand, Handle, Watch, Watches, wake};
 use crate::motion::UiContext;
 use crate::prop::PropFrom;
 use crate::scroll::ScrollHandle;
 use crate::tree::{ElementId, PaintRegion, Tree};
-use rouge_reactive::{Memo, Stored, memo, stored, use_context};
+use rouge_reactive::{Memo, memo, use_context};
 use rouge_render::{Corners, Point, Rect, Size};
 use std::cell::{Cell, RefCell};
 
@@ -91,7 +91,6 @@ impl Geometry {
 
 #[derive(Default)]
 struct Shared {
-    bound: Bound,
     element: Cell<Option<ElementId>>,
     geometry: RefCell<Option<Geometry>>,
     size: Demand<Size>,
@@ -101,44 +100,15 @@ struct Shared {
     watches: Watches,
 }
 
-impl Hosted for Shared {
-    fn bound(&self) -> &Bound {
-        &self.bound
-    }
-}
-
-impl Fenced for Shared {
-    fn watches(&self) -> &Watches {
-        &self.watches
-    }
-
-    fn seen(&self) -> Rect {
-        self.sample(Geometry::shown_bounds)
-    }
-}
-
-impl Shared {
-    fn sample<T: Default>(&self, live: impl FnOnce(&Geometry, &LayerModel, f64) -> T) -> T {
-        let geometry = self.geometry.borrow();
-        geometry
-            .as_ref()
-            .and_then(|geometry| self.bound.sample(|layers, at| live(geometry, layers, at)))
-            .unwrap_or_default()
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Anchor {
-    shared: Stored<Shared>,
+    shared: Handle<Shared>,
 }
 
 #[track_caller]
 pub fn anchor() -> Anchor {
     Anchor {
-        shared: stored(Shared {
-            bound: Bound::of(use_context::<UiContext>().as_ref()),
-            ..Shared::default()
-        }),
+        shared: Handle::new(use_context::<UiContext>(), Shared::default()),
     }
 }
 
@@ -168,12 +138,16 @@ impl Anchor {
         &self,
         compute: impl Fn(Rect) -> (T, RectFence) + 'static,
     ) -> Memo<T> {
-        let watch = FenceWatch::new(self.shared);
-        memo(move || watch.read(&compute))
+        let (watch, anchor) = (Watch::new(), *self);
+        self.shared.with(|shared| shared.watches.push(watch));
+        memo(move || {
+            let seen = anchor.sample(Geometry::shown_bounds);
+            Watch::read(watch, seen.origin, seen.size, || compute(seen))
+        })
     }
 
     pub(crate) fn crossing(&self, layers: &LayerModel, at: f64) -> Option<f64> {
-        let crossing = self.shared.try_with(|shared| {
+        let crossing = self.shared.with(|shared| {
             let (fence, size) = shared.watches.fence()?;
             let geometry = shared.geometry.borrow();
             let geometry = geometry.as_ref()?;
@@ -195,7 +169,16 @@ impl Anchor {
         slot: impl FnOnce(&Shared) -> &Demand<T>,
         live: impl FnOnce(&Geometry, &LayerModel, f64) -> T,
     ) -> T {
-        self.shared.read(slot, |shared| shared.sample(live))
+        let anchor = *self;
+        self.shared.demand(slot, |_| anchor.sample(live))
+    }
+
+    fn sample<T: Default>(&self, live: impl FnOnce(&Geometry, &LayerModel, f64) -> T) -> T {
+        let sampled = self.shared.sample(|shared, layers, at| {
+            let geometry = shared.geometry.borrow();
+            geometry.as_ref().map(|geometry| live(geometry, layers, at))
+        });
+        sampled.flatten().unwrap_or_default()
     }
 
     pub(crate) fn attach(&self, context: &UiContext) {
@@ -203,17 +186,15 @@ impl Anchor {
     }
 
     pub(crate) fn bind(&self, id: ElementId) {
-        self.shared.try_with(|shared| shared.element.set(Some(id)));
+        self.shared.with(|shared| shared.element.set(Some(id)));
     }
 
     pub(crate) fn element(&self) -> Option<ElementId> {
-        self.shared
-            .try_with(|shared| shared.element.get())
-            .flatten()
+        self.shared.with(|shared| shared.element.get()).flatten()
     }
 
     pub(crate) fn unbind(&self, id: ElementId) {
-        self.shared.try_with(|shared| {
+        self.shared.with(|shared| {
             if shared.element.get() == Some(id) {
                 shared.element.set(None);
             }
@@ -229,13 +210,15 @@ impl Anchor {
     }
 
     pub(crate) fn follows(&self) -> bool {
-        self.shared.observes(|shared| {
+        let observed = self.shared.with(|shared| {
             shared.bounds.observed().is_some() || shared.region.observed().is_some()
-        })
+        });
+        observed.unwrap_or(false)
     }
 
     pub(crate) fn publish(&self, tree: &Tree, id: ElementId, within: Option<Rect>) {
-        let crossed = self.shared.try_with(|shared| {
+        let seen = || self.sample(Geometry::shown_bounds);
+        let crossed = self.shared.with(|shared| {
             {
                 let mut slot = shared.geometry.borrow_mut();
                 let stale = (slot.as_ref()).is_none_or(|geometry| {
@@ -249,13 +232,16 @@ impl Anchor {
                     geometry.bounds = rect;
                 }
             }
-            shared.size.publish(|| shared.sample(Geometry::size));
-            shared.layout.publish(|| shared.sample(Geometry::layout));
-            shared.bounds.publish(|| shared.seen());
+            shared.size.publish(|| self.sample(Geometry::size));
+            shared.layout.publish(|| self.sample(Geometry::layout));
+            shared.bounds.publish(seen);
             shared
                 .region
-                .publish(|| shared.sample(Geometry::paint_region));
-            shared.watches.cross(|| shared.seen())
+                .publish(|| self.sample(Geometry::paint_region));
+            shared.watches.cross(|| {
+                let seen = seen();
+                (seen.origin, seen.size)
+            })
         });
         wake(crossed);
     }
