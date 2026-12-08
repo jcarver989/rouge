@@ -3,13 +3,6 @@ use rouge_core::testing::{RED, TestResult, TestUi, TestUiBuilder};
 use rouge_core::{Color, Palette, Role, Size, StyleDelta, Styled, Theme, div, each, scroll, text};
 use rouge_reactive::{ReadSignal, Signal, signal};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Rows {
-    Flat,
-    Layered,
-    Wrapped,
-}
-
 #[rouge_core::test]
 fn edited_scroll_content_matches_a_fresh_frame() -> TestResult {
     let ids = signal((0..128).collect::<Vec<u32>>());
@@ -221,6 +214,13 @@ fn large_glyphs_draw_as_images_outside_the_atlas() -> TestResult {
     assert_eq!(ui.draw()?.images, 0, "a small glyph comes from the atlas");
     assert!(ui.render()?.pixels.as_chunks::<4>().0.contains(&RED));
     Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rows {
+    Flat,
+    Layered,
+    Wrapped,
 }
 
 fn table(ids: Signal<Vec<u32>>, hot: Signal<bool>, width: Signal<f32>, rows: Rows) -> TestUi {

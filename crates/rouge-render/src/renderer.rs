@@ -743,13 +743,6 @@ fn rebind<'a, T>(slot: &mut Option<&'a T>, value: &'a T) -> bool {
     changed
 }
 
-/// Everything a renderer needs that depends only on the device and the surface
-/// format: bind group layouts, the sampler, the standard pipelines, and the
-/// shader pipelines compiled for each [`ShaderEffect`](crate::ShaderEffect).
-///
-/// Every window of the same format shares one of these, so opening a second
-/// window costs no shader compilation. The compositor owns the cache and the
-/// windows borrow it, so nothing here needs locking.
 pub struct Pipelines {
     textures: Textures,
     records_layout: BindGroupLayout,
@@ -758,7 +751,7 @@ pub struct Pipelines {
     fullscreen: [RenderPipeline; 3],
     fill: RenderPipeline,
     blank: Target,
-    effects: RefCell<Vec<(&'static str, Rc<RenderPipeline>)>>,
+    effects: RefCell<Vec<(&'static str, RenderPipeline)>>,
     warming: RefCell<VecDeque<&'static str>>,
 }
 
@@ -781,7 +774,6 @@ impl Pipelines {
             &PipelineDesc {
                 layout: &self.effect_layout,
                 module: &module,
-                vertex: "vs_main",
                 fragment: "fs_main",
                 format: self.textures.format,
                 blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -790,7 +782,7 @@ impl Pipelines {
         );
         let mut effects = self.effects.borrow_mut();
         let index = effects.len() as u32;
-        effects.push((wgsl, Rc::new(pipeline)));
+        effects.push((wgsl, pipeline));
         index
     }
 
@@ -891,7 +883,6 @@ impl Pipelines {
             &PipelineDesc {
                 layout: &base_layout,
                 module: &primitive_module,
-                vertex: "vs_main",
                 fragment: "fs_main",
                 format,
                 blend,
@@ -909,7 +900,6 @@ impl Pipelines {
                 &PipelineDesc {
                     layout: &base_layout,
                     module: &fullscreen_module,
-                    vertex: "vs_main",
                     fragment,
                     format,
                     blend: None,
@@ -938,13 +928,7 @@ impl Pipelines {
 }
 
 impl Renderer {
-    /// Builds a renderer with pipelines of its own. Prefer
-    /// [`Renderer::sharing`] when a process opens more than one window.
-    pub fn new(gpu: &Gpu, format: TextureFormat) -> Self {
-        Renderer::sharing(gpu, Rc::new(Pipelines::new(gpu, format)))
-    }
-
-    pub fn sharing(gpu: &Gpu, pipelines: Rc<Pipelines>) -> Self {
+    pub fn new(gpu: &Gpu, pipelines: Rc<Pipelines>) -> Self {
         let (device, queue) = (&gpu.device, &gpu.queue);
         let (records, records_group) =
             records_buffer(device, &pipelines.records_layout, PAGE_BYTES as u64);

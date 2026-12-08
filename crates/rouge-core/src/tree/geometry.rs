@@ -1,6 +1,6 @@
 use super::layers::Slot;
 use super::{ElementId, Tree, Walk};
-use crate::anchor::Frame;
+use crate::anchor::Geometry;
 use crate::canvas::{PaintOp, TextHit};
 use crate::compositor::LayerModel;
 use crate::event::DragAxis;
@@ -80,40 +80,40 @@ impl Tree {
         f(&stack[..len])
     }
 
-    pub(crate) fn fill_frame(&self, id: ElementId, frame: &mut Frame) {
+    pub(crate) fn fill_geometry(&self, id: ElementId, geometry: &mut Geometry) {
         let window = Rect::new(0.0, 0.0, self.size.width, self.size.height);
-        frame.element = id;
-        frame.revision = self.revision;
-        frame.window = window;
-        frame.hidden = false;
-        frame.occluded = false;
-        frame.steps.clear();
-        frame.clips.clear();
+        geometry.element = id;
+        geometry.revision = self.revision;
+        geometry.window = window;
+        geometry.hidden = false;
+        geometry.occluded = false;
+        geometry.steps.clear();
+        geometry.clips.clear();
         let Some(target) = self.elements.get(id) else {
-            frame.bounds = Rect::ZERO;
-            frame.corners = Corners::ZERO;
-            frame.order = 0;
+            geometry.bounds = Rect::ZERO;
+            geometry.corners = Corners::ZERO;
+            geometry.order = 0;
             return;
         };
-        frame.bounds = target.bounds;
-        frame.corners = target.effective_style().corner_radii;
-        frame.order = target.order;
+        geometry.bounds = target.bounds;
+        geometry.corners = target.effective_style().corner_radii;
+        geometry.order = target.order;
         self.with_chain(id, |chain| {
             for (index, &node) in chain.iter().enumerate() {
                 let element = &self.elements[node];
                 let last = index + 1 == chain.len();
                 if let Some(layer) = element.layer(Slot::Own) {
-                    frame.steps.push((layer.id, element.bounds));
+                    geometry.steps.push((layer.id, element.bounds));
                 }
-                let depth = frame.steps.len();
+                let depth = geometry.steps.len();
                 if !last && let Some(layer) = element.layer(Slot::Content) {
-                    frame.steps.push((layer.id, element.bounds));
+                    geometry.steps.push((layer.id, element.bounds));
                 }
-                frame.hidden |= element.hidden();
-                frame.occluded |= element.unseen();
+                geometry.hidden |= element.hidden();
+                geometry.occluded |= element.unseen();
                 if !last && element.clips_children() {
                     let (r, b) = (element.bounds, element.border);
-                    frame.clips.push((
+                    geometry.clips.push((
                         depth,
                         Rect::new(
                             r.origin.x + b.left,
@@ -127,10 +127,14 @@ impl Tree {
         });
     }
 
-    fn with_frame<T>(&self, id: ElementId, read: impl FnOnce(&Frame, &LayerModel, f64) -> T) -> T {
-        let mut frame = Frame::default();
-        self.fill_frame(id, &mut frame);
-        read(&frame, &self.layers.read(), self.now())
+    fn with_geometry<T>(
+        &self,
+        id: ElementId,
+        read: impl FnOnce(&Geometry, &LayerModel, f64) -> T,
+    ) -> T {
+        let mut geometry = Geometry::default();
+        self.fill_geometry(id, &mut geometry);
+        read(&geometry, &self.layers.read(), self.now())
     }
 
     pub(crate) fn named_bounds(&self) -> Vec<(String, Rect)> {
@@ -148,10 +152,10 @@ impl Tree {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn visible_bounds_of(&self, name: &str) -> Option<Rect> {
         let (id, rect) = self.named_rects(name).next()?;
-        let clipped = |frame: &Frame, layers: &LayerModel, at| {
-            frame.clip(frame.to_window(rect, layers, at), layers, at)
+        let clipped = |geometry: &Geometry, layers: &LayerModel, at| {
+            geometry.clip(geometry.to_window(rect, layers, at), layers, at)
         };
-        Some(self.with_frame(id, clipped).bounds)
+        Some(self.with_geometry(id, clipped).bounds)
     }
 
     pub(crate) fn test_ids(&self) -> Vec<String> {
@@ -272,7 +276,9 @@ impl Tree {
     }
 
     pub(crate) fn to_local(&self, id: ElementId, point: Point) -> Point {
-        self.with_frame(id, |frame, layers, at| frame.to_local(point, layers, at))
+        self.with_geometry(id, |geometry, layers, at| {
+            geometry.to_local(point, layers, at)
+        })
     }
 
     pub(crate) fn drag_axis(&self, id: ElementId) -> Option<DragAxis> {
@@ -286,19 +292,21 @@ impl Tree {
     }
 
     pub(crate) fn window_bounds(&self, id: ElementId) -> Rect {
-        self.with_frame(id, Frame::window_bounds)
+        self.with_geometry(id, Geometry::window_bounds)
     }
 
     pub(crate) fn shown_bounds(&self, id: ElementId) -> Rect {
-        self.with_frame(id, Frame::shown_bounds)
+        self.with_geometry(id, Geometry::shown_bounds)
     }
 
     pub(crate) fn paint_region(&self, id: ElementId) -> PaintRegion {
-        self.with_frame(id, Frame::paint_region)
+        self.with_geometry(id, Geometry::paint_region)
     }
 
     pub(super) fn to_window(&self, id: ElementId, rect: Rect) -> Rect {
-        self.with_frame(id, |frame, layers, at| frame.to_window(rect, layers, at))
+        self.with_geometry(id, |geometry, layers, at| {
+            geometry.to_window(rect, layers, at)
+        })
     }
 
     pub(super) fn test_id(&self, id: ElementId) -> Option<Cow<'_, str>> {

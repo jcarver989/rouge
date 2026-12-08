@@ -3,13 +3,13 @@ use rouge_core::access;
 use rouge_core::testing::{RED, TestError, TestResult, TestUi, counter};
 use rouge_core::view;
 use rouge_core::{
-    Color, Div, IntoChord, Point, Rect, Role, ScrollHandle, Scrollable, Size, Styled, Theme, Wake,
-    anchor, div, scroll, scroll_handle, show, text, virtual_list,
+    Color, Div, IntoChord, Placement, Point, Rect, Role, ScrollHandle, Scrollable, Size, Styled,
+    Theme, Wake, anchor, div, scroll, scroll_handle, show, text, virtual_list,
 };
 use rouge_reactive::{Runtime, signal};
 use rouge_theme::UiPalette;
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{Hint, Material, Placement, hover_card, popover, tooltip};
+use rouge_widgets::{Hint, Material, hover_card, popover, tooltip};
 use std::thread::sleep;
 use std::time::Duration;
 

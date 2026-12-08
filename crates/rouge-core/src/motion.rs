@@ -135,9 +135,6 @@ impl Motion {
         self.shared.push(Patch::Motion(self.id(), op));
     }
 
-    /// The live value, sampled from the compositor replica so that it stays
-    /// current even while nothing subscribes to this motion, and subscribed to
-    /// when read inside an `Effect` or `Memo`.
     #[track_caller]
     pub fn get(&self) -> f32 {
         let id = self.id();

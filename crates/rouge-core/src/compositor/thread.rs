@@ -1,5 +1,5 @@
 use super::actor::{CompositorActor, Message};
-use super::link::Mailbox;
+use super::mailbox::Mailbox;
 use rouge_render::{Gpu, Surfaces, Target};
 use std::io;
 use std::ops::ControlFlow;

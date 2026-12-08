@@ -271,7 +271,3 @@ macro_rules! chrome {
     };
 }
 pub(crate) use chrome;
-
-pub fn prop_or<T: Clone + PartialEq + 'static>(prop: Option<Prop<T>>, fallback: T) -> Memo<T> {
-    memo(move || prop.as_ref().map_or_else(|| fallback.clone(), Prop::get))
-}

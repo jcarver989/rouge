@@ -1573,8 +1573,6 @@ fn a_following_list_sticks_to_its_end_until_scrolled_up_and_resumes_at_the_botto
     assert_eq!(bottom(&mut ui, 29), Some(100.0));
 }
 
-const FRAME: f64 = 1.0 / 60.0;
-
 #[rouge_core::test]
 fn a_fling_keeps_its_momentum_when_rows_measured_above_it_reanchor_the_list() -> TestResult {
     let handle = virtual_list_handle();
@@ -2401,6 +2399,8 @@ impl VirtualSource for SwappedRows {
         (self.revision(id) == revision).then(|| self.id(id))
     }
 }
+
+const FRAME: f64 = 1.0 / 60.0;
 
 #[derive(Debug)]
 struct Coast {

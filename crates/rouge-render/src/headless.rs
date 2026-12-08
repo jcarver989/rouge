@@ -255,20 +255,14 @@ pub struct Headless {
 }
 
 impl Headless {
-    pub fn new(viewport: Viewport) -> Result<Self, GpuError> {
-        Ok(Self::with_gpu(headless_gpu()?, viewport))
-    }
-
     pub fn with_gpu(gpu: Gpu, viewport: Viewport) -> Self {
         let pipelines = Rc::new(Pipelines::new(&gpu, TextureFormat::Rgba8Unorm));
         Self::sharing(gpu, pipelines, viewport)
     }
 
-    /// A second surface over pipelines another one already built, the way the
-    /// compositor shares them between windows.
     pub fn sharing(gpu: Gpu, pipelines: Rc<Pipelines>, viewport: Viewport) -> Self {
         let (texture, view) = target(&gpu, pipelines.format(), viewport);
-        let mut renderer = Renderer::sharing(&gpu, pipelines);
+        let mut renderer = Renderer::new(&gpu, pipelines);
         while renderer.warm_next() {}
         let surfaces = Surfaces::new(&gpu);
         Headless {
@@ -330,11 +324,6 @@ impl Headless {
 
     pub fn trim(&mut self, trim: Trim) {
         self.renderer.trim(trim);
-    }
-
-    pub fn wait(&self) -> Result<(), GpuError> {
-        self.gpu.device.poll(PollType::wait_indefinitely())?;
-        Ok(())
     }
 
     pub fn image(&self) -> Result<Image, GpuError> {

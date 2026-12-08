@@ -21,7 +21,7 @@ use rouge_core::{
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
 use rouge_theme::SelectionState;
 use state::{PickerRow, PickerState};
-use std::mem;
+use std::mem::replace;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -546,7 +546,7 @@ impl SearchPickerHandle {
 
     fn configure(self, f: impl FnOnce(PickerState) -> PickerState) -> Self {
         self.model
-            .update(|model| *model = f(mem::replace(model, PickerState::new(Vec::new()))));
+            .update(|model| *model = f(replace(model, PickerState::new(Vec::new()))));
         self
     }
 }

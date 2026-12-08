@@ -16,6 +16,7 @@ use crate::text::TextStats;
 use crate::theme::{Palette, Theme};
 use crate::view::Queue;
 use access::Access;
+use edit::Copied;
 use events::Listener;
 use focus::ReplacedFocus;
 use fragment::Fragment;
@@ -442,7 +443,7 @@ pub(crate) struct Tree {
     overlay: Option<ElementId>,
     clipboard: Box<dyn Clipboard>,
     clipboard_target: Rc<()>,
-    copied: Option<edit::Copied>,
+    copied: Option<Copied>,
     queue: Queue,
     keymap: Option<Keymap>,
     linked: Vec<ElementId>,

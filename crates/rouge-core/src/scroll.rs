@@ -101,8 +101,6 @@ impl ScrollHandle {
         )
     }
 
-    /// The live scroll position: sampled from the compositor replica on every
-    /// read, and subscribed to when read inside an `Effect` or `Memo`.
     #[track_caller]
     pub fn offset(&self) -> Point {
         self.shared

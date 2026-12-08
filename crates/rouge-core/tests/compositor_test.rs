@@ -10,11 +10,6 @@ use rouge_reactive::signal;
 use rouge_render::DrawList;
 use std::error::Error;
 
-const TILES: usize = 16;
-const ROWS: usize = 8;
-
-type Step = fn(&mut Stage, &Page);
-
 #[test]
 fn translucent_layers_with_overlapping_content_fade_as_a_group() -> TestResult {
     let mut stage = StageBuilder::default().child(overlapping()).build()?;
@@ -1357,6 +1352,11 @@ impl ShaderEffect for Stripes {
 fn stripes(tint: Color) -> Stripes {
     Stripes { period: 10.0, tint }
 }
+
+const TILES: usize = 16;
+const ROWS: usize = 8;
+
+type Step = fn(&mut Stage, &Page);
 
 struct Page {
     root: LayerId,

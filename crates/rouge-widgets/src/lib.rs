@@ -130,7 +130,6 @@ pub use popover::{Hint, HoverCard, Popover, Tooltip, hover_card, popover, toolti
 pub use profile_card::profile_card;
 pub use progress::{Separator, progress, progress_ring, rail, separator, spinner};
 pub use resizable_panel::{ResizablePanel, Side, panel_toggle, resizable_panel};
-pub use rouge_core::Placement;
 pub use rouge_markdown::{MentionSyntax, RichText};
 pub use rouge_theme::{
     ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState,
@@ -157,7 +156,7 @@ pub use transcript::{Earlier, Message, Transcript, transcript};
 pub use transient::{Transient, transient};
 pub use tree::{TreeRow, indent, tree_row};
 pub use typography::{TypeScale, UiStyles};
-pub use util::{TestId, focus_ring, prop_or};
+pub use util::{TestId, focus_ring};
 #[cfg(feature = "webview")]
 pub use web_card::{WebCard, web_card};
 pub use wheel::{Wheel, wheel};

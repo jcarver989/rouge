@@ -13,6 +13,7 @@ use rouge_core::{
 use rouge_reactive::{
     Signal, effect, provide_context, resource, signal, spawn, spawn_blocking, use_context,
 };
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 #[rouge_core::test]
@@ -794,7 +795,7 @@ fn pass_through_elements_let_pointer_events_reach_what_is_behind_them() {
 #[rouge_core::test]
 fn spawned_tasks_and_resources_update_the_ui_when_polled() -> TestResult {
     let id = signal(1u32);
-    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let (release, gate) = channel::<()>();
     let mut ui = TestUi::new(move || {
         let user = resource(
             move || id.get(),
@@ -1081,9 +1082,6 @@ fn a_canvas_resized_by_measurement_feedback_draws_at_its_settled_size_in_the_sam
     assert_eq!(ui.stats().relayouts, 1);
 }
 
-#[derive(Clone, Copy)]
-struct Refresh;
-
 #[rouge_core::test]
 fn the_clear_color_is_the_root_background_or_the_theme_canvas() {
     let ui = Ui::new(Size::new(100.0, 100.0), || div().size_full().bg(Color::RED));
@@ -1328,6 +1326,9 @@ fn named_bounds_lists_every_element_with_a_test_id_in_tree_order() -> TestResult
     assert_eq!(bounds[1].1.size, Size::new(12.0, 12.0));
     Ok(())
 }
+
+#[derive(Clone, Copy)]
+struct Refresh;
 
 fn edged() -> impl View {
     let edges = canvas(|painter| {

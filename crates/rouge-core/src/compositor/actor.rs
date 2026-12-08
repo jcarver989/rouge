@@ -143,8 +143,6 @@ impl CompositorActor {
         }
     }
 
-    /// A renderer for `format`, sharing this device's layouts, samplers and
-    /// compiled shaders with every window that already uses that format.
     fn renderer(&mut self, format: TextureFormat) -> Renderer {
         let shared = (self.pipelines.iter())
             .find(|(known, _)| *known == format)
@@ -154,7 +152,7 @@ impl CompositorActor {
             self.pipelines.push((format, pipelines.clone()));
             pipelines
         });
-        Renderer::sharing(&self.gpu, pipelines)
+        Renderer::new(&self.gpu, pipelines)
     }
 
     pub fn into_targets(self) -> Vec<Target> {

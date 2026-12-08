@@ -1,16 +1,6 @@
 use rouge_core::testing::TestResult;
 use rouge_core::{Placed, Placement, Point, Rect, RectFence, Size};
 
-const WINDOW: Size = Size::new(200.0, 300.0);
-const PANEL: Size = Size::new(80.0, 60.0);
-const GAP: f32 = 4.0;
-const SIDES: [Placement; 4] = [
-    Placement::Below,
-    Placement::Above,
-    Placement::Right,
-    Placement::Left,
-];
-
 #[test]
 fn placement_keeps_its_side_flips_when_short_of_room_and_clamps_into_the_window() -> TestResult {
     let place = |target: Rect| below(target).origin(target);
@@ -139,6 +129,16 @@ fn a_scrolling_trigger_crosses_the_safe_fence_only_where_its_panel_flips() -> Te
     }
     Ok(())
 }
+
+const WINDOW: Size = Size::new(200.0, 300.0);
+const PANEL: Size = Size::new(80.0, 60.0);
+const GAP: f32 = 4.0;
+const SIDES: [Placement; 4] = [
+    Placement::Below,
+    Placement::Above,
+    Placement::Right,
+    Placement::Left,
+];
 
 fn below(target: Rect) -> Placed {
     Placement::Below.solve(target, PANEL, WINDOW, GAP, &[])

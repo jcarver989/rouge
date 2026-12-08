@@ -1,8 +1,8 @@
 mod actor;
 mod commit;
-mod follow;
 mod layers;
 mod link;
+mod mailbox;
 mod model;
 mod pacing;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,9 +22,9 @@ use tracing::trace_span;
 pub use actor::Captured;
 pub use actor::{CompositorActor, Message, WindowConfig, WindowId};
 pub use commit::{Commit, CompositorEvent, Credit, Debt, Frame, SurfaceOp};
-pub use follow::{Lead, Link};
 pub use layers::Layers;
-pub use link::{Events, Mailbox, mailbox};
+pub use link::{Lead, Link};
+pub use mailbox::{Events, Mailbox, mailbox};
 pub(crate) use model::ScrollState;
 pub use model::{
     EffectSlot, LayerChanges, LayerDelta, LayerId, LayerModel, LayerPose, MotionId, Nested,

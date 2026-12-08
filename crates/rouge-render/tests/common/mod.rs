@@ -130,8 +130,6 @@ impl Canvas {
         self.headless.resize(Viewport::new(size, size, scale));
     }
 
-    /// A second canvas drawing through the pipelines this one already built,
-    /// the way the compositor shares them between windows on one device.
     pub(crate) fn sharing(&self, size: u32, scale: f32) -> Self {
         let (gpu, pipelines) = (
             self.headless.gpu().clone(),

@@ -530,8 +530,6 @@ impl Driver {
         detached
     }
 
-    /// Rebuilds the swapchain for a surface that is already on this `gpu`,
-    /// keeping the negotiated format so the window's renderer stays valid.
     pub(crate) fn reattach(&self, gpu: &Gpu, surface: Surface<'static>) -> Result<(), AppError> {
         let (pixels, (present_mode, format)) = (self.pixels, self.swapchain);
         let config = swapchain(gpu, &surface, pixels, present_mode, Some(format))?;
@@ -555,12 +553,6 @@ impl Driver {
             .min()
     }
 
-    /// Moves this window onto a replacement `gpu` after the device was lost.
-    ///
-    /// The replacement adapter need not support the format the old one chose --
-    /// a WebGPU context that falls back to WebGL2 offers `Rgba8Unorm` where it
-    /// had offered `Bgra8Unorm` -- so the format is negotiated again here and
-    /// the compositor rebuilds the window's renderer when it changes.
     pub(crate) fn reconnect(
         &mut self,
         gpu: &Gpu,
@@ -648,10 +640,6 @@ impl Driver {
         self.ui.flush();
         self.ui.update();
         self.credit.require();
-    }
-
-    pub(crate) fn flushed(&self) -> bool {
-        self.credit.settled()
     }
 
     pub(crate) fn capture(&self, reply: Captured) {

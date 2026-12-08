@@ -422,7 +422,7 @@ impl Icon {
         self
     }
 
-    pub fn color<U>(mut self, color: impl IntoProp<Fill, U>) -> Self {
+    pub fn color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
         self.color = color.into_prop();
         self
     }

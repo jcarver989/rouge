@@ -1,4 +1,4 @@
-use super::follow::{Lead, Link};
+use super::link::{Lead, Link};
 use crate::animation::{
     Animated, Keyframes, LayerProp, LayoutTransition, Pose, RectFence, SpanFence, Spring, Timing,
 };
@@ -788,11 +788,6 @@ impl LayerModel {
         applied.effect.with_values(values).at(elapsed as f32)
     }
 
-    /// How far this layer's effects paint beyond its own bounds, in the
-    /// layer's own coordinates.
-    ///
-    /// Blur reach is a property of the blur the renderer will actually run, so
-    /// it is measured in device pixels at `scale` and converted back here.
     pub(crate) fn effect_margin(&self, id: LayerId, layer: &Layer, at: f64, scale: f32) -> f32 {
         let scale = if scale > 0.0 { scale } else { 1.0 };
         let mut content = 0.0_f32;
@@ -1188,9 +1183,6 @@ impl LayerModel {
     pub fn set_frame(&mut self, id: LayerId, frame: Rect) {
         self.update(id, |model, _| {
             let core = &mut model.layers[id].core;
-            // A layer with no area was never drawn, so its first real placement
-            // is an appearance rather than a move. Animating it would slide the
-            // element out of a corner nobody ever saw it in.
             let placed = core.frame.replace(frame).filter(|old| !old.is_empty());
             let (Some(old), Some(transition)) = (placed, core.layout_transition) else {
                 return false;

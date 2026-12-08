@@ -6,12 +6,6 @@ pub(super) const MAX_BLUR_LEVELS: u32 = 6;
 pub(super) const BLUR_TEXTURE_STEP: u32 = 32;
 pub(super) const SCRATCH_PADDING: u32 = 512;
 
-/// How far a Kawase blur of `radius` device pixels samples beyond its source,
-/// in device pixels.
-///
-/// The compositor needs this to decide how much of a layer a blur can still
-/// reach when the layer is otherwise offscreen, and the renderer needs it to
-/// size the scratch targets. Both ask here so the two cannot drift apart.
 pub fn blur_reach(radius: f32) -> f32 {
     Kernel::new(radius).reach()
 }

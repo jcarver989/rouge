@@ -6,9 +6,6 @@ use rouge_core::{
 use rouge_reactive::signal;
 use rouge_render::DrawList;
 
-const WINDOW: Size = Size::new(200.0, 300.0);
-const PANEL: Size = Size::new(80.0, 60.0);
-
 #[test]
 fn a_follower_rides_its_leaders_fling_in_lockstep_on_the_replica() -> TestResult {
     let (mut layers, scene) = fling_scene();
@@ -166,6 +163,8 @@ fn an_exiting_follower_fades_where_it_was_even_when_its_leader_goes_with_it() ->
     Ok(())
 }
 
+const WINDOW: Size = Size::new(200.0, 300.0);
+const PANEL: Size = Size::new(80.0, 60.0);
 const LEADER: Rect = Rect::new(20.0, 250.0, 60.0, 20.0);
 const TARGET: Rect = Rect::new(40.0, 100.0, 60.0, 20.0);
 

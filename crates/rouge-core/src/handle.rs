@@ -231,12 +231,6 @@ impl<T: Copy> Optimistic<T> {
     }
 }
 
-/// Mirrors a value that the compositor replica owns into a signal so that a
-/// read inside an `Effect` or `Memo` subscribes to it, and returns the live
-/// value unchanged for a read outside one.
-///
-/// `observed` is what tells the publish side whether anyone is still
-/// listening, so no subscription bookkeeping is needed here.
 pub(crate) struct Demand<T>(Cell<Option<Signal<T>>>);
 
 impl<T> Default for Demand<T> {

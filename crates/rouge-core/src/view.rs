@@ -368,9 +368,9 @@ impl Div {
         self
     }
 
-    pub fn when<U>(
+    pub fn when<T>(
         mut self,
-        condition: impl IntoProp<bool, U>,
+        condition: impl IntoProp<bool, T>,
         f: impl FnOnce(StyleDelta) -> StyleDelta,
     ) -> Self {
         let triggers = &mut self.spec.extras().triggers;
@@ -734,19 +734,19 @@ impl Div {
         self
     }
 
-    pub fn is_selected<U>(self, selected: impl IntoProp<bool, U>) -> Self {
+    pub fn is_selected<T>(self, selected: impl IntoProp<bool, T>) -> Self {
         self.state(Interaction::Selected, selected)
     }
 
-    pub fn is_checked<U>(self, checked: impl IntoProp<bool, U>) -> Self {
+    pub fn is_checked<T>(self, checked: impl IntoProp<bool, T>) -> Self {
         self.state(Interaction::Checked, checked)
     }
 
-    fn state<U>(self, which: Interaction, on: impl IntoProp<bool, U>) -> Self {
+    fn state<T>(self, which: Interaction, on: impl IntoProp<bool, T>) -> Self {
         self.bind(on, move |on| Op::State(which, on))
     }
 
-    pub fn enabled<U>(self, enabled: impl IntoProp<bool, U>) -> Self {
+    pub fn enabled<T>(self, enabled: impl IntoProp<bool, T>) -> Self {
         self.bind(enabled, |enabled| {
             Op::State(Interaction::Disabled, !enabled)
         })
@@ -783,7 +783,7 @@ impl Div {
         self
     }
 
-    pub fn access_hidden<U>(self, hidden: impl IntoProp<bool, U>) -> Self {
+    pub fn access_hidden<T>(self, hidden: impl IntoProp<bool, T>) -> Self {
         self.access(hidden, AccessOp::Hidden)
     }
 
@@ -831,7 +831,7 @@ impl Div {
         self
     }
 
-    pub fn cursor<U>(self, cursor: impl IntoProp<Option<Cursor>, U>) -> Self {
+    pub fn cursor<T>(self, cursor: impl IntoProp<Option<Cursor>, T>) -> Self {
         self.bind(cursor, Op::Cursor)
     }
 
@@ -900,7 +900,7 @@ impl Div {
         self
     }
 
-    pub fn layout_transition<U>(self, transition: impl IntoProp<LayoutTransition, U>) -> Self {
+    pub fn layout_transition<T>(self, transition: impl IntoProp<LayoutTransition, T>) -> Self {
         let mut last = None;
         self.write(transition.into_prop(), move |transition| {
             (last.replace(transition) != Some(transition))
@@ -1048,7 +1048,7 @@ impl Div {
 pub struct Text(pub(crate) Div);
 
 #[component]
-pub fn text<U>(children: impl IntoProp<String, U>) -> Text {
+pub fn text<T>(children: impl IntoProp<String, T>) -> Text {
     let mut div = div();
     div.spec.kind = Kind::Text(Box::default());
     Text(div.bind(children, Op::Content))
@@ -1073,7 +1073,7 @@ impl Text {
         Text(self.0.test_id(name.into()))
     }
 
-    pub fn spans<U>(self, spans: impl IntoProp<Vec<(Range<usize>, SpanStyle)>, U>) -> Self {
+    pub fn spans<T>(self, spans: impl IntoProp<Vec<(Range<usize>, SpanStyle)>, T>) -> Self {
         self.text_prop(spans, TextOp::Spans)
     }
 
@@ -1101,7 +1101,7 @@ impl Text {
         Text(self.0.heading_level(level))
     }
 
-    pub fn access_hidden<U>(self, hidden: impl IntoProp<bool, U>) -> Self {
+    pub fn access_hidden<T>(self, hidden: impl IntoProp<bool, T>) -> Self {
         Text(self.0.access_hidden(hidden))
     }
 
@@ -1120,15 +1120,15 @@ impl Text {
         self
     }
 
-    pub fn text_size<U>(self, size: impl IntoProp<f32, U>) -> Self {
+    pub fn text_size<T>(self, size: impl IntoProp<f32, T>) -> Self {
         Styled::text_size(self, size)
     }
 
-    pub fn color<U>(self, color: impl IntoProp<Fill, U>) -> Self {
+    pub fn color<T>(self, color: impl IntoProp<Fill, T>) -> Self {
         self.text_color(color)
     }
 
-    pub fn weight<U>(self, weight: impl IntoProp<f32, U>) -> Self {
+    pub fn weight<T>(self, weight: impl IntoProp<f32, T>) -> Self {
         self.font_weight(weight)
     }
 
@@ -1156,7 +1156,7 @@ impl Text {
         self.text_style(|style| style.tab_size = columns)
     }
 
-    pub fn cursor<U>(self, cursor: impl IntoProp<Option<Cursor>, U>) -> Self {
+    pub fn cursor<T>(self, cursor: impl IntoProp<Option<Cursor>, T>) -> Self {
         Text(self.0.cursor(cursor))
     }
 }

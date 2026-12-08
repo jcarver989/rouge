@@ -9,14 +9,8 @@ use rouge_reactive::{Memo, Stored, memo, stored, use_context};
 use rouge_render::{Corners, Point, Rect, Size};
 use std::cell::{Cell, RefCell};
 
-/// Everything about an element's placement that only a layout pass can change.
-///
-/// The animated half of a world transform lives in [`LayerModel`], which the
-/// compositor replica keeps current on its own, so a snapshot taken at layout
-/// time stays accurate for as long as the layout does and an anchor can answer
-/// a read between passes without reaching for the tree.
 #[derive(Default)]
-pub(crate) struct Frame {
+pub(crate) struct Geometry {
     pub(crate) element: ElementId,
     pub(crate) revision: u64,
     pub(crate) bounds: Rect,
@@ -29,7 +23,7 @@ pub(crate) struct Frame {
     pub(crate) clips: Vec<(usize, Rect)>,
 }
 
-impl Frame {
+impl Geometry {
     fn lift(&self, depth: usize, rect: Rect, layers: &LayerModel, at: f64) -> Rect {
         layers.transform_rect(&self.steps[..depth], rect, at)
     }
@@ -99,7 +93,7 @@ impl Frame {
 struct Shared {
     bound: Bound,
     element: Cell<Option<ElementId>>,
-    frame: RefCell<Option<Frame>>,
+    geometry: RefCell<Option<Geometry>>,
     size: Demand<Size>,
     layout: Demand<Rect>,
     bounds: Demand<Rect>,
@@ -119,16 +113,16 @@ impl Fenced for Shared {
     }
 
     fn seen(&self) -> Rect {
-        self.sample(Frame::shown_bounds)
+        self.sample(Geometry::shown_bounds)
     }
 }
 
 impl Shared {
-    fn sample<T: Default>(&self, live: impl FnOnce(&Frame, &LayerModel, f64) -> T) -> T {
-        let frame = self.frame.borrow();
-        frame
+    fn sample<T: Default>(&self, live: impl FnOnce(&Geometry, &LayerModel, f64) -> T) -> T {
+        let geometry = self.geometry.borrow();
+        geometry
             .as_ref()
-            .and_then(|frame| self.bound.sample(|layers, at| live(frame, layers, at)))
+            .and_then(|geometry| self.bound.sample(|layers, at| live(geometry, layers, at)))
             .unwrap_or_default()
     }
 }
@@ -151,22 +145,22 @@ pub fn anchor() -> Anchor {
 impl Anchor {
     #[track_caller]
     pub fn size(&self) -> Size {
-        self.get(|shared| &shared.size, Frame::size)
+        self.get(|shared| &shared.size, Geometry::size)
     }
 
     #[track_caller]
     pub fn layout(&self) -> Rect {
-        self.get(|shared| &shared.layout, Frame::layout)
+        self.get(|shared| &shared.layout, Geometry::layout)
     }
 
     #[track_caller]
     pub fn bounds(&self) -> Rect {
-        self.get(|shared| &shared.bounds, Frame::shown_bounds)
+        self.get(|shared| &shared.bounds, Geometry::shown_bounds)
     }
 
     #[track_caller]
     pub fn paint_region(&self) -> PaintRegion {
-        self.get(|shared| &shared.region, Frame::paint_region)
+        self.get(|shared| &shared.region, Geometry::paint_region)
     }
 
     #[track_caller]
@@ -181,16 +175,16 @@ impl Anchor {
     pub(crate) fn crossing(&self, layers: &LayerModel, at: f64) -> Option<f64> {
         let crossing = self.shared.try_with(|shared| {
             let (fence, size) = shared.watches.fence()?;
-            let frame = shared.frame.borrow();
-            let frame = frame.as_ref()?;
-            let bounds = frame.shown_bounds(layers, at);
+            let geometry = shared.geometry.borrow();
+            let geometry = geometry.as_ref()?;
+            let bounds = geometry.shown_bounds(layers, at);
             if size != Some(bounds.size) || !fence.contains(bounds.origin) {
                 return Some(at);
             }
-            if frame.hidden {
+            if geometry.hidden {
                 return None;
             }
-            layers.origin_crossing(&frame.steps, bounds.origin, fence, at)
+            layers.origin_crossing(&geometry.steps, bounds.origin, fence, at)
         });
         crossing.flatten()
     }
@@ -199,7 +193,7 @@ impl Anchor {
     fn get<T: Clone + Default + PartialEq + 'static>(
         &self,
         slot: impl FnOnce(&Shared) -> &Demand<T>,
-        live: impl FnOnce(&Frame, &LayerModel, f64) -> T,
+        live: impl FnOnce(&Geometry, &LayerModel, f64) -> T,
     ) -> T {
         self.shared.read(slot, |shared| shared.sample(live))
     }
@@ -223,9 +217,13 @@ impl Anchor {
             if shared.element.get() == Some(id) {
                 shared.element.set(None);
             }
-            let bound = shared.frame.borrow().as_ref().map(|frame| frame.element);
+            let bound = shared
+                .geometry
+                .borrow()
+                .as_ref()
+                .map(|geometry| geometry.element);
             if bound == Some(id) {
-                shared.frame.replace(None);
+                shared.geometry.replace(None);
             }
         });
     }
@@ -236,26 +234,27 @@ impl Anchor {
         })
     }
 
-    /// Refreshes the layout snapshot when it is older than the tree, then
-    /// forwards each value that still has a live subscriber.
     pub(crate) fn publish(&self, tree: &Tree, id: ElementId, within: Option<Rect>) {
         let crossed = self.shared.try_with(|shared| {
             {
-                let mut slot = shared.frame.borrow_mut();
-                let stale = (slot.as_ref())
-                    .is_none_or(|frame| frame.element != id || frame.revision != tree.revision());
-                let frame = slot.get_or_insert_with(Frame::default);
+                let mut slot = shared.geometry.borrow_mut();
+                let stale = (slot.as_ref()).is_none_or(|geometry| {
+                    geometry.element != id || geometry.revision != tree.revision()
+                });
+                let geometry = slot.get_or_insert_with(Geometry::default);
                 if stale {
-                    tree.fill_frame(id, frame);
+                    tree.fill_geometry(id, geometry);
                 }
                 if let Some(rect) = within {
-                    frame.bounds = rect;
+                    geometry.bounds = rect;
                 }
             }
-            shared.size.publish(|| shared.sample(Frame::size));
-            shared.layout.publish(|| shared.sample(Frame::layout));
+            shared.size.publish(|| shared.sample(Geometry::size));
+            shared.layout.publish(|| shared.sample(Geometry::layout));
             shared.bounds.publish(|| shared.seen());
-            shared.region.publish(|| shared.sample(Frame::paint_region));
+            shared
+                .region
+                .publish(|| shared.sample(Geometry::paint_region));
             shared.watches.cross(|| shared.seen())
         });
         wake(crossed);

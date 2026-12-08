@@ -27,7 +27,7 @@ use web_sys::{
     EventTarget, HtmlCanvasElement, HtmlElement, HtmlTextAreaElement, InputEvent, KeyboardEvent,
     MediaQueryList, PointerEvent, ResizeObserver, ResizeObserverBoxOptions, ResizeObserverEntry,
     ResizeObserverOptions, ResizeObserverSize, UrlSearchParams, WebGl2RenderingContext, WheelEvent,
-    Window, console,
+    Window, console, window,
 };
 use web_time::Instant;
 use wgpu::util::new_instance_with_webgpu_detection;
@@ -47,13 +47,11 @@ thread_local! {
     static HOSTS: RefCell<Vec<(u64, Weak<Host>)>> = const { RefCell::new(Vec::new()) };
     static NEXT_HOST: Cell<u64> = const { Cell::new(0) };
     static GPU: RefCell<Option<(u64, Instance, Gpu)>> = const { RefCell::new(None) };
-    /// Set while a `link` is awaiting an adapter, so that two canvases losing
-    /// the device together take turns instead of each building its own `Gpu`.
     static LINKING: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Link {
+enum Connection {
     Live(u64),
     Restoring,
     Lost,
@@ -181,7 +179,7 @@ pub(crate) async fn mount(app: App) -> Result<Mounted, AppError> {
 async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppError)> {
     let bar = !app.menus.is_empty();
     let menus = default_menus(app.menus);
-    let params = web_sys::window()
+    let params = window()
         .and_then(|window| window.location().search().ok())
         .and_then(|search| UrlSearchParams::new_with_str(&search).ok());
     let settings = ProfileSettings::read(|name| params.as_ref()?.get(name));
@@ -213,10 +211,6 @@ async fn link(
     warmup: &Warmup,
 ) -> Result<(u64, Gpu, Surface<'static>), AppError> {
     let target = SurfaceTarget::Canvas(canvas.clone());
-    // A lost device is dropped from the cache by `unshare`, so whatever is
-    // still here is usable. Clone it rather than taking it: `connect` awaits an
-    // adapter, and a cache emptied across that await lets a second canvas
-    // build a duplicate `Instance` and `Gpu`.
     let cached = GPU.with_borrow(Clone::clone);
     let existing_id = cached
         .as_ref()
@@ -249,14 +243,12 @@ async fn link(
     connected.map(|(gpu, surface)| (device_id, gpu, surface))
 }
 
-/// Starts the next pending reconnect, if any. Only one runs at a time so that
-/// every canvas ends up sharing a single replacement `Gpu`.
 fn reconnect_waiting() {
     let waiting = HOSTS.with_borrow(|hosts| {
         hosts
             .iter()
             .filter_map(|(_, host)| host.upgrade())
-            .find(|host| host.link.get() == Link::Lost)
+            .find(|host| host.connection.get() == Connection::Lost)
     });
     if let Some(host) = waiting {
         host.reconnect();
@@ -268,7 +260,7 @@ fn hosts_for(device: u64) -> Vec<Rc<Host>> {
         hosts
             .iter()
             .filter_map(|(_, host)| host.upgrade())
-            .filter(|host| host.link.get() == Link::Live(device))
+            .filter(|host| host.connection.get() == Connection::Live(device))
             .collect()
     })
 }
@@ -281,7 +273,7 @@ fn watch_device(id: u64, device: &Device) {
         warn(&format!("the GPU device was lost: {message}"));
         unshare(id);
         for host in hosts_for(id) {
-            host.lose(Link::Lost);
+            host.lose(Connection::Lost);
             host.reconnect();
         }
     });
@@ -302,7 +294,7 @@ fn unshare(device: u64) {
 
 fn report(canvas: Option<&str>, error: &AppError) {
     console::error_1(&format!("rouge: {error}").into());
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+    let Some(document) = window().and_then(|window| window.document()) else {
         return;
     };
     let Ok(message) = document.create_element("p") else {
@@ -430,7 +422,7 @@ struct Host {
     observer: ResizeObserver,
     backends: Backends,
     warmup: Warmup,
-    link: Cell<Link>,
+    connection: Cell<Connection>,
     _measured: Closure<dyn FnMut(Array)>,
     _listeners: Vec<Listener>,
 }
@@ -462,7 +454,7 @@ impl Host {
         warmup: &Warmup,
         settings: &ProfileSettings,
     ) -> Result<Rc<Host>, AppError> {
-        let window = web_sys::window().ok_or_else(|| missing("window"))?;
+        let window = window().ok_or_else(|| missing("window"))?;
         let document = window.document().ok_or_else(|| missing("document"))?;
         let canvas = canvas(&document, options.canvas.as_deref())?;
         let (device, gpu, surface) = link(&canvas, backends, warmup).await?;
@@ -555,7 +547,7 @@ impl Host {
             observer,
             backends,
             warmup: warmup.clone(),
-            link: Cell::new(Link::Live(device)),
+            connection: Cell::new(Connection::Live(device)),
             _measured: measured,
             _listeners: listeners,
         });
@@ -905,7 +897,7 @@ impl Host {
     }
 
     fn live(&self) -> bool {
-        matches!(self.link.get(), Link::Live(..))
+        matches!(self.connection.get(), Connection::Live(..))
     }
 
     fn lost(&self) -> bool {
@@ -921,18 +913,18 @@ impl Host {
         match event.type_().as_str() {
             "webglcontextlost" => {
                 event.prevent_default();
-                self.lose(Link::Restoring);
+                self.lose(Connection::Restoring);
             }
-            "webglcontextrestored" if self.link.get() == Link::Restoring => {
-                self.link.set(Link::Lost);
+            "webglcontextrestored" if self.connection.get() == Connection::Restoring => {
+                self.connection.set(Connection::Lost);
                 self.reconnect();
             }
             _ => {}
         }
     }
 
-    fn lose(&self, link: Link) {
-        if let Link::Live(device) = self.link.replace(link) {
+    fn lose(&self, connection: Connection) {
+        if let Connection::Live(device) = self.connection.replace(connection) {
             unshare(device);
         }
         if let Some(frame) = self.frame.take() {
@@ -942,11 +934,11 @@ impl Host {
     }
 
     fn reconnect(&self) {
-        if self.link.get() != Link::Lost || LINKING.get() {
+        if self.connection.get() != Connection::Lost || LINKING.get() {
             return;
         }
         let attempt = next_id();
-        self.link.set(Link::Connecting(attempt));
+        self.connection.set(Connection::Connecting(attempt));
         LINKING.set(true);
         let (id, canvas, backends, warmup) = (
             self.id,
@@ -957,7 +949,8 @@ impl Host {
         spawn_local(async move {
             let linked = link(&canvas, backends, &warmup).await;
             LINKING.set(false);
-            if let Some(host) = host(id).filter(|host| host.link.get() == Link::Connecting(attempt))
+            if let Some(host) =
+                host(id).filter(|host| host.connection.get() == Connection::Connecting(attempt))
             {
                 host.update(|host, state| {
                     match linked.and_then(|(device, gpu, surface)| {
@@ -967,17 +960,15 @@ impl Host {
                         Ok(device) => {
                             host.warmed.set(false);
                             host.resized.set(true);
-                            host.link.set(Link::Live(device));
+                            host.connection.set(Connection::Live(device));
                         }
                         Err(error) => {
                             warn(&format!("could not reconnect to the GPU: {error}"));
-                            host.link.set(Link::Lost);
+                            host.connection.set(Connection::Lost);
                         }
                     }
                 });
             }
-            // This attempt held the only link slot, so hand it to whichever
-            // canvas is still waiting for a device.
             reconnect_waiting();
         });
     }
