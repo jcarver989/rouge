@@ -512,12 +512,16 @@ fn a_window_holds_its_frames_until_a_pending_frame_is_applied_and_announces_unan
     assert_eq!(stage.handed(), [true]);
     assert_eq!(stage.presented(), 1);
 
+    let mut stage = ActorHarness::builder().handing_off().build(div)?;
+    stage.frame(0.0);
     stage.send(Message::Applied(WINDOW));
+    stage.handed();
+    stage.presented();
     stage.show(false);
-    stage.resize(140, 90);
+    stage.resize(120, 80);
     assert_eq!(stage.presented(), 1, "nobody is left waiting for it");
     stage.show(true);
-    stage.frame(1.5);
+    stage.frame(0.1);
     assert_eq!(
         stage.handed(),
         [false],

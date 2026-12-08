@@ -1396,47 +1396,55 @@ fn scrolling_a_large_measured_list_only_identifies_and_mounts_nearby_rows() {
 #[rouge_core::test]
 fn scrolling_swaps_rows_in_and_out_in_the_same_frame_and_otherwise_does_no_layout_paint_or_building()
  {
-    let mut ui = TestUiBuilder::default().size(200.0, 130.0).build(|| {
-        virtual_list(
-            || 1000,
-            20.0,
-            |index| text(format!("row {index}")).into_any(),
-        )
-        .size_full()
-    });
-    ui.pointer_moved(Point::new(100.0, 60.0));
-    ui.scroll(Point::new(0.0, -400.0));
-    ui.advance(0.0);
-    let mut swaps = 0;
-    for _ in 0..80 {
-        let before = ui.stats();
-        ui.scroll(Point::new(0.0, -20.0));
-        ui.advance(0.016);
-        let frame = ui.stats() - before;
-        assert_eq!(
-            frame.elements_created > 0,
-            frame.elements_removed > 0,
-            "rows mount and unmount together: {frame:?}"
-        );
-        if frame.elements_created > 0 {
-            swaps += 1;
-            continue;
+    for (height, start, step, frames, most, paired) in [
+        (130.0, 400.0, 20.0, 80, 40, true),
+        (200.0, 0.0, 7.0, 60, 30, false),
+    ] {
+        let mut ui = TestUiBuilder::default().size(200.0, height).build(|| {
+            virtual_list(
+                || 1000,
+                20.0,
+                |index| text(format!("row {index}")).into_any(),
+            )
+            .size_full()
+        });
+        ui.pointer_moved(Point::new(100.0, height / 2.0));
+        ui.scroll(Point::new(0.0, -start));
+        ui.advance(0.0);
+        let mut swaps = 0;
+        for _ in 0..frames {
+            let before = ui.stats();
+            ui.scroll(Point::new(0.0, -step));
+            ui.advance(0.016);
+            let frame = ui.stats() - before;
+            let (created, removed) = (frame.elements_created > 0, frame.elements_removed > 0);
+            assert!(
+                !paired || created == removed,
+                "rows mount and unmount together by {step}: {frame:?}"
+            );
+            if created || removed {
+                swaps += 1;
+                continue;
+            }
+            assert_eq!(
+                (
+                    frame.layouts,
+                    frame.layer_paints,
+                    frame.reactive.nodes_created
+                ),
+                (0, 0, 0),
+                "scrolling within mounted rows by {step}: {frame:?}"
+            );
+            assert!(
+                frame.reactive.effects_run + frame.reactive.memos_run <= 8,
+                "{frame:?}"
+            );
         }
-        assert_eq!(
-            (
-                frame.layouts,
-                frame.layer_paints,
-                frame.reactive.nodes_created
-            ),
-            (0, 0, 0),
-            "scrolling within mounted rows: {frame:?}"
-        );
         assert!(
-            frame.reactive.effects_run + frame.reactive.memos_run <= 8,
-            "{frame:?}"
+            swaps > 0 && swaps < most,
+            "{swaps} of {frames} frames swapped rows scrolling by {step}"
         );
     }
-    assert!(swaps > 0 && swaps < 40, "{swaps} frames swapped rows");
 }
 
 #[rouge_core::test]
