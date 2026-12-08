@@ -4,9 +4,9 @@ use rouge_core::access::Role;
 use rouge_core::testing::{TestUi, Work, WorkError};
 use rouge_core::{
     Animation, AnyEffect, AnyView, BlendMode, Color, CompositorActor, CompositorEvent, Corners,
-    Credit, Div, Frame, FrameStats, ImeEvent, Keyframes, Mask, Message, Pacing, Point,
-    ShaderEffect, Size, Styled, SurfaceSource, SurfaceStatus, Timing, Ui, View, Warmup,
-    WindowConfig, WindowId, div, editable, show, surface, text,
+    Credit, Div, Frame, FrameStats, ImeEvent, Keyframes, Mask, Message, Pacing, Placed, Placement,
+    Point, Rect, ShaderEffect, Size, Styled, SurfaceSource, SurfaceStatus, Timing, Ui, View,
+    Warmup, WindowConfig, WindowId, div, editable, show, surface, text,
 };
 use rouge_reactive::{Signal, signal};
 use rouge_render::headless::{Image, headless_gpu};
@@ -614,4 +614,20 @@ pub(crate) fn focused(text: &str) -> (Signal<String>, TestUi) {
 
 pub(crate) fn field(value: Signal<String>) -> TestUi {
     TestUi::new(move || div().size_full().p(10.0).child(editable(value).w_full()))
+}
+
+pub(crate) fn spin() -> Keyframes {
+    Keyframes::new()
+        .at(0.0, |pose| pose.rotate(0.0))
+        .at(1.0, |pose| pose.rotate(360.0))
+}
+
+pub(crate) fn below(target: Rect) -> Placed {
+    Placement::Below.solve(
+        target,
+        Size::new(80.0, 60.0),
+        Size::new(200.0, 300.0),
+        4.0,
+        &[],
+    )
 }

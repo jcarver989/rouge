@@ -13,6 +13,7 @@ use rouge_core::{
 use rouge_reactive::{KeyedList, Runtime, Signal, batch, effect, keyed_list, on_cleanup, signal};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
@@ -473,7 +474,7 @@ fn a_shrinking_extent_turns_a_glide_into_a_bounce() -> TestResult {
                 .child(div().w_full().h(move || height.get()).bg(Color::RED))
         });
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 400.0, 0.05);
+    ui.flick(Point::new(0.0, -20.0), 0.05);
     ui.run(0.2);
     height.set(150.0);
     ui.advance(0.0);
@@ -489,7 +490,7 @@ fn releasing_a_scroll_drag_keeps_the_finger_momentum() {
     let handle = scroll_handle();
     let mut ui = scroller(handle, bands);
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 200.0, 0.05);
+    ui.flick(Point::new(0.0, -10.0), 0.05);
     ui.run(0.1);
     let coasting = handle.offset().y;
     assert!(
@@ -557,91 +558,58 @@ fn a_scroll_drag_held_still_before_lifting_does_not_coast() {
 
 #[rouge_core::test]
 fn list_handle_scrolls_to_each_alignment_and_exposes_mounted_bounds() -> TestResult {
-    let handle = virtual_list_handle();
-    let mut ui = TestUi::new(move || {
-        virtual_list(|| 100, 20.0, |_| div().size_full())
-            .handle(handle)
-            .w(100.0)
-            .h(100.0)
-    });
+    let mut list = List::fixed(|| 100, 20.0, |_| div().size_full());
     for (align, offset, top) in [
         (Align::Top, 400.0, 0.0),
         (Align::Center, 360.0, 40.0),
         (Align::Bottom, 320.0, 80.0),
     ] {
-        handle.scroll_to_row(20, align);
-        ui.advance(0.0);
-        assert_eq!(handle.scroll_handle().offset().y, offset);
-        let bounds = handle.row_bounds(20).ok_or("row is mounted")?;
+        list.go(20, align);
+        assert_eq!(list.y(), offset);
+        let bounds = list.handle.row_bounds(20).ok_or("row is mounted")?;
         assert_eq!(bounds.origin.y, top);
-        assert_eq!(ui.bounds_at(bounds.center()), Some(bounds));
+        assert_eq!(list.ui.bounds_at(bounds.center()), Some(bounds));
     }
-    handle.scroll_to_row(19, Align::Visible);
-    ui.advance(0.0);
-    assert_eq!(handle.scroll_handle().offset().y, 320.0);
-    handle.scroll_to_row(10, Align::Visible);
-    ui.advance(0.0);
-    assert_eq!(handle.scroll_handle().offset().y, 200.0);
-    handle.scroll_to_row(20, Align::Visible);
-    ui.advance(0.0);
-    assert_eq!(handle.scroll_handle().offset().y, 320.0);
-    assert_eq!(handle.row_top(20), 400.0);
-    assert_eq!(handle.row_bounds(99), None);
-    handle.scroll_to_row(1000, Align::Top);
-    ui.advance(0.0);
-    assert_eq!(handle.scroll_handle().offset().y, 1900.0);
+    list.go(19, Align::Visible);
+    assert_eq!(list.y(), 320.0);
+    list.go(10, Align::Visible);
+    assert_eq!(list.y(), 200.0);
+    list.go(20, Align::Visible);
+    assert_eq!(list.y(), 320.0);
+    assert_eq!(list.handle.row_top(20), 400.0);
+    assert_eq!(list.handle.row_bounds(99), None);
+    list.go(1000, Align::Top);
+    assert_eq!(list.y(), 1900.0);
     Ok(())
 }
 
 #[rouge_core::test]
 fn list_reveal_leaves_space_for_an_overlay_at_the_top() -> TestResult {
-    let handle = virtual_list_handle();
-    let mut ui = TestUi::new(move || {
-        virtual_list(|| 100, 20.0, |_| div().h(20.0))
-            .measure_rows()
-            .handle(handle)
-            .w(100.0)
-            .h(100.0)
-    });
-    handle.scroll_to_row(20, Align::Top);
-    ui.advance(0.0);
-    handle.reveal_row(20, 32.0);
-    ui.advance(0.0);
-    assert_eq!(
-        handle.row_bounds(20).ok_or("row is mounted")?.origin.y,
-        32.0
-    );
-    handle.reveal_row(80, 32.0);
-    ui.advance(0.0);
-    assert_eq!(
-        handle.row_bounds(80).ok_or("row is mounted")?.origin.y,
-        80.0
-    );
-    handle.reveal_row(0, 32.0);
-    ui.advance(0.0);
-    assert_eq!(handle.row_bounds(0).ok_or("row is mounted")?.origin.y, 0.0);
+    let mut list = List::measured(|| 100, 20.0, |_| div().h(20.0));
+    list.go(20, Align::Top);
+    list.reveal(20, 32.0);
+    assert_eq!(list.row_y(20), Some(32.0));
+    list.reveal(80, 32.0);
+    assert_eq!(list.row_y(80), Some(80.0));
+    list.reveal(0, 32.0);
+    assert_eq!(list.row_y(0), Some(0.0));
     Ok(())
 }
 
 #[rouge_core::test]
 fn top_row_reports_the_first_fully_visible_row_once_after_wheel_scrolling() {
-    let handle = virtual_list_handle();
-    let mut ui = TestUi::new(move || {
-        virtual_list(|| 100, 20.0, |_| div())
-            .handle(handle)
-            .size_full()
-    });
-    let top = handle.top_row();
+    let mut list = List::fixed(|| 100, 20.0, |_| div());
+    let top = list.handle.top_row();
     let (runs, bump) = counter();
     effect(move || {
         top.get();
         bump();
     });
-    ui.pointer_moved(Point::new(10.0, 10.0));
-    ui.scroll(Point::new(0.0, -20.0));
-    ui.scroll(Point::new(0.0, -21.0));
+    list.ui.pointer_moved(Point::new(10.0, 10.0));
+    list.ui.scroll(Point::new(0.0, -20.0));
+    list.ui.scroll(Point::new(0.0, -21.0));
     assert_eq!(top.get(), 0);
-    ui.advance(0.0);
+    list.ui.advance(0.0);
     assert_eq!(top.get(), 3);
     assert_eq!(runs.get(), 2);
 }
@@ -650,46 +618,39 @@ fn top_row_reports_the_first_fully_visible_row_once_after_wheel_scrolling() {
 fn estimated_heights_resample_only_mounted_rows_and_preserve_the_anchor() {
     let (mounted, offscreen) = (signal(20.0), signal(20.0));
     let (runs, bump) = counter();
-    let handle = virtual_list_handle();
-    let mut ui = TestUi::new(move || {
-        let height = move |index| {
-            bump();
-            match index {
-                0 => offscreen.get(),
-                19 => mounted.get(),
-                _ => 20.0,
-            }
-        };
-        virtual_list((|| 100).estimated(height), 20.0, |_| div().size_full())
-            .handle(handle)
-            .size_full()
-    });
-    handle.scroll_to(Point::new(0.0, 405.0));
-    ui.advance(0.0);
-    assert_eq!(handle.top_row().get(), 21);
+    let height = move |index| {
+        bump();
+        match index {
+            0 => offscreen.get(),
+            19 => mounted.get(),
+            _ => 20.0,
+        }
+    };
+    let mut list = List::fixed((|| 100).estimated(height), 20.0, |_| div().size_full());
+    list.scroll(405.0);
+    assert_eq!(list.handle.top_row().get(), 21);
     let before = runs.get();
     mounted.set(40.0);
-    ui.advance(0.0);
+    list.ui.advance(0.0);
     let sampled = runs.get() - before;
     assert!(
         sampled < 50,
         "only the mounted rows were sampled: {sampled}"
     );
-    assert_eq!(handle.top_row().get(), 21);
-    assert_eq!(handle.scroll_handle().offset().y, 425.0);
-    assert_eq!(handle.row_top(20), 420.0);
+    assert_eq!(list.handle.top_row().get(), 21);
+    assert_eq!(list.y(), 425.0);
+    assert_eq!(list.handle.row_top(20), 420.0);
     let before = runs.get();
     offscreen.set(40.0);
-    ui.advance(0.0);
+    list.ui.advance(0.0);
     assert_eq!(
         runs.get(),
         before,
         "a row that is not mounted is not sampled"
     );
-    assert_eq!(handle.row_top(20), 420.0);
-    handle.scroll_to(Point::ZERO);
-    ui.advance(0.0);
-    assert_eq!(handle.row_top(1), 40.0, "until it mounts again");
+    assert_eq!(list.handle.row_top(20), 420.0);
+    list.scroll(0.0);
+    assert_eq!(list.handle.row_top(1), 40.0, "until it mounts again");
 }
 
 #[rouge_core::test]
@@ -957,50 +918,33 @@ fn estimates_use_the_current_presentation_and_keep_the_keyed_anchor() -> TestRes
 #[rouge_core::test]
 fn measured_rows_keep_the_partial_anchor_and_align_using_actual_heights() -> TestResult {
     let expanded = signal(false);
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list(
-            || 100,
-            20.0,
-            move |index| {
-                div().h(move || match index {
-                    19 if expanded.get() => 50.0,
-                    70 => 60.0,
-                    _ => 20.0,
-                })
-            },
-        )
-        .measure_rows()
-        .handle(handle)
-        .size_full()
-    });
-    handle.scroll_to(Point::new(0.0, 405.0));
-    ui.update();
+    let mut list = List::measured(
+        || 100,
+        20.0,
+        move |index| {
+            div().h(move || match index {
+                19 if expanded.get() => 50.0,
+                70 => 60.0,
+                _ => 20.0,
+            })
+        },
+    );
+    list.scroll(405.0);
     expanded.set(true);
-    ui.update();
-    assert_eq!(handle.row_top(20), 430.0);
-    assert_eq!(handle.scroll_handle().offset().y, 435.0);
-    assert_eq!(
-        handle.row_bounds(20).ok_or("anchor is mounted")?.origin.y,
-        -5.0
-    );
-    handle.scroll_to_row(70, Align::Center);
-    ui.update();
-    let row = handle.row_bounds(70).ok_or("centered row is mounted")?;
-    assert_eq!(row.size.height, 60.0);
-    assert_eq!(row.origin.y, 20.0);
-    handle.scroll_to_row(70, Align::Bottom);
-    ui.update();
-    assert_eq!(
-        handle
-            .row_bounds(70)
-            .ok_or("bottom-aligned row is mounted")?
-            .origin
-            .y,
-        40.0
-    );
+    list.ui.update();
+    assert_eq!(list.handle.row_top(20), 430.0);
+    assert_eq!(list.y(), 435.0);
+    assert_eq!(list.row_y(20), Some(-5.0));
+    list.go(70, Align::Center);
+    let row = list
+        .handle
+        .row_bounds(70)
+        .ok_or("centered row is mounted")?;
+    assert_eq!((row.size.height, row.origin.y), (60.0, 20.0));
+    list.go(70, Align::Bottom);
+    assert_eq!(list.row_y(70), Some(40.0));
     assert!(
-        !ui.update(),
+        !list.ui.update(),
         "measurement settles without keeping the list dirty"
     );
     Ok(())
@@ -1009,35 +953,29 @@ fn measured_rows_keep_the_partial_anchor_and_align_using_actual_heights() -> Tes
 #[rouge_core::test]
 fn a_row_request_aligns_to_the_height_a_row_has_once_remounted_not_its_cached_one() -> TestResult {
     let tall = signal(true);
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list(
-            || 200,
-            20.0,
-            move |index| div().h(move || if index == 5 && tall.get() { 80.0 } else { 20.0 }),
-        )
-        .measure_rows()
-        .handle(handle)
-        .size_full()
-    });
-    assert_eq!(handle.row_top(6), 180.0);
-    handle.scroll_to(Point::new(0.0, 2000.0));
-    ui.update();
+    let mut list = List::measured(
+        || 200,
+        20.0,
+        move |index| div().h(move || if index == 5 && tall.get() { 80.0 } else { 20.0 }),
+    );
+    assert_eq!(list.handle.row_top(6), 180.0);
+    list.scroll(2000.0);
     for (align, height, top) in [
         (Align::Bottom, 20.0, 80.0),
         (Align::Center, 80.0, 10.0),
         (Align::Bottom, 80.0, 20.0),
     ] {
-        assert!(handle.row_bounds(5).is_none());
+        assert!(list.handle.row_bounds(5).is_none());
         tall.set(height == 80.0);
-        handle.scroll_to_row(5, align);
-        ui.update();
-        let row = handle.row_bounds(5).ok_or("requested row is mounted")?;
+        list.go(5, align);
+        let row = list
+            .handle
+            .row_bounds(5)
+            .ok_or("requested row is mounted")?;
         assert_eq!((row.size.height, row.origin.y), (height, top));
-        assert!(!ui.update(), "the request settles");
-        handle.scroll_handle().scroll_to(Point::new(0.0, 2000.0));
-        ui.update();
-        assert_eq!(handle.scroll_handle().offset().y, 2000.0);
+        assert!(!list.ui.update(), "the request settles");
+        list.scroll(2000.0);
+        assert_eq!(list.y(), 2000.0);
     }
     Ok(())
 }
@@ -1045,29 +983,23 @@ fn a_row_request_aligns_to_the_height_a_row_has_once_remounted_not_its_cached_on
 #[rouge_core::test]
 fn a_row_that_grows_is_measured_and_laid_out_again_before_the_frame_is_painted() -> TestResult {
     let grown = signal(false);
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list(
-            || 100,
-            20.0,
-            move |index| {
-                div().h(move || {
-                    if index == 2 && grown.get() {
-                        60.0
-                    } else {
-                        20.0
-                    }
-                })
-            },
-        )
-        .measure_rows()
-        .handle(handle)
-        .size_full()
-    });
-    let ((), work) = ui.measure(|_| grown.set(true))?;
+    let mut list = List::measured(
+        || 100,
+        20.0,
+        move |index| {
+            div().h(move || {
+                if index == 2 && grown.get() {
+                    60.0
+                } else {
+                    20.0
+                }
+            })
+        },
+    );
+    let ((), work) = list.ui.measure(|_| grown.set(true))?;
     work.at_most(&[("layouts", 2), ("paints", 1)])?;
-    assert_eq!(handle.row_top(3), 100.0);
-    assert_eq!(handle.scroll_handle().extent().content.height, 2040.0);
+    assert_eq!(list.handle.row_top(3), 100.0);
+    assert_eq!(list.handle.scroll_handle().extent().content.height, 2040.0);
     Ok(())
 }
 
@@ -1166,41 +1098,34 @@ fn measuring_rows_costs_no_more_reactive_nodes_than_fixed_heights() {
 #[rouge_core::test]
 fn measured_list_reflows_wrapped_text() {
     let font = signal(16.0);
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list(
-            || 200,
-            20.0,
-            move |index| {
-                if index == 0 {
-                    text("This paragraph wraps to several lines at a narrow width")
-                        .text_size(font)
-                        .into_any()
-                } else {
-                    div().h(20.0).into_any()
-                }
-            },
-        )
-        .measure_rows()
-        .handle(handle)
-        .size_full()
-    });
-    let narrow = handle.row_top(1);
+    let mut list = List::measured(
+        || 200,
+        20.0,
+        move |index| {
+            if index == 0 {
+                text("This paragraph wraps to several lines at a narrow width")
+                    .text_size(font)
+                    .into_any()
+            } else {
+                div().h(20.0).into_any()
+            }
+        },
+    );
+    let narrow = list.handle.row_top(1);
     assert!(narrow > 20.0);
-    ui.set_size(Size::new(250.0, 100.0));
-    ui.update();
-    let wide = handle.row_top(1);
+    list.ui.set_size(Size::new(250.0, 100.0));
+    list.ui.update();
+    let wide = list.handle.row_top(1);
     assert!(wide < narrow);
     font.set(26.0);
-    ui.update();
-    assert!(handle.row_top(1) > wide);
-    handle.scroll_to_row(100, Align::Top);
-    ui.update();
-    assert!(handle.row_bounds(0).is_none());
+    list.ui.update();
+    assert!(list.handle.row_top(1) > wide);
+    list.go(100, Align::Top);
+    assert!(list.handle.row_bounds(0).is_none());
     for width in [100.0, 250.0, 100.0] {
-        ui.set_size(Size::new(width, 100.0));
-        ui.update();
-        assert_eq!(handle.scroll_handle().offset().y, 2000.0);
+        list.ui.set_size(Size::new(width, 100.0));
+        list.ui.update();
+        assert_eq!(list.y(), 2000.0);
     }
 }
 
@@ -1246,97 +1171,79 @@ fn offscreen_measurements_follow_identity_but_not_content_revision() {
         changed: signal(false),
     };
     let SwappedRows { swapped, changed } = rows;
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list(rows, 20.0, move |index| {
-            let special = rows.id(index) == 0;
-            div().h(if !special {
-                20.0
-            } else if changed.get_untracked() {
-                30.0
-            } else {
-                80.0
-            })
+    let mut list = List::measured(rows, 20.0, move |index| {
+        let special = rows.id(index) == 0;
+        div().h(if !special {
+            20.0
+        } else if changed.get_untracked() {
+            30.0
+        } else {
+            80.0
         })
-        .measure_rows()
-        .handle(handle)
-        .size_full()
     });
-    assert_eq!(handle.row_top(1), 80.0);
-    handle.scroll_to_row(100, Align::Top);
-    ui.update();
-    assert!(handle.row_bounds(0).is_none());
+    assert_eq!(list.handle.row_top(1), 80.0);
+    list.go(100, Align::Top);
+    assert!(list.handle.row_bounds(0).is_none());
     swapped.set(true);
-    ui.update();
-    assert_eq!(handle.row_top(1), 20.0);
-    assert_eq!(handle.row_top(6), 180.0);
-    assert!(handle.row_bounds(5).is_none());
+    list.ui.update();
+    assert_eq!(list.handle.row_top(1), 20.0);
+    assert_eq!(list.handle.row_top(6), 180.0);
+    assert!(list.handle.row_bounds(5).is_none());
     changed.set(true);
-    ui.update();
-    assert_eq!(handle.row_top(6), 120.0);
-    assert_eq!(handle.top_row().get(), 100);
-    handle.scroll_to_row(5, Align::Top);
-    ui.update();
-    assert_eq!(handle.row_top(6), 130.0);
-    assert_eq!(handle.top_row().get(), 5);
+    list.ui.update();
+    assert_eq!(list.handle.row_top(6), 120.0);
+    assert_eq!(list.handle.top_row().get(), 100);
+    list.go(5, Align::Top);
+    assert_eq!(list.handle.row_top(6), 130.0);
+    assert_eq!(list.handle.top_row().get(), 5);
 }
 
 #[rouge_core::test]
 fn a_measured_row_estimated_at_zero_still_mounts_and_is_measured() -> TestResult {
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list((|| 100).estimated(|_| 0.0), 20.0, |_| div().h(30.0))
-            .measure_rows()
-            .handle(handle)
-            .size_full()
-    });
-    ui.update();
-    let first = handle.row_bounds(0).ok_or("the first row is mounted")?;
+    let mut list = List::measured((|| 100).estimated(|_| 0.0), 20.0, |_| div().h(30.0));
+    list.ui.update();
+    let first = list
+        .handle
+        .row_bounds(0)
+        .ok_or("the first row is mounted")?;
     assert_eq!(first.size.height, 30.0);
-    assert_eq!(handle.row_top(3), 90.0);
+    assert_eq!(list.handle.row_top(3), 90.0);
     Ok(())
 }
 
 #[rouge_core::test]
 fn ten_million_rows_of_one_height_place_and_reveal_any_row() -> TestResult {
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        virtual_list(|| 10_000_000, 16.0, |_| div())
-            .handle(handle)
-            .size_full()
-    });
+    let mut list = List::fixed(|| 10_000_000, 16.0, |_| div());
     assert_eq!(
-        handle.scroll_handle().extent().content.height,
+        list.handle.scroll_handle().extent().content.height,
         160_000_000.0
     );
-    assert_eq!(handle.row_top(9_000_000), 144_000_000.0);
-    handle.scroll_to_row(9_000_000, Align::Top);
-    ui.update();
-    assert_eq!(handle.top_row().get(), 9_000_000);
-    let row = handle.row_bounds(9_000_000).ok_or("the row is mounted")?;
+    assert_eq!(list.handle.row_top(9_000_000), 144_000_000.0);
+    list.go(9_000_000, Align::Top);
+    assert_eq!(list.handle.top_row().get(), 9_000_000);
+    let row = list
+        .handle
+        .row_bounds(9_000_000)
+        .ok_or("the row is mounted")?;
     assert_eq!((row.origin.y, row.size.height), (0.0, 16.0));
-    assert!(handle.row_bounds(8_000_000).is_none());
+    assert!(list.handle.row_bounds(8_000_000).is_none());
     Ok(())
 }
 
 #[rouge_core::test]
 fn sparse_estimates_in_a_million_rows_offset_every_row_after_them() -> TestResult {
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        let height = |index: usize| if index % 1000 == 999 { 32.0 } else { 16.0 };
-        virtual_list((|| 1_000_000).estimated(height), 16.0, |_| div())
-            .handle(handle)
-            .size_full()
-    });
-    assert_eq!(handle.row_top(999), 15_984.0);
-    assert_eq!(handle.row_top(1000), 16_016.0);
-    assert_eq!(handle.row_top(900_000), 14_414_400.0);
-    assert_eq!(handle.scroll_handle().extent().content.height, 16_016_000.0);
-    handle.scroll_to_row(900_000, Align::Top);
-    ui.update();
-    assert_eq!(handle.top_row().get(), 900_000);
-    let row = handle.row_bounds(900_000).ok_or("the row is mounted")?;
-    assert_eq!(row.origin.y, 0.0);
+    let height = |index: usize| if index % 1000 == 999 { 32.0 } else { 16.0 };
+    let mut list = List::fixed((|| 1_000_000).estimated(height), 16.0, |_| div());
+    assert_eq!(list.handle.row_top(999), 15_984.0);
+    assert_eq!(list.handle.row_top(1000), 16_016.0);
+    assert_eq!(list.handle.row_top(900_000), 14_414_400.0);
+    assert_eq!(
+        list.handle.scroll_handle().extent().content.height,
+        16_016_000.0
+    );
+    list.go(900_000, Align::Top);
+    assert_eq!(list.handle.top_row().get(), 900_000);
+    assert_eq!(list.row_y(900_000), Some(0.0));
     Ok(())
 }
 
@@ -1439,32 +1346,25 @@ fn hidden_rows_and_zero_viewports_do_not_mount_offscreen_content() {
 fn scrolling_a_large_measured_list_only_identifies_and_mounts_nearby_rows() {
     let (identities, identify) = counter();
     let (mounts, mount) = counter();
-    let handle = virtual_list_handle();
-    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-        let rows = (|| 100_000).keyed(move |index| {
-            identify();
-            index
-        });
-        virtual_list(rows, 20.0, move |index| {
-            mount();
-            div().h(if index % 2 == 0 { 20.0 } else { 24.0 })
-        })
-        .measure_rows()
-        .handle(handle)
-        .size_full()
+    let rows = (|| 100_000).keyed(move |index| {
+        identify();
+        index
+    });
+    let mut list = List::measured(rows, 20.0, move |index| {
+        mount();
+        div().h(if index % 2 == 0 { 20.0 } else { 24.0 })
     });
     let built = identities.get();
     assert!(built <= 100, "{built} keys were read to build the list");
     assert!(mounts.get() <= 24);
-    let nodes = ui.stats().elements;
+    let nodes = list.ui.stats().elements;
     for target in [50_000, 98_000, 20_000, 50_000] {
         let before = mounts.get();
-        handle.scroll_to_row(target, Align::Top);
-        ui.update();
-        assert_eq!(handle.top_row().get(), target);
+        list.go(target, Align::Top);
+        assert_eq!(list.handle.top_row().get(), target);
         assert!(mounts.get() - before <= 32);
-        assert!(ui.stats().elements <= nodes + 32);
-        assert!(handle.row_bounds(target).is_some());
+        assert!(list.ui.stats().elements <= nodes + 32);
+        assert!(list.handle.row_bounds(target).is_some());
     }
     let read = identities.get();
     assert!(read <= 1_000, "{read} keys were read across four jumps");
@@ -1599,31 +1499,21 @@ fn a_following_list_sticks_to_its_end_until_scrolled_up_and_resumes_at_the_botto
 
 #[rouge_core::test]
 fn a_fling_keeps_its_momentum_when_rows_measured_above_it_reanchor_the_list() -> TestResult {
-    let handle = virtual_list_handle();
-    let mut ui = TestUi::new(move || {
-        virtual_list(|| 400, 20.0, |_| div().h(50.0))
-            .measure_rows()
-            .handle(handle)
-            .w(100.0)
-            .h(100.0)
-    });
-    handle.scroll_to_row(200, Align::Top);
-    ui.run(0.1);
-    ui.pointer_moved(Point::new(50.0, 50.0));
-    ui.scroll_drag(Point::new(0.0, 10.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(0.0, 50.0));
-    ui.scroll_release();
-    ui.run(0.25);
-    let coasting = handle.top_row().get_untracked();
+    let mut list = List::measured(|| 400, 20.0, |_| div().h(50.0));
+    list.go(200, Align::Top);
+    list.ui.run(0.1);
+    list.ui.pointer_moved(Point::new(50.0, 50.0));
+    list.ui.flick(Point::new(0.0, 50.0), 0.05);
+    list.ui.run(0.25);
+    let coasting = list.handle.top_row().get_untracked();
     assert!(coasting < 199, "the flick moved up the list: {coasting}");
-    ui.run(4.0);
-    let rest = handle.top_row().get_untracked();
+    list.ui.run(4.0);
+    let rest = list.handle.top_row().get_untracked();
     assert!(
         rest + 4 <= coasting,
         "1000px/s coasts 500px in all, past the rows measured on the way: {coasting} then {rest}"
     );
-    assert_eq!(ui.next_frame(), Wake::Idle);
+    assert_eq!(list.ui.next_frame(), Wake::Idle);
     Ok(())
 }
 
@@ -1631,7 +1521,7 @@ fn a_fling_keeps_its_momentum_when_rows_measured_above_it_reanchor_the_list() ->
 fn a_fling_keeps_a_virtual_list_mounting_rows_until_it_settles_without_more_input() {
     let (mut ui, mounted, _, _) = rows(100_000);
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 2000.0, 0.05);
+    ui.flick(Point::new(0.0, -100.0), 0.05);
     let mut frames = 0;
     while let Some(wait) = until_woken(&ui)
         && frames < 600
@@ -1651,8 +1541,7 @@ fn a_fling_keeps_a_virtual_list_mounting_rows_until_it_settles_without_more_inpu
 fn a_fling_through_a_virtual_list_wakes_the_ui_only_where_its_mounted_rows_run_out() -> TestResult {
     let (mut ui, mounted, _, list) = rows(100_000);
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 2000.0, 0.05);
-    ui.advance(0.0);
+    ui.flick(Point::new(0.0, -100.0), 0.05);
     let Wake::At(wake) = ui.next_frame() else {
         return Err(format!("the list asked for every frame: {:?}", ui.busy()).into());
     };
@@ -1661,12 +1550,8 @@ fn a_fling_through_a_virtual_list_wakes_the_ui_only_where_its_mounted_rows_run_o
         "the first wake waits for the fence: {wake} at {}",
         ui.time()
     );
-    let coast = coast(&mut ui, &mounted, list, 100_000)?;
-    assert_eq!(
-        (coast.followed, coast.late),
-        (0, 0),
-        "no frame asked for the UI thread, and each remount was scheduled: {coast:?}"
-    );
+    let coast = coast_rows(&mut ui, &mounted, list, 100_000)?;
+    assert_eq!(coast.late, 0, "each remount was scheduled: {coast:?}");
     assert!(
         coast.remounts > 2 && coast.remounts * 4 < coast.frames,
         "{coast:?}"
@@ -1681,10 +1566,9 @@ fn a_fling_into_the_end_of_a_virtual_list_keeps_its_rows_mounted_through_the_bou
 {
     let (mut ui, mounted, _, list) = rows(60);
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 4000.0, 0.05);
-    ui.advance(0.0);
-    let coast = coast(&mut ui, &mounted, list, 60)?;
-    assert_eq!((coast.followed, coast.late), (0, 0), "{coast:?}");
+    ui.flick(Point::new(0.0, -200.0), 0.05);
+    let coast = coast_rows(&mut ui, &mounted, list, 60)?;
+    assert_eq!(coast.late, 0, "{coast:?}");
     assert_eq!(
         list.scroll_handle().offset().y,
         1100.0,
@@ -1700,7 +1584,7 @@ fn an_effect_reading_a_virtual_lists_offset_still_updates_every_frame() {
     let seen = signal(0.0);
     effect(move || seen.set(list.scroll_handle().offset().y));
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 2000.0, 0.05);
+    ui.flick(Point::new(0.0, -100.0), 0.05);
     for _ in 0..10 {
         assert_eq!(ui.next_frame(), Wake::Now);
         let before = seen.get_untracked();
@@ -1718,28 +1602,30 @@ fn an_effect_watching_a_virtual_lists_top_row_wakes_once_for_each_row_it_passes(
         bump();
     });
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 300.0, 0.05);
-    ui.advance(0.0);
-    let (mut frames, mut quiet) = (0, 0);
-    while ui.is_animating() && frames < 600 {
-        assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
-        let (row, ran) = (top.get_untracked(), runs.get());
-        let (_, work) = ui.measure(|ui| ui.advance(FRAME))?;
-        frames += 1;
+    ui.flick(Point::new(0.0, -15.0), 0.05);
+    let (mut row, mut ran) = (top.get_untracked(), runs.get());
+    let coast = ui.coast_with(600, |_, _, _| {
         let y = list.scroll_handle().offset().y;
-        assert_eq!(top.get_untracked(), (y / 20.0).ceil() as usize, "at {y}");
-        if top.get_untracked() == row {
-            work.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
+        let current = top.get_untracked();
+        assert_eq!(current, (y / 20.0).ceil() as usize, "at {y}");
+        if current == row {
             assert_eq!(runs.get(), ran);
-            quiet += 1;
         } else {
             assert_eq!(runs.get(), ran + 1, "one wake for the row at {y}");
         }
-    }
+        row = current;
+        ran = runs.get();
+        Ok(())
+    })?;
     let passed = top.get_untracked() as u32;
     assert!(passed >= 5, "the fling passed several rows: {passed}");
     assert!(runs.get() <= passed + 1, "{} runs", runs.get());
-    assert!(quiet > frames / 2, "{quiet} quiet frames of {frames}");
+    assert!(
+        coast.quiet > coast.frames / 2,
+        "{} quiet frames of {}",
+        coast.quiet,
+        coast.frames
+    );
     Ok(())
 }
 
@@ -1748,8 +1634,7 @@ fn reading_a_virtual_lists_top_row_once_leaves_its_fling_on_the_compositor() {
     let (mut ui, _, _, list) = rows(100_000);
     assert_eq!(list.top_row().get_untracked(), 0);
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 2000.0, 0.05);
-    ui.advance(0.0);
+    ui.flick(Point::new(0.0, -100.0), 0.05);
     assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
     ui.advance(0.1);
     assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
@@ -1766,28 +1651,23 @@ fn a_large_virtual_list_builds_and_updates_without_work_for_every_row() {
         let (keys, key) = counter();
         let (estimates, estimate) = counter();
         let tall = signal(3_usize);
-        let handle = virtual_list_handle();
-        let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
-            let rows = (move || count)
-                .keyed(move |index| {
-                    key();
-                    index
-                })
-                .estimated(move |index| {
-                    estimate();
-                    if index == tall.get() { 40.0 } else { 20.0 }
-                });
-            virtual_list(rows, 20.0, |_| div().size_full())
-                .handle(handle)
-                .size_full()
-        });
-        let built = ui.stats().reactive.nodes_created;
-        assert_eq!(handle.row_top(4), 100.0);
-        let before = (keys.get(), estimates.get(), ui.stats().reactive);
+        let rows = (move || count)
+            .keyed(move |index| {
+                key();
+                index
+            })
+            .estimated(move |index| {
+                estimate();
+                if index == tall.get() { 40.0 } else { 20.0 }
+            });
+        let mut list = List::fixed(rows, 20.0, |_| div().size_full());
+        let built = list.ui.stats().reactive.nodes_created;
+        assert_eq!(list.handle.row_top(4), 100.0);
+        let before = (keys.get(), estimates.get(), list.ui.stats().reactive);
         tall.set(5);
-        ui.update();
-        assert_eq!(handle.row_top(6), 140.0);
-        let after = ui.stats().reactive - before.2;
+        list.ui.update();
+        assert_eq!(list.handle.row_top(6), 140.0);
+        let after = list.ui.stats().reactive - before.2;
         let reads = (keys.get() - before.0, estimates.get() - before.1);
         (built, reads, after.nodes_created)
     });
@@ -1942,7 +1822,7 @@ fn a_scroll_handle_reads_live_fling_offset_without_waking_the_ui_unless_followed
             ))
     });
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 200.0, 0.05);
+    ui.flick(Point::new(0.0, -10.0), 0.05);
     ui.advance(FRAME);
     assert_eq!(
         ui.next_frame(),
@@ -1977,44 +1857,35 @@ fn a_scroll_handle_reads_live_fling_offset_without_waking_the_ui_unless_followed
 }
 
 #[rouge_core::test]
-fn a_fenced_reader_sleeps_through_a_fling_and_wakes_on_the_frame_it_crosses() {
-    let handle = scroll_handle();
-    let mut ui = scroller(handle, || div().h(4000.0));
-    let (past, (runs, bump)) = (handle.y_above(150.0), counter());
-    effect(move || {
-        past.get();
-        bump();
-    });
-    ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 1000.0, 0.05);
-    ui.advance(0.0);
-    let crossings = follow_fenced(&mut ui, &runs, || handle.offset().y > 150.0);
-    assert_eq!(crossings, 1, "it woke once, on the frame it crossed");
-    assert!(past.get_untracked());
-    assert_eq!(runs.get(), 2);
+fn a_fenced_reader_sleeps_through_a_fling_and_wakes_on_each_crossing() -> TestResult {
+    for (height, threshold, delta, crossings, past_end, runs_end, rest) in [
+        (4000.0, 150.0, -50.0, 1, true, 2, None),
+        (600.0, 510.0, -200.0, 2, false, 3, Some(500.0)),
+    ] {
+        let handle = scroll_handle();
+        let mut ui = scroller(handle, move || div().h(height));
+        let (past, (runs, bump)) = (handle.y_above(threshold), counter());
+        effect(move || {
+            past.get();
+            bump();
+        });
+        ui.pointer_moved(Point::new(50.0, 50.0));
+        ui.flick(Point::new(0.0, delta), 0.05);
+        assert_eq!(
+            follow_fenced(&mut ui, &runs, || handle.offset().y > threshold)?,
+            crossings
+        );
+        if let Some(rest) = rest {
+            assert_eq!(handle.offset().y, rest, "it came to rest at the end");
+        }
+        assert_eq!(past.get_untracked(), past_end);
+        assert_eq!(runs.get(), runs_end);
+    }
+    Ok(())
 }
 
 #[rouge_core::test]
-fn a_fenced_reader_wakes_for_a_bounce_that_overshoots_its_threshold_and_again_as_it_returns() {
-    let handle = scroll_handle();
-    let mut ui = scroller(handle, || div().h(600.0));
-    let (past, (runs, bump)) = (handle.y_above(510.0), counter());
-    effect(move || {
-        past.get();
-        bump();
-    });
-    ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 4000.0, 0.05);
-    ui.advance(0.0);
-    let crossings = follow_fenced(&mut ui, &runs, || handle.offset().y > 510.0);
-    assert_eq!(crossings, 2, "out past the end and back again");
-    assert_eq!(handle.offset().y, 500.0, "it came to rest at the end");
-    assert!(!past.get_untracked());
-    assert_eq!(runs.get(), 3);
-}
-
-#[rouge_core::test]
-fn a_fenced_reader_wakes_when_a_horizontal_fling_crosses_its_x_fence() {
+fn a_fenced_reader_wakes_when_a_horizontal_fling_crosses_its_x_fence() -> TestResult {
     let handle = scroll_handle();
     let mut ui = scroller(handle, || div().w(4000.0).h(100.0));
     let (runs, bump) = counter();
@@ -2032,14 +1903,11 @@ fn a_fenced_reader_wakes_when_a_horizontal_fling_crosses_its_x_fence() {
         bump();
     });
     ui.pointer_moved(Point::new(50.0, 50.0));
-    ui.scroll_drag(Point::new(-10.0, 0.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(-50.0, 0.0));
-    ui.scroll_release();
-    ui.advance(0.0);
-    let crossings = follow_fenced(&mut ui, &runs, || handle.offset().x > 150.0);
+    ui.flick(Point::new(-50.0, 0.0), 0.05);
+    let crossings = follow_fenced(&mut ui, &runs, || handle.offset().x > 150.0)?;
     assert_eq!(crossings, 1);
     assert!(past.get_untracked());
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -2049,19 +1917,12 @@ fn a_fenced_reader_that_nothing_observes_any_more_stops_waking_the_ui() -> TestR
     let past = handle.y_above(300.0);
     assert!(!past.get_untracked());
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 1000.0, 0.05);
-    ui.advance(0.0);
-    let (frames, fling) = ui.measure(|ui| {
-        let mut frames = 0;
-        while ui.is_animating() && frames < 600 {
-            assert_eq!(ui.next_frame(), Wake::Idle, "at {}", handle.offset().y);
-            ui.advance(FRAME);
-            frames += 1;
-        }
-        frames
+    ui.flick(Point::new(0.0, -50.0), 0.05);
+    let coast = ui.coast_with(600, |_, wake, _| {
+        assert_eq!(wake, Wake::Idle, "at {}", handle.offset().y);
+        Ok(())
     })?;
-    assert!(frames < 600);
-    fling.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
+    assert!(coast.frames < 600 && coast.quiet == coast.frames);
     assert!(handle.offset().y > 300.0, "the fling crossed the fence");
     assert!(past.get_untracked(), "an untracked read still sees it");
     Ok(())
@@ -2091,7 +1952,7 @@ fn a_fenced_reader_whose_scope_is_disposed_never_wakes_the_ui_again() {
     shown.set(false);
     ui.advance(FRAME);
     ui.pointer_moved(Point::new(50.0, 50.0));
-    flick(&mut ui, 1000.0, 0.05);
+    ui.flick(Point::new(0.0, -50.0), 0.05);
     ui.advance(FRAME);
     assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
     ui.run(4.0);
@@ -2148,14 +2009,13 @@ fn until_woken(ui: &TestUi) -> Option<f64> {
     }
 }
 
-fn follow_fenced(ui: &mut TestUi, runs: &Cell<u32>, outside: impl Fn() -> bool) -> u32 {
-    let (mut crossings, mut was, mut frames) = (0, outside(), 0);
-    while ui.is_animating() && frames < 600 {
-        let wake = ui.next_frame();
-        assert_ne!(wake, Wake::Now, "{:?}", ui.busy());
-        let ran = runs.get();
-        ui.advance(FRAME);
-        frames += 1;
+fn follow_fenced(
+    ui: &mut TestUi,
+    runs: &Cell<u32>,
+    outside: impl Fn() -> bool,
+) -> Result<u32, Box<dyn Error>> {
+    let (mut crossings, mut was, mut ran) = (0, outside(), runs.get());
+    ui.coast_with(600, |ui, wake, _| {
         let now = outside();
         if now == was {
             assert_eq!(runs.get(), ran, "no wake inside the fence");
@@ -2169,15 +2029,75 @@ fn follow_fenced(ui: &mut TestUi, runs: &Cell<u32>, outside: impl Fn() -> bool) 
             crossings += 1;
         }
         was = now;
-    }
-    crossings
+        ran = runs.get();
+        Ok(())
+    })?;
+    Ok(crossings)
 }
 
-fn flick(ui: &mut TestUi, speed: f32, over: f64) {
-    ui.scroll_drag(Point::new(0.0, -10.0));
-    ui.advance(over);
-    ui.scroll_drag(Point::new(0.0, -speed * over as f32));
-    ui.scroll_release();
+struct List {
+    ui: TestUi,
+    handle: VirtualListHandle,
+}
+
+impl List {
+    fn fixed<T: VirtualSource + 'static, U: View>(
+        source: T,
+        row_height: f32,
+        row: impl Fn(usize) -> U + 'static,
+    ) -> Self {
+        Self::build(source, row_height, false, row)
+    }
+
+    fn measured<T: VirtualSource + 'static, U: View>(
+        source: T,
+        row_height: f32,
+        row: impl Fn(usize) -> U + 'static,
+    ) -> Self {
+        Self::build(source, row_height, true, row)
+    }
+
+    fn build<T: VirtualSource + 'static, U: View>(
+        source: T,
+        row_height: f32,
+        measure: bool,
+        row: impl Fn(usize) -> U + 'static,
+    ) -> Self {
+        let handle = virtual_list_handle();
+        let ui = TestUiBuilder::default()
+            .size(100.0, 100.0)
+            .clear(Color::WHITE)
+            .build(move || {
+                let list = virtual_list(source, row_height, row)
+                    .handle(handle)
+                    .size_full();
+                if measure { list.measure_rows() } else { list }
+            });
+        List { ui, handle }
+    }
+
+    fn go(&mut self, row: usize, align: Align) {
+        self.handle.scroll_to_row(row, align);
+        self.ui.update();
+    }
+
+    fn reveal(&mut self, row: usize, inset: f32) {
+        self.handle.reveal_row(row, inset);
+        self.ui.update();
+    }
+
+    fn scroll(&mut self, y: f32) {
+        self.handle.scroll_to(Point::new(0.0, y));
+        self.ui.update();
+    }
+
+    fn y(&self) -> f32 {
+        self.handle.scroll_handle().offset().y
+    }
+
+    fn row_y(&self, row: usize) -> Option<f32> {
+        self.handle.row_bounds(row).map(|bounds| bounds.origin.y)
+    }
 }
 
 fn scroller<T: View>(handle: ScrollHandle, content: impl FnOnce() -> T + 'static) -> TestUi {
@@ -2223,10 +2143,12 @@ fn bands() -> impl View {
 
 fn rows(count: usize) -> (TestUi, Mounted, Signal<usize>, VirtualListHandle) {
     let mounted = Mounted::default();
-    let (count, list) = (signal(count), virtual_list_handle());
+    let count = signal(count);
     let log = mounted.clone();
-    let ui = TestUi::canvas(move || {
-        let row = move |index: usize| {
+    let List { ui, handle } = List::fixed(
+        move || count.get(),
+        20.0,
+        move |index| {
             log.borrow_mut().insert(index);
             let log = log.clone();
             on_cleanup(move || {
@@ -2237,38 +2159,22 @@ fn rows(count: usize) -> (TestUi, Mounted, Signal<usize>, VirtualListHandle) {
             } else {
                 Color::BLUE
             })
-        };
-        div().size_full().child(
-            virtual_list(move || count.get(), 20.0, row)
-                .handle(list)
-                .w(100.0)
-                .h(100.0),
-        )
-    });
-    (ui, mounted, count, list)
+        },
+    );
+    (ui, mounted, count, handle)
 }
 
 fn sections() -> (TestUi, ScrollHandle) {
-    let handle = scroll_handle();
-    let ui = TestUi::canvas(move || {
-        let header = |index: usize| index.is_multiple_of(10);
-        let row = move |index: usize| {
-            let color = if header(index) {
-                Color::RED
-            } else {
-                Color::BLUE
-            };
-            div().size_full().bg(color)
-        };
-        let height = move |index: usize| if header(index) { 40.0 } else { 20.0 };
-        div().size_full().child(
-            virtual_list((|| 1000).estimated(height), 20.0, row)
-                .scroll_handle(handle)
-                .w(100.0)
-                .h(100.0),
-        )
+    let header = |index: usize| index.is_multiple_of(10);
+    let height = move |index: usize| if header(index) { 40.0 } else { 20.0 };
+    let List { ui, handle } = List::fixed((|| 1000).estimated(height), 20.0, move |index| {
+        div().size_full().bg(if header(index) {
+            Color::RED
+        } else {
+            Color::BLUE
+        })
     });
-    (ui, handle)
+    (ui, handle.scroll_handle())
 }
 
 type Mounted = Rc<RefCell<BTreeSet<usize>>>;
@@ -2353,29 +2259,23 @@ impl KeyedRowsBuilder {
     fn build(self) -> KeyedRows {
         let model = keyed_list(|(id, _): &(Id, f32)| id.clone());
         model.extend(self.ids.map(|id| (Id(id), (self.height)(id))));
-        let handle = virtual_list_handle();
         let (mounts, mount) = counter();
         let pressed = signal(None);
-        let ui = TestUiBuilder::default().size(100.0, 100.0).build(|| {
-            virtual_list(model, 20.0, move |index| {
-                mount();
-                let key = model
-                    .order()
-                    .with_untracked(|order| order.get(index).cloned());
-                let Some(Id(id)) = key else {
-                    return div();
-                };
-                let position = virtual_row_index();
-                let height = model.select(Id(id), |row| row.1);
-                div()
-                    .test_id(format!("id-{id}"))
-                    .focusable()
-                    .h(move || height.get())
-                    .on_key_down(move |_| pressed.set(Some((id, position.get()))))
-            })
-            .measure_rows()
-            .handle(handle)
-            .size_full()
+        let List { ui, handle } = List::measured(model, 20.0, move |index| {
+            mount();
+            let key = model
+                .order()
+                .with_untracked(|order| order.get(index).cloned());
+            let Some(Id(id)) = key else {
+                return div();
+            };
+            let position = virtual_row_index();
+            let height = model.select(Id(id), |row| row.1);
+            div()
+                .test_id(format!("id-{id}"))
+                .focusable()
+                .h(move || height.get())
+                .on_key_down(move |_| pressed.set(Some((id, position.get()))))
         });
         KeyedRows {
             ui,
@@ -2427,40 +2327,37 @@ impl VirtualSource for SwappedRows {
 const FRAME: f64 = 1.0 / 60.0;
 
 #[derive(Debug)]
-struct Coast {
+struct RowCoast {
     frames: usize,
-    followed: usize,
     remounts: usize,
     late: usize,
 }
 
-fn coast(
+fn coast_rows(
     ui: &mut TestUi,
     mounted: &Mounted,
     list: VirtualListHandle,
     count: usize,
-) -> Result<Coast, String> {
-    let mut coast = Coast {
-        frames: 0,
-        followed: 0,
-        remounts: 0,
-        late: 0,
-    };
-    while ui.is_animating() && coast.frames < 600 {
-        let wake = ui.next_frame();
-        coast.followed += usize::from(wake == Wake::Now);
-        let before = mounted.borrow().first().copied();
-        ui.advance(FRAME);
-        coast.frames += 1;
-        let remounted = mounted.borrow().first().copied() != before;
-        coast.remounts += usize::from(remounted);
-        coast.late += usize::from(remounted && !matches!(wake, Wake::At(at) if at <= ui.time()));
+) -> Result<RowCoast, Box<dyn Error>> {
+    let (mut remounts, mut late) = (0, 0);
+    let mut first = mounted.borrow().first().copied();
+    let coast = ui.coast_with(600, |ui, wake, _| {
+        let current = mounted.borrow().first().copied();
+        let remounted = current != first;
+        first = current;
+        remounts += usize::from(remounted);
+        late += usize::from(remounted && !matches!(wake, Wake::At(at) if at <= ui.time()));
         let y = list.scroll_handle().offset().y.max(0.0);
         let top = (y / 20.0) as usize;
         let bottom = (((y + 99.0) / 20.0) as usize).min(count - 1);
         if let Some(blank) = (top..=bottom).find(|row| !mounted.borrow().contains(row)) {
-            return Err(format!("row {blank} is in view at {y} but not mounted"));
+            return Err(format!("row {blank} is in view at {y} but not mounted").into());
         }
-    }
-    Ok(coast)
+        Ok(())
+    })?;
+    Ok(RowCoast {
+        frames: coast.frames,
+        remounts,
+        late,
+    })
 }

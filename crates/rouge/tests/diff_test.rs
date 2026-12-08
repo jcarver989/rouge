@@ -2,7 +2,6 @@
 
 use crate::shared::diff::{Patch, SAMPLE, Tone, diff_view};
 use rouge::core::MemoryClipboard;
-use rouge::core::Wake;
 use rouge::core::testing::{TestResult, TestUi, TestUiBuilder};
 use rouge::prelude::*;
 use std::fmt::{Error as FormatError, Write};
@@ -77,25 +76,20 @@ fn sticky_header_is_pushed_by_the_next_file_and_collapse_keeps_navigation_live()
 fn a_fling_within_a_file_wakes_the_review_only_where_what_it_shows_changes() -> TestResult {
     let mut ui = review(&patch()?);
     ui.hover_on("diff-scroll")?;
-    ui.scroll_drag(Point::new(0.0, -10.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(0.0, -40.0));
-    ui.scroll_release();
-    ui.advance(0.0);
-    let (mut frames, mut quiet) = (0, 0);
-    while ui.is_animating() && frames < 600 {
-        let wake = ui.next_frame();
-        assert_ne!(wake, Wake::Now, "{:?}", ui.busy());
-        let (_, work) = ui.measure(|ui| ui.advance(1.0 / 60.0))?;
-        frames += 1;
-        if wake == Wake::Idle || matches!(wake, Wake::At(at) if at > ui.time()) {
-            work.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
-            quiet += 1;
-        }
-    }
+    ui.flick(Point::new(0.0, -40.0), 0.05);
+    let coast = ui.coast(600)?;
     assert!(ui.bounds_of("diff-sticky-file-0").is_some());
-    assert!(frames > 30, "the fling coasted for {frames} frames");
-    assert!(quiet * 2 > frames, "{quiet} quiet frames of {frames}");
+    assert!(
+        coast.frames > 30,
+        "the fling coasted for {} frames",
+        coast.frames
+    );
+    assert!(
+        coast.quiet * 2 > coast.frames,
+        "{} quiet frames of {}",
+        coast.quiet,
+        coast.frames
+    );
     Ok(())
 }
 

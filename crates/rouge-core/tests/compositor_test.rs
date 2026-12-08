@@ -1,4 +1,4 @@
-use crate::common::{Stage, StageBuilder, WINDOW};
+use crate::common::{Stage, StageBuilder, WINDOW, spin};
 use rouge_core::testing::{
     BLUE, GREEN, LINEAR, RED, TestResult, TestUi, TestUiBuilder, WHITE, assert_near,
 };
@@ -993,10 +993,7 @@ fn flinging_a_scroller_of_promoted_rows_emits_nothing_and_does_no_layout_or_pain
     });
     ui.draw()?;
     ui.pointer_moved(Point::new(50.0, 50.0));
-    ui.scroll_drag(Point::new(0.0, -40.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(0.0, -40.0));
-    ui.scroll_release();
+    ui.flick(Point::new(0.0, -40.0), 0.05);
     ui.draw()?;
     let before = ui.render()?;
     for _ in 0..5 {
@@ -1287,11 +1284,7 @@ fn page() -> Result<(Stage, Page), Box<dyn Error>> {
 
             let rows = (0..ROWS).map(move |index| {
                 let is_last = index == ROWS - 1;
-                let spin = Keyframes::new()
-                    .at(0.0, |pose| pose.rotate(0.0))
-                    .at(1.0, |pose| pose.rotate(360.0))
-                    .duration(1.0)
-                    .repeat();
+                let spin = spin().duration(1.0).repeat();
                 let base = div()
                     .absolute()
                     .left(0.0)

@@ -1,7 +1,7 @@
-use rouge_core::testing::{TestResult, TestUi, counter};
+use rouge_core::testing::{LINEAR, TestResult, TestUi, counter};
 use rouge_core::{
-    Anchor, Keyframes, Point, Rect, RectFence, Size, SpanFence, Styled, Ui, Wake, anchor, div,
-    overlay, scroll, show,
+    Anchor, Color, Keyframes, Motion, Point, Rect, RectFence, Size, SpanFence, Styled, Ui, Wake,
+    anchor, div, motion, overlay, scroll, show,
 };
 use rouge_reactive::{effect, signal};
 use std::time::{Duration, Instant};
@@ -123,27 +123,22 @@ fn a_fenced_anchor_reader_sleeps_through_a_fling_until_its_origin_leaves_the_fen
         bump();
     });
     ui.pointer_moved(Point::new(50.0, 50.0));
-    ui.scroll_drag(Point::new(0.0, -10.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(0.0, -50.0));
-    ui.scroll_release();
-    ui.advance(0.0);
-    let (mut crossings, mut frames) = (0, 0);
-    while ui.is_animating() && frames < 600 {
-        let wake = ui.next_frame();
-        assert_ne!(wake, Wake::Now, "{:?}", ui.busy());
-        let (ran, was) = (runs.get(), spot.bounds().origin.y < 50.0);
-        ui.advance(1.0 / 60.0);
+    ui.flick(Point::new(0.0, -50.0), 0.05);
+    let (mut crossings, mut ran, mut was) = (0, runs.get(), spot.bounds().origin.y < 50.0);
+    ui.coast_with(600, |ui, wake, _| {
         assert_eq!(spot.bounds().size, Size::new(20.0, 20.0));
-        frames += 1;
-        if (spot.bounds().origin.y < 50.0) == was {
+        let now = spot.bounds().origin.y < 50.0;
+        if now == was {
             assert_eq!(runs.get(), ran, "no wake inside the fence");
         } else {
             assert_eq!(runs.get(), ran + 1, "one wake on the crossing frame");
             assert!(matches!(wake, Wake::At(at) if at <= ui.time()), "{wake:?}");
             crossings += 1;
         }
-    }
+        ran = runs.get();
+        was = now;
+        Ok(())
+    })?;
     assert_eq!(crossings, 1);
     assert!(high.get_untracked());
     Ok(())
@@ -238,6 +233,157 @@ fn unmounting_an_anchor_clears_its_snapshot_without_publishing_a_new_placement()
     );
     assert_eq!(spot.bounds(), Rect::ZERO);
     Ok(())
+}
+
+#[rouge_core::test]
+fn hit_testing_and_anchors_sample_a_running_animation_at_the_same_instant() -> TestResult {
+    let (target, slot) = (anchor(), signal(None));
+    let mut ui = Ui::new(Size::new(400.0, 100.0), move || {
+        let x = motion(0.0);
+        slot.set(Some(x));
+        let mover = div().size(40.0).bg(Color::RED).translate_x(x);
+        div().size_full().child(mover.anchor(target))
+    });
+    let x: Motion = slot.get_untracked().ok_or("the root was built")?;
+    ui.update();
+    drop(x.animate_to(1000.0, LINEAR));
+    ui.update();
+    let later = Duration::from_secs_f64(ui.time() + 0.25);
+    ui.set_epoch(
+        Instant::now()
+            .checked_sub(later)
+            .ok_or("the epoch underflowed")?,
+    );
+
+    let bounds = target.bounds();
+    assert!(
+        bounds.origin.x > 200.0,
+        "a quarter of a second has passed since the last frame: {bounds:?}"
+    );
+    let hit = ui
+        .bounds_at(bounds.center())
+        .ok_or("the point is in the window")?;
+    assert!(
+        (hit.origin.x - bounds.origin.x).abs() < 4.0
+            && (hit.size.width - bounds.size.width).abs() < 0.01,
+        "the hit test finds the box where the anchor sees it: {hit:?} vs {bounds:?}"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn tracked_bounds_riding_on_a_looping_slide_follow_only_while_mounted_and_observed() {
+    let (shown, watching, target, seen) =
+        (signal(true), signal(false), anchor(), signal(Rect::ZERO));
+    let mut ui = TestUi::new(move || {
+        effect(move || {
+            if watching.get() {
+                seen.set(target.bounds());
+            }
+        });
+        div().size(40.0).animate(slide()).child(show(
+            move || shown.get(),
+            move || div().size(10.0).anchor(target),
+        ))
+    });
+    ui.update_at(0.0);
+    assert_eq!(
+        ui.next_frame(),
+        Wake::Idle,
+        "unobserved bounds do not follow"
+    );
+
+    watching.set(true);
+    ui.update_at(0.1);
+    assert_eq!(ui.next_frame(), Wake::Now, "observed bounds follow");
+    ui.update_at(0.5);
+    assert_eq!(
+        seen.get_untracked().origin.x,
+        20.0,
+        "and are published as it runs"
+    );
+
+    watching.set(false);
+    ui.update_at(0.6);
+    assert_eq!(
+        ui.next_frame(),
+        Wake::Idle,
+        "dropping the observer stops following"
+    );
+
+    watching.set(true);
+    shown.set(false);
+    ui.update_at(0.7);
+    assert_eq!(ui.next_frame(), Wake::Idle, "unmounting stops following");
+
+    shown.set(true);
+    ui.update_at(0.8);
+    assert_eq!(
+        ui.next_frame(),
+        Wake::Now,
+        "a newly mounted observed tracker resumes following"
+    );
+}
+
+#[rouge_core::test]
+fn a_size_or_layout_observer_does_not_follow_a_moving_parent() {
+    let target = anchor();
+    let (measured, layout) = (signal(Size::ZERO), signal(Rect::ZERO));
+    let mut ui = TestUi::new(move || {
+        effect(move || {
+            measured.set(target.size());
+            layout.set(target.layout());
+        });
+        div()
+            .size(40.0)
+            .animate(slide())
+            .child(div().size(10.0).anchor(target))
+    });
+    ui.update_at(0.0);
+    assert_eq!(measured.get_untracked(), Size::new(10.0, 10.0));
+    assert_eq!(layout.get_untracked(), Rect::new(0.0, 0.0, 10.0, 10.0));
+    assert_eq!(
+        ui.next_frame(),
+        Wake::Idle,
+        "a transform cannot change a size or layout rect"
+    );
+}
+
+#[rouge_core::test]
+fn an_anchor_reads_live_bounds_on_demand_without_waking_the_ui_during_animation() {
+    let (target, seen) = (anchor(), signal(Rect::ZERO));
+    let mut ui = TestUi::new(move || {
+        div().size(40.0).animate(slide()).child(
+            div()
+                .test_id("item")
+                .focusable()
+                .size(10.0)
+                .anchor(target)
+                .on_key_down(move |_| seen.set(target.bounds())),
+        )
+    });
+    ui.update_at(0.0);
+    assert_eq!(ui.next_frame(), Wake::Idle);
+    assert_eq!(target.bounds().origin.x, 0.0);
+    ui.click(Point::new(5.0, 5.0));
+    ui.update_at(0.5);
+    assert_eq!(
+        ui.next_frame(),
+        Wake::Idle,
+        "animation stays on the compositor without tracked readers"
+    );
+    assert_eq!(
+        target.bounds().origin.x,
+        20.0,
+        "direct reads sample the live layer pose"
+    );
+    ui.press("enter");
+    assert_eq!(
+        seen.get_untracked().origin.x,
+        20.0,
+        "keyboard handlers see live bounds without polling or hooks"
+    );
+    assert_eq!(ui.next_frame(), Wake::Idle);
 }
 
 fn slide() -> Keyframes {

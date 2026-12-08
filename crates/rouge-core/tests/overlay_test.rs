@@ -1,3 +1,4 @@
+use crate::common::below;
 use rouge_core::testing::TestResult;
 use rouge_core::{Placed, Placement, Point, Rect, RectFence, Size};
 
@@ -139,10 +140,6 @@ const SIDES: [Placement; 4] = [
     Placement::Right,
     Placement::Left,
 ];
-
-fn below(target: Rect) -> Placed {
-    Placement::Below.solve(target, PANEL, WINDOW, GAP, &[])
-}
 
 fn grid(area: Rect, dx: f32, dy: f32) -> impl Iterator<Item = Point> {
     let columns = (area.size.width / dx) as usize;

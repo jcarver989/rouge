@@ -35,11 +35,11 @@ fn a_chip_toggles_its_filter_counts_and_offers_a_touch_target() -> TestResult {
 
 #[rouge_core::test]
 fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
-    let (mut ui, handle) = component_test()
+    let handle = scroll_handle();
+    let mut ui = component_test()
         .size(320.0, 200.0)
         .input(InputKind::Touch)
-        .build_with(|| {
-            let handle = scroll_handle();
+        .build(move || {
             let chips = [
                 "All",
                 "Unread",
@@ -49,14 +49,11 @@ fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
                 "Drafts",
             ]
             .map(|label| chip(label.to_owned()).test_id(label));
-            (
-                div().flex().col().size_full().child(
-                    chip_row()
-                        .children(chips)
-                        .scroll_handle(handle)
-                        .test_id("row"),
-                ),
-                handle,
+            div().flex().col().size_full().child(
+                chip_row()
+                    .children(chips)
+                    .scroll_handle(handle)
+                    .test_id("row"),
             )
         });
     ui.run(0.5);

@@ -1,6 +1,6 @@
 use crate::common::handheld_test;
 use rouge_core::access::{Action, Role, Toggled};
-use rouge_core::testing::{TestError, TestResult, TestUi, assert_near, counter};
+use rouge_core::testing::{TestError, TestResult, TestUi, TestUiBuilder, assert_near, counter};
 use rouge_core::{
     AnyView, Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Size,
     Styled, Theme, UiPalette, View, div, show, text, view,
@@ -9,6 +9,8 @@ use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::{Hold, ICON_BUTTON_SIZE, PRESS_SCALE, UNIT};
 use rouge_widgets::*;
+use std::cell::Cell;
+use std::rc::Rc;
 
 #[rouge_core::test]
 fn idle_controls_cost_no_reactive_nodes_and_no_layers() -> TestResult {
@@ -96,21 +98,29 @@ fn inherited_icon_repaints_on_hover_without_reactive_work() -> TestResult {
 }
 
 #[rouge_core::test]
-fn unchecked_checkboxes_hold_no_layer_for_their_hidden_marks() -> TestResult {
+fn unchecked_checkboxes_hold_no_layer_and_grow_their_mark_without_remounting() -> TestResult {
+    let states: Vec<_> = (0..20).map(|_| signal(false)).collect();
+    let built = states.clone();
     let mut ui = component_test().size(400.0, 700.0).build(move || {
-        let boxes = (0..20).map(|index| {
-            checkbox(signal(CheckState::Unchecked))
+        let boxes = built.iter().enumerate().map(|(index, checked)| {
+            checkbox(*checked)
                 .access_label(format!("Option {index}"))
                 .test_id(format!("box-{index}"))
         });
         div().flex().col().children(boxes)
     });
     assert_eq!(ui.stats().layers, 1);
+    let created = ui.stats().elements_created;
     ui.click_on("box-3")?;
+    assert!(states[3].get());
+    ui.advance(0.0);
+    assert!(ui.is_animating(), "the tick animates in");
     ui.run(0.05);
     assert_eq!(ui.stats().layers, 2, "the mark lifts while it grows in");
     ui.wait_for_idle()?;
     assert_eq!(ui.stats().layers, 1);
+    assert_eq!(ui.compositor_frames(1.0)?, 0);
+    assert_eq!(ui.stats().elements_created, created, "no remount");
     assert_eq!(
         ui.access_node(Role::CheckBox, "Option 3")?.toggled,
         Some(Toggled::True)
@@ -500,23 +510,6 @@ fn an_icon_button_shrinks_while_pressed_and_takes_an_accent_focus_border() -> Te
     ui.run(0.5);
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     assert_near(ui.pixel(x - 1, y)?, accent, "focus border");
-    Ok(())
-}
-
-#[rouge_core::test]
-fn a_checkbox_mark_grows_in_and_then_idles() -> TestResult {
-    let checked = signal(false);
-    let mut ui = component_test().size(120.0, 120.0).build(move || {
-        view! { <div p=20.0 flex><checkbox test_id="check" checked/></div> }
-    });
-    let created = ui.stats().elements_created;
-    ui.click_on("check")?;
-    assert!(checked.get());
-    ui.advance(0.0);
-    assert!(ui.is_animating(), "the tick animates in");
-    ui.run(1.0);
-    assert_eq!(ui.compositor_frames(1.0)?, 0);
-    assert_eq!(ui.stats().elements_created, created, "no remount");
     Ok(())
 }
 
@@ -1012,28 +1005,12 @@ fn a_button_takes_the_touch_size_from_the_presentation_unless_sized_explicitly()
 
 #[rouge_core::test]
 fn modal_covers_the_window_traps_focus_and_dismisses() -> TestResult {
-    let open = signal(true);
-    let (behind, hit_behind) = counter();
-    let (confirmed, confirm) = counter();
-    let mut ui = component_test().size(600.0, 400.0).build(move || {
-        let dialog = move || {
-            let confirm = confirm.clone();
-            view! {
-                <modal open=open test_id="dialog" title="Confirm">
-                    <div flex gap=8.0>
-                        <button test_id="cancel" label="Cancel" on_click={move || open.set(false)}/>
-                        <button test_id="ok" label="OK" on_click={confirm.clone()}/>
-                    </div>
-                </modal>
-            }
-        };
-        view! {
-            <div size_full>
-                <div absolute left=0.0 top=350.0 size=40.0 on_click={move |_| hit_behind()}/>
-                {dialog()}
-            </div>
-        }
-    });
+    let ModalFixture {
+        mut ui,
+        open,
+        confirmed,
+        behind,
+    } = modal_test(component_test().size(600.0, 400.0), true);
     ui.run(0.6);
     assert_ne!(
         ui.pixel(590, 390)?,
@@ -1069,15 +1046,7 @@ fn modal_covers_the_window_traps_focus_and_dismisses() -> TestResult {
 
 #[rouge_core::test]
 fn a_modal_scales_and_fades_in_then_idles() -> TestResult {
-    let open = signal(false);
-    let mut ui = component_test().size(600.0, 400.0).build(move || {
-        let dialog = move || view! { <modal open=open test_id="dialog" title="Confirm"><div h=40.0/></modal> };
-        view! {
-            <div size_full>
-                {dialog()}
-            </div>
-        }
-    });
+    let ModalFixture { mut ui, open, .. } = modal_test(component_test().size(600.0, 400.0), false);
     let page = ui.pixel(590, 390)?;
     open.set(true);
     ui.advance(0.0);
@@ -1103,14 +1072,7 @@ fn a_modal_scales_and_fades_in_then_idles() -> TestResult {
 
 #[rouge_core::test]
 fn a_modal_fades_out_before_it_leaves() -> TestResult {
-    let open = signal(true);
-    let mut ui = component_test().size(600.0, 400.0).build(move || {
-        view! {
-            <div size_full>
-                <modal open=open test_id="dialog" title="Confirm"><div h=40.0/></modal>
-            </div>
-        }
-    });
+    let ModalFixture { mut ui, open, .. } = modal_test(component_test().size(600.0, 400.0), true);
     ui.run(1.0);
     let dimmed = ui.pixel(590, 390)?;
     open.set(false);
@@ -1131,18 +1093,12 @@ fn a_modal_fades_out_before_it_leaves() -> TestResult {
 #[rouge_core::test]
 fn an_open_modal_turns_into_a_sheet_and_back_as_the_window_crosses_the_compact_width() -> TestResult
 {
-    let open = signal(true);
-    let (confirmed, confirm) = counter();
-    let mut ui = component_test().size(600.0, 400.0).build(move || {
-        let confirm = confirm.clone();
-        view! {
-            <div size_full>
-                <modal open=open test_id="dialog" title="Confirm">
-                    <button test_id="ok" label="OK" on_click={confirm.clone()}/>
-                </modal>
-            </div>
-        }
-    });
+    let ModalFixture {
+        mut ui,
+        open,
+        confirmed,
+        ..
+    } = modal_test(component_test().size(600.0, 400.0), true);
     ui.run(1.0);
     let dialog = ui.rect_of("dialog")?;
     assert!(
@@ -1168,23 +1124,12 @@ fn an_open_modal_turns_into_a_sheet_and_back_as_the_window_crosses_the_compact_w
 
 #[rouge_core::test]
 fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
-    let open = signal(true);
-    let (confirmed, confirm) = counter();
-    let mut ui = handheld_test().build(move || {
-        let dialog = move || {
-            let confirm = confirm.clone();
-            view! {
-                <modal open=open test_id="dialog" title="Confirm">
-                    <button test_id="ok" label="OK" on_click={confirm.clone()}/>
-                </modal>
-            }
-        };
-        view! {
-            <div size_full>
-                {dialog()}
-            </div>
-        }
-    });
+    let ModalFixture {
+        mut ui,
+        open,
+        confirmed,
+        ..
+    } = modal_test(handheld_test(), true);
     ui.run(2.0);
     let sheet = ui.rect_of("dialog")?;
     assert_eq!(
@@ -1263,4 +1208,37 @@ fn wide(variant: ButtonVariant) -> TestUi {
 
 fn edge_row(at: Rect) -> u32 {
     (at.origin.y + 8.0) as u32
+}
+
+struct ModalFixture {
+    ui: TestUi,
+    open: Signal<bool>,
+    confirmed: Rc<Cell<u32>>,
+    behind: Rc<Cell<u32>>,
+}
+
+fn modal_test(builder: TestUiBuilder, initial: bool) -> ModalFixture {
+    let open = signal(initial);
+    let (behind, hit_behind) = counter();
+    let (confirmed, confirm) = counter();
+    let ui = builder.build(move || {
+        let confirm = confirm.clone();
+        view! {
+            <div size_full>
+                <div absolute left=0.0 top=350.0 size=40.0 on_click={move |_| hit_behind()}/>
+                <modal open=open test_id="dialog" title="Confirm">
+                    <div flex gap=8.0>
+                        <button test_id="cancel" label="Cancel" on_click={move || open.set(false)}/>
+                        <button test_id="ok" label="OK" on_click={confirm.clone()}/>
+                    </div>
+                </modal>
+            </div>
+        }
+    });
+    ModalFixture {
+        ui,
+        open,
+        confirmed,
+        behind,
+    }
 }

@@ -1,7 +1,6 @@
+use crate::common::below;
 use rouge_core::testing::{RED, TestResult, TestUiBuilder, WHITE};
-use rouge_core::{
-    Color, Placed, Placement, Point, Pose, Rect, Size, Styled, Tween, anchor, div, scroll, show,
-};
+use rouge_core::{Color, Point, Pose, Rect, Size, Styled, Tween, anchor, div, scroll, show};
 use rouge_reactive::signal;
 
 #[rouge_core::test]
@@ -34,10 +33,7 @@ fn a_follower_rides_its_leaders_fling_in_lockstep_on_the_replica() -> TestResult
             div().size_full().child(scroller).child(follower)
         });
     ui.pointer_moved(Point::new(100.0, 150.0));
-    ui.scroll_drag(Point::new(0.0, -30.0));
-    ui.advance(0.02);
-    ui.scroll_drag(Point::new(0.0, -30.0));
-    ui.scroll_release();
+    ui.flick(Point::new(0.0, -30.0), 0.02);
     let start = ui.rect_of("follower")?.origin.y;
     for step in 0..5 {
         if step > 0 {
@@ -206,7 +202,3 @@ const WINDOW: Size = Size::new(200.0, 300.0);
 const PANEL: Size = Size::new(80.0, 60.0);
 const LEADER: Rect = Rect::new(20.0, 250.0, 60.0, 20.0);
 const TARGET: Rect = Rect::new(40.0, 100.0, 60.0, 20.0);
-
-fn below(target: Rect) -> Placed {
-    Placement::Below.solve(target, PANEL, WINDOW, 4.0, &[])
-}

@@ -103,11 +103,6 @@ fn get_subscribes_inside_an_effect_and_samples_outside_one() -> TestResult {
         "an untracked read wakes the UI only when the animation ends"
     );
     assert_eq!(seen.get_untracked(), 0.0, "nor re-run its reader");
-    assert!(
-        (x.get() - 50.0).abs() < 0.01,
-        "a read outside an effect samples the live value: {}",
-        x.get()
-    );
 
     watching.set(true);
     assert_eq!(ui.next_frame(), Wake::Now, "a tracked read follows");

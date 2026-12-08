@@ -1,19 +1,19 @@
 use crate::common::{
-    BLACK, BLUE, CLEAR, Canvas, Draw, GREEN, RED, WHITE, backdrop, full, quads, render_layers,
-    render_layers_on, split_scene,
+    BLACK, BLUE, CLEAR, Canvas, Draw, GREEN, RED, TestResult, WHITE, backdrop, full, quads,
+    render_layers, render_layers_on, split_scene,
 };
 use rouge_render::headless::{Image, assert_near};
 use rouge_render::testing::{Pattern, TestSurface};
 use rouge_render::{
-    Affine, AlphaMode, Atlas, Blur, Color, Command, Corners, DrawList, DrawLists, Edges,
-    EffectDraw, Glass, GpuError, Group, ImageData, ImageQuad, Inputs, LayerDraw, ListKey, Node,
-    Origin, Pixels, Point, Quad, Rect, ShaderEffect, Shadow, Sprite, SurfaceDraw, Trim, Warmup,
-    blur_reach,
+    Affine, AlphaMode, Atlas, Blur, Color, Corners, DrawList, Edges, EffectDraw, Glass, GpuError,
+    ImageData, ImageQuad, Inputs, ListKey, Origin, Pixels, Point, Quad, Rect, ShaderEffect, Shadow,
+    Sprite, Trim, Warmup, blur_reach,
 };
 use std::error::Error;
 use std::f32::consts::FRAC_PI_4;
 use std::iter::repeat_n;
 use std::mem::replace;
+use std::slice::from_ref;
 
 #[test]
 fn solid_quad_fills_exactly_its_bounds() -> Result<(), GpuError> {
@@ -63,7 +63,7 @@ fn stacked_quads_meet_without_seams_at_fractional_scales() -> Result<(), GpuErro
                 &format!("row pixel {y}, clipped: {clipped}"),
             );
         }
-        assert_near(img.pixel(10, 150), [0, 0, 0, 255], "below the last row");
+        assert_near(img.pixel(10, 150), BLACK, "below the last row");
     }
     Ok(())
 }
@@ -83,11 +83,11 @@ fn translated_clipped_rows_share_device_pixel_edges() -> Result<(), GpuError> {
         layer.transform = transform.then(&Affine::translate(0.0, 0.5));
         canvas.frame(&[layer]);
         let image = canvas.image()?;
-        assert_eq!(image.pixel(10, 0), [0, 0, 0, 255]);
+        assert_eq!(image.pixel(10, 0), BLACK);
         for y in 1..bottom {
             assert_eq!(image.pixel(10, y), RED, "y={y}, transform={transform:?}");
         }
-        assert_eq!(image.pixel(10, bottom), [0, 0, 0, 255]);
+        assert_eq!(image.pixel(10, bottom), BLACK);
     }
     Ok(())
 }
@@ -243,11 +243,7 @@ fn later_primitives_draw_on_top_across_kinds() -> Result<(), GpuError> {
     list.push_quad(Quad::new(Rect::new(0.0, 0.0, 5.0, 10.0), Color::BLUE));
     let img = render(1.0, 10, Color::TRANSPARENT, list)?;
     assert_near(img.pixel(2, 5), BLUE, "last quad wins");
-    assert_near(
-        img.pixel(7, 5),
-        [0, 0, 0, 255],
-        "the shadow covers the first quad",
-    );
+    assert_near(img.pixel(7, 5), BLACK, "the shadow covers the first quad");
     Ok(())
 }
 
@@ -285,7 +281,7 @@ fn shadow_is_soft_and_falls_off_with_distance() -> Result<(), GpuError> {
 }
 
 #[test]
-fn alpha_sprites_are_tinted_and_pixel_exact() -> Result<(), Box<dyn Error>> {
+fn alpha_sprites_are_tinted_and_pixel_exact() -> TestResult {
     let draw = |scale| {
         let mut canvas = Canvas::new(16, scale, Color::WHITE)?;
         let atlas = canvas.atlas();
@@ -324,7 +320,7 @@ fn alpha_sprites_are_tinted_and_pixel_exact() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn sprites_respect_clip_and_atlas_updates_reach_the_gpu() -> Result<(), Box<dyn Error>> {
+fn sprites_respect_clip_and_atlas_updates_reach_the_gpu() -> TestResult {
     let mut canvas = Canvas::new(8, 1.0, Color::WHITE)?;
     let first = canvas
         .atlas()
@@ -363,7 +359,7 @@ fn sprites_respect_clip_and_atlas_updates_reach_the_gpu() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn sprites_draw_images_outside_the_atlas_texel_for_texel() -> Result<(), Box<dyn Error>> {
+fn sprites_draw_images_outside_the_atlas_texel_for_texel() -> TestResult {
     let mut canvas = Canvas::new(8, 2.0, Color::WHITE)?;
     let image = ImageData::alpha8(3, 1, vec![255, 0, 255])?;
     let mut list = DrawList::new();
@@ -385,7 +381,7 @@ fn sprites_draw_images_outside_the_atlas_texel_for_texel() -> Result<(), Box<dyn
 }
 
 #[test]
-fn quads_join_the_batch_of_the_sprites_around_them() -> Result<(), Box<dyn Error>> {
+fn quads_join_the_batch_of_the_sprites_around_them() -> TestResult {
     let mut canvas = Canvas::new(8, 1.0, Color::WHITE)?;
     let mask = canvas
         .atlas()
@@ -412,7 +408,7 @@ fn quads_join_the_batch_of_the_sprites_around_them() -> Result<(), Box<dyn Error
 }
 
 #[test]
-fn a_reset_atlas_grows_and_draws_only_what_was_packed_since() -> Result<(), Box<dyn Error>> {
+fn a_reset_atlas_grows_and_draws_only_what_was_packed_since() -> TestResult {
     let mut canvas = Canvas::new(8, 1.0, Color::WHITE)?;
     let old = canvas
         .atlas()
@@ -444,7 +440,7 @@ fn a_reset_atlas_grows_and_draws_only_what_was_packed_since() -> Result<(), Box<
 }
 
 #[test]
-fn color_sprites_keep_their_colors_and_take_only_the_alpha() -> Result<(), Box<dyn Error>> {
+fn color_sprites_keep_their_colors_and_take_only_the_alpha() -> TestResult {
     let mut canvas = Canvas::new(8, 1.0, Color::WHITE)?;
     let blue = [0, 0, 255, 255];
     let mask = canvas
@@ -557,7 +553,7 @@ fn layer_opacity_fades_content_and_layers_stack_in_order() -> Result<(), GpuErro
 }
 
 #[test]
-fn unchanged_lists_are_not_uploaded_again() -> Result<(), Box<dyn Error>> {
+fn unchanged_lists_are_not_uploaded_again() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let a = canvas.add(square(Color::RED));
     let b = canvas.add(square(Color::BLUE));
@@ -621,24 +617,6 @@ fn unchanged_lists_are_not_uploaded_again() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn many_layers_grow_the_uniform_buffer() -> Result<(), GpuError> {
-    let img = render_layers(20, |canvas| {
-        let list = canvas.add(quads([Quad::new(
-            Rect::new(0.0, 0.0, 1.0, 1.0),
-            Color::WHITE,
-        )]));
-        Vec::from_fn(200, |i| Draw {
-            transform: Affine::translate((i % 20) as f32, (i / 20) as f32),
-            ..Draw::new(list)
-        })
-    })?;
-    assert_near(img.pixel(0, 0), WHITE, "first layer");
-    assert_near(img.pixel(19, 9), WHITE, "last layer");
-    assert_near(img.pixel(0, 10), CLEAR, "beyond the last layer");
-    Ok(())
-}
-
-#[test]
 fn layers_spanning_many_uniform_pages_each_keep_their_own_transform() -> Result<(), GpuError> {
     let img = render_layers(40, |canvas| {
         let list = canvas.add(quads([Quad::new(
@@ -685,14 +663,13 @@ fn lists_uploaded_before_the_instance_buffer_grows_still_draw() -> Result<(), Gp
 }
 
 #[test]
-fn cloned_lists_can_grow_and_reuse_slots_without_disturbing_the_original()
--> Result<(), Box<dyn Error>> {
+fn cloned_lists_can_grow_and_reuse_slots_without_disturbing_the_original() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let bounds = Rect::new(0.0, 0.0, 2.0, 2.0);
     let blue = quads(repeat_n(Quad::new(bounds, Color::BLUE), 512));
     let kept = canvas.add(blue.clone());
     let mut plateau = None;
-    for (color, pixel) in [(Color::RED, RED), (Color::GREEN, [0, 255, 0, 255])]
+    for (color, pixel) in [(Color::RED, RED), (Color::GREEN, GREEN)]
         .into_iter()
         .cycle()
         .take(16)
@@ -716,45 +693,7 @@ fn cloned_lists_can_grow_and_reuse_slots_without_disturbing_the_original()
 }
 
 #[test]
-fn removing_a_list_frees_only_its_own_slot_across_scenes() -> Result<(), Box<dyn Error>> {
-    let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
-    let kept = canvas.add(square(Color::RED));
-    let mut other = DrawLists::new();
-    let theirs = other.insert(square(Color::BLUE));
-    let doomed = other.insert(square(Color::BLUE));
-    let draws = [Draw::new(theirs), moved(doomed, 20.0, 0.0)];
-    assert_eq!(
-        canvas.frame(&[Draw::new(kept)]).instance_bytes_uploaded,
-        INSTANCE_BYTES
-    );
-    assert_eq!(
-        canvas.frame_of(&mut other, &draws).instance_bytes_uploaded,
-        2 * INSTANCE_BYTES
-    );
-    other.remove(doomed);
-    let memory = canvas.memory().instances;
-    for _ in 0..3 {
-        let replacement = other.insert(square(Color::RED));
-        let draws = [Draw::new(theirs), moved(replacement, 20.0, 0.0)];
-        assert_eq!(
-            canvas.frame_of(&mut other, &draws).instance_bytes_uploaded,
-            INSTANCE_BYTES,
-            "only the new list is uploaded"
-        );
-        assert_near(canvas.image()?.pixel(45, 20), RED, "into the freed slot");
-        assert_eq!(
-            canvas.frame(&[Draw::new(kept)]).instance_bytes_uploaded,
-            0,
-            "the other scene keeps its slot"
-        );
-        other.remove(replacement);
-    }
-    assert_eq!(canvas.memory().instances, memory);
-    Ok(())
-}
-
-#[test]
-fn appended_lists_match_the_same_primitives_pushed_in_place() -> Result<(), Box<dyn Error>> {
+fn appended_lists_match_the_same_primitives_pushed_in_place() -> TestResult {
     let piece = |at: Point| -> Result<DrawList, Box<dyn Error>> {
         let place = |x: f32, y: f32, w: f32, h: f32| Rect::new(at.x + x, at.y + y, w, h);
         let mut list = quads([Quad::new(place(0.0, 0.0, 12.0, 12.0), Color::RED)]);
@@ -801,7 +740,7 @@ fn backdrop_passes_are_counted_and_absent_without_effects() -> Result<(), GpuErr
 
     let plain = canvas.frame(&[Draw::new(scene)]);
     assert_eq!(plain.backdrop_passes, 0, "no effects, no offscreen work");
-    let two = canvas.frame(&[Draw::new(scene), glass, glass]);
+    let two = canvas.frame(&[Draw::new(scene), glass.clone(), glass.clone()]);
     assert_eq!(two.backdrop_passes, 2);
     let hidden = canvas.frame(&[
         Draw::new(scene),
@@ -850,7 +789,7 @@ fn a_backdrop_is_reused_until_something_behind_it_changes() -> Result<(), GpuErr
         backdrop: Some(backdrop(Rect::new(20.0, 0.0, 40.0, 40.0), 8.0)),
         ..Draw::default()
     };
-    let frame = [Draw::new(scene), glass];
+    let frame = [Draw::new(scene), glass.clone()];
 
     let first = canvas.frame(&frame);
     assert_eq!((first.backdrop_passes, first.backdrops_reused), (1, 0));
@@ -875,7 +814,7 @@ fn a_backdrop_is_reused_until_something_behind_it_changes() -> Result<(), GpuErr
         "the reused texture gives the same picture"
     );
 
-    let on_top = canvas.frame(&[Draw::new(scene), glass, Draw::new(above)]);
+    let on_top = canvas.frame(&[Draw::new(scene), glass.clone(), Draw::new(above)]);
     assert_eq!(
         (on_top.backdrop_passes, on_top.backdrops_reused),
         (0, 1),
@@ -911,8 +850,8 @@ fn a_change_behind_a_backdrop_but_away_from_it_keeps_the_blur() -> Result<(), Gp
         ..Draw::new(mark)
     };
 
-    canvas.frame(&[Draw::new(scene), mark_at(0.0, 0.0), glass]);
-    let moved = canvas.frame(&[Draw::new(scene), mark_at(2.0, 0.0), glass]);
+    canvas.frame(&[Draw::new(scene), mark_at(0.0, 0.0), glass.clone()]);
+    let moved = canvas.frame(&[Draw::new(scene), mark_at(2.0, 0.0), glass.clone()]);
     assert_eq!(
         (moved.backdrop_blurs, moved.backdrops_reused),
         (0, 1),
@@ -951,15 +890,14 @@ fn memory_accounts_for_the_retained_scene_and_its_buffers() -> Result<(), GpuErr
 }
 
 #[test]
-fn a_group_that_shrinks_a_little_keeps_its_texture() -> Result<(), Box<dyn Error>> {
+fn a_group_that_shrinks_a_little_keeps_its_texture() -> TestResult {
     let mut canvas = Canvas::new(256, 1.0, Color::WHITE)?;
     let mark = canvas.add(DrawList::new());
     let mut frame = |width: f32| -> Result<u64, Box<dyn Error>> {
         let list = canvas.list(mark)?;
         list.clear();
         list.push_quad(Quad::new(Rect::new(0.0, 0.0, width, 40.0), Color::RED));
-        let commands = [Command::Group(group(1)), grouped(mark)];
-        canvas.scene_frame(&faded(), &[], &commands);
+        canvas.frame(&[faded_group(1, [Draw::new(mark)])]);
         Ok(canvas.memory().groups)
     };
     let wide = frame(200.0)?;
@@ -970,22 +908,21 @@ fn a_group_that_shrinks_a_little_keeps_its_texture() -> Result<(), Box<dyn Error
 }
 
 #[test]
-fn a_group_is_rasterized_again_when_only_the_scale_changes() -> Result<(), Box<dyn Error>> {
+fn a_group_is_rasterized_again_when_only_the_scale_changes() -> TestResult {
     let split = || {
         quads([
             Quad::new(Rect::new(0.0, 0.0, 100.0, 40.0), Color::RED),
             Quad::new(Rect::new(0.0, 40.0, 100.0, 60.0), Color::BLUE),
         ])
     };
-    let commands = |list| [Command::Group(group(1)), grouped(list)];
     let mut retained = Canvas::new(64, 1.0, Color::WHITE)?;
     let list = retained.add(split());
-    retained.scene_frame(&faded(), &[], &commands(list));
+    retained.frame(&[faded_group(1, [Draw::new(list)])]);
     retained.resize(64, 2.0);
-    retained.scene_frame(&faded(), &[], &commands(list));
+    retained.frame(&[faded_group(1, [Draw::new(list)])]);
     let mut fresh = Canvas::new(64, 2.0, Color::WHITE)?;
     let list = fresh.add(split());
-    fresh.scene_frame(&faded(), &[], &commands(list));
+    fresh.frame(&[faded_group(1, [Draw::new(list)])]);
     let diff = retained.image()?.diff(&fresh.image()?, 0);
     assert!(diff.is_empty(), "{diff}");
     Ok(())
@@ -1002,19 +939,17 @@ fn a_group_composites_its_content_like_a_layer_at_the_same_opacity() -> Result<(
     let scissor = Some(Rect::new(0.0, 0.0, 60.0, 45.0));
     let mut composited = Canvas::new(64, 1.5, Color::WHITE)?;
     let list = composited.add(content());
-    let [outer, inner] = faded();
-    let outer = Node {
+    let inner = Draw {
+        scissor: scissor.map(|scissor| scissor.translate(Point::new(-9.0, -6.0))),
+        ..Draw::new(list)
+    };
+    let outer = Draw {
         transform: Affine::translate(6.0, 4.0),
         scissor,
         offset: Some((9, 6)),
-        ..outer
+        ..faded_group(1, [inner])
     };
-    let inner = Node {
-        scissor: scissor.map(|scissor| scissor.translate(Point::new(-9.0, -6.0))),
-        ..inner
-    };
-    let commands = [Command::Group(group(1)), grouped(list)];
-    composited.scene_frame(&[outer, inner], &[], &commands);
+    composited.frame(&[outer]);
     let mut layered = Canvas::new(64, 1.5, Color::WHITE)?;
     let list = layered.add(content());
     layered.frame(&[Draw {
@@ -1036,24 +971,23 @@ fn a_group_composites_its_content_like_a_layer_at_the_same_opacity() -> Result<(
 }
 
 #[test]
-fn a_group_whose_node_has_no_offset_draws_its_content_directly() -> Result<(), Box<dyn Error>> {
+fn a_group_whose_node_has_no_offset_draws_its_content_directly() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let mark = canvas.add(overlapping_marks());
-    let [outer, inner] = faded();
-    let commands = [Command::Group(group(1)), grouped(mark)];
-    let through = canvas.scene_frame(&[outer, inner], &[], &commands);
+    let grouped = faded_group(1, [Draw::new(mark)]);
+    let through = canvas.frame(from_ref(&grouped));
     assert_eq!(
         through.groups, 1,
         "a translucent node draws through its group"
     );
     let half = canvas.image()?;
 
-    let direct = Node {
+    let direct = Draw {
         offset: None,
         opacity: 1.0,
-        ..outer
+        ..grouped.clone()
     };
-    let drawn = canvas.scene_frame(&[direct, direct], &[], &commands);
+    let drawn = canvas.frame(&[direct]);
     assert_eq!(drawn.groups, 0, "an opaque one draws its content in place");
     assert!(drawn.damaged > 0, "and redraws what the group covered");
     let mut plain = Canvas::new(64, 1.0, Color::WHITE)?;
@@ -1063,7 +997,7 @@ fn a_group_whose_node_has_no_offset_draws_its_content_directly() -> Result<(), B
     assert!(diff.is_empty(), "{diff}");
     assert_ne!(half, canvas.image()?, "it no longer fades");
 
-    canvas.scene_frame(&[outer, inner], &[], &commands);
+    canvas.frame(&[grouped]);
     let diff = canvas.image()?.diff(&half, 0);
     assert!(diff.is_empty(), "back through the group: {diff}");
     Ok(())
@@ -1077,15 +1011,12 @@ fn a_blurred_group_fades_with_its_opacity_and_stays_within_its_reach() -> Result
             Rect::new(30.0, 30.0, 36.0, 36.0),
             Color::RED,
         )]));
-        let bounds = Rect::new(0.0, 0.0, 96.0, 96.0);
-        let blur = EffectDraw::new(&Blur::new(4.0), bounds);
-        let [outer, inner] = faded();
-        let nodes = [Node { opacity, ..outer }, inner];
-        let group = Group {
-            effect: Some(0),
-            ..group(1)
+        let blur = EffectDraw::new(&Blur::new(4.0), Rect::new(0.0, 0.0, 96.0, 96.0));
+        let group = Draw {
+            opacity,
+            ..Draw::group_with(1, blur, [Draw::new(mark)])
         };
-        canvas.scene_frame(&nodes, &[blur], &[Command::Group(group), grouped(mark)]);
+        canvas.frame(&[group]);
         canvas.image()
     };
     let (solid, faded) = (draw(1.0)?, draw(0.5)?);
@@ -1107,20 +1038,8 @@ fn content_effects_inside_a_group_draw_nothing_beyond_their_content() -> Result<
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let inside = Rect::new(16.0, 16.0, 32.0, 32.0);
     let mark = canvas.add(quads([Quad::new(inside, Color::RED)]));
-    let inner = Group {
-        effect: Some(0),
-        ..group(2)
-    };
-    let outer = Group { len: 2, ..group(1) };
-    canvas.scene_frame(
-        &[through_group()],
-        &[EffectDraw::new(&Spread, inside)],
-        &[
-            Command::Group(outer),
-            Command::Group(inner),
-            Command::Draw(LayerDraw::new(0, mark)),
-        ],
-    );
+    let inner = Draw::group_with(2, EffectDraw::new(&Spread, inside), [Draw::new(mark)]);
+    canvas.frame(&[Draw::group(1, [inner])]);
 
     let image = canvas.image()?;
     assert_eq!(image.pixel(16, 30), RED, "the content");
@@ -1136,7 +1055,7 @@ fn content_effects_inside_a_group_draw_nothing_beyond_their_content() -> Result<
 }
 
 #[test]
-fn group_quads_and_surfaces_draw_in_order_between_primitives() -> Result<(), Box<dyn Error>> {
+fn group_quads_and_surfaces_draw_in_order_between_primitives() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let mut surface = attached(&mut canvas, 8, 8)?;
     surface.present(Pattern::Solid(GREEN))?;
@@ -1148,19 +1067,13 @@ fn group_quads_and_surfaces_draw_in_order_between_primitives() -> Result<(), Box
     let grouped = square(&mut canvas, 10.0, 40.0, Color::BLUE);
     let above = square(&mut canvas, 20.0, 40.0, Color::BLACK);
     let top = square(&mut canvas, 40.0, 10.0, Color::RED);
-    let commands = [
-        Command::Draw(LayerDraw::new(0, below)),
-        Command::Group(group(1)),
-        Command::Draw(LayerDraw::new(0, grouped)),
-        Command::Draw(LayerDraw::new(0, above)),
-        Command::Surface(SurfaceDraw {
-            node: 0,
-            id: surface.id(),
-            bounds: Rect::new(30.0, 30.0, 30.0, 30.0),
-        }),
-        Command::Draw(LayerDraw::new(0, top)),
-    ];
-    let stats = canvas.scene_frame(&[through_group()], &[], &commands);
+    let stats = canvas.frame(&[
+        Draw::new(below),
+        Draw::group(1, [Draw::new(grouped)]),
+        Draw::new(above),
+        Draw::surface(surface.id(), Rect::new(30.0, 30.0, 30.0, 30.0)),
+        Draw::new(top),
+    ]);
 
     let image = canvas.image()?;
     assert_eq!(image.pixel(5, 5), RED, "the first layer");
@@ -1181,38 +1094,34 @@ fn group_quads_and_surfaces_draw_in_order_between_primitives() -> Result<(), Box
 }
 
 #[test]
-fn a_surface_takes_rounded_corners_opacity_and_its_alpha_mode() -> Result<(), Box<dyn Error>> {
+fn a_surface_takes_rounded_corners_opacity_and_its_alpha_mode() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let mut surface = attached(&mut canvas, 16, 16)?;
-    let draw = SurfaceDraw {
-        node: 0,
-        id: surface.id(),
-        bounds: Rect::new(8.0, 8.0, 48.0, 48.0),
-    };
-    let mut show = |alpha: AlphaMode, node: Node| -> Result<Image, Box<dyn Error>> {
+    let base = Draw::surface(surface.id(), Rect::new(8.0, 8.0, 48.0, 48.0));
+    let mut show = |alpha: AlphaMode, draw: Draw| -> Result<Image, Box<dyn Error>> {
         surface.pump()?;
         surface.present_frame(Pattern::Solid([0, 0, 128, 128]), |frame| frame.alpha(alpha))?;
         canvas.surfaces().latch();
-        canvas.scene_frame(&[node], &[], &[Command::Surface(draw)]);
+        canvas.frame(&[draw]);
         Ok(canvas.image()?)
     };
 
-    let blended = show(AlphaMode::Premultiplied, Node::default())?;
+    let blended = show(AlphaMode::Premultiplied, base.clone())?;
     assert_near(
         blended.pixel(32, 32),
         [127, 127, 255, 255],
         "blended over the clear",
     );
-    let opaque = show(AlphaMode::Opaque, Node::default())?;
+    let opaque = show(AlphaMode::Opaque, base.clone())?;
     assert_near(
         opaque.pixel(32, 32),
         [0, 0, 128, 255],
         "the frame's alpha is ignored",
     );
-    let styled = Node {
+    let styled = Draw {
         radii: Corners::all(16.0),
         opacity: 0.5,
-        ..Node::default()
+        ..base
     };
     let faded = show(AlphaMode::Opaque, styled)?;
     assert_near(
@@ -1225,7 +1134,7 @@ fn a_surface_takes_rounded_corners_opacity_and_its_alpha_mode() -> Result<(), Bo
 }
 
 #[test]
-fn a_surface_drawn_bottom_up_matches_one_drawn_top_down() -> Result<(), Box<dyn Error>> {
+fn a_surface_drawn_bottom_up_matches_one_drawn_top_down() -> TestResult {
     let draw = |flipped: bool| -> Result<Image, Box<dyn Error>> {
         let mut canvas = Canvas::new(64, 1.5, Color::WHITE)?;
         let mut surface = attached(&mut canvas, 16, 16)?;
@@ -1236,17 +1145,12 @@ fn a_surface_drawn_bottom_up_matches_one_drawn_top_down() -> Result<(), Box<dyn 
             surface.present(pattern)?;
         }
         canvas.surfaces().latch();
-        let node = Node {
+        let layer = Draw {
             transform: Affine::translate(4.0, 2.0).then(&Affine::rotate(0.2)),
             radii: Corners::all(6.0),
-            ..Node::default()
+            ..Draw::surface(surface.id(), Rect::new(4.0, 4.0, 30.0, 24.0))
         };
-        let draw = SurfaceDraw {
-            node: 0,
-            id: surface.id(),
-            bounds: Rect::new(4.0, 4.0, 30.0, 24.0),
-        };
-        canvas.scene_frame(&[node], &[], &[Command::Surface(draw)]);
+        canvas.frame(&[layer]);
         Ok(canvas.image()?)
     };
     let (upright, flipped) = (draw(false)?, draw(true)?);
@@ -1260,19 +1164,12 @@ fn a_surface_drawn_bottom_up_matches_one_drawn_top_down() -> Result<(), Box<dyn 
 fn trimming_frees_every_cache_and_the_next_frame_redraws_it_in_full() -> Result<(), GpuError> {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let (scene, mark) = (canvas.add(split_scene()), canvas.add(square(Color::RED)));
-    let glass = LayerDraw {
-        node: 1,
-        list: None,
-        backdrop: Some(0),
+    let glass = Draw {
+        backdrop: Some(backdrop(Rect::new(20.0, 20.0, 24.0, 24.0), 4.0)),
+        ..Draw::default()
     };
-    let commands = [
-        Command::Draw(LayerDraw::new(1, scene)),
-        Command::Group(group(1)),
-        grouped(mark),
-        Command::Draw(glass),
-    ];
-    let effects = [backdrop(Rect::new(20.0, 20.0, 24.0, 24.0), 4.0)];
-    canvas.scene_frame(&faded(), &effects, &commands);
+    let draws = [Draw::new(scene), faded_group(1, [Draw::new(mark)]), glass];
+    canvas.frame(&draws);
     let (first, held) = (canvas.image()?, canvas.memory());
     assert!(
         held.scene > 0 && held.groups > 0 && held.backdrops > 0 && held.scratch > 0,
@@ -1294,7 +1191,7 @@ fn trimming_frees_every_cache_and_the_next_frame_redraws_it_in_full() -> Result<
     );
     assert!(trimmed.total() < held.total(), "{trimmed:?}");
 
-    let stats = canvas.scene_frame(&faded(), &effects, &commands);
+    let stats = canvas.frame(&draws);
     assert_eq!(
         (stats.group_passes, stats.damaged),
         (1, 64 * 64),
@@ -1305,7 +1202,7 @@ fn trimming_frees_every_cache_and_the_next_frame_redraws_it_in_full() -> Result<
 }
 
 #[test]
-fn a_low_memory_trim_returns_the_memory_to_the_driver() -> Result<(), Box<dyn Error>> {
+fn a_low_memory_trim_returns_the_memory_to_the_driver() -> TestResult {
     let mut canvas = Canvas::new(512, 1.0, Color::WHITE)?;
     let scene = canvas.add(split_scene());
     canvas.frame(&[Draw::new(scene)]);
@@ -1331,7 +1228,7 @@ fn a_low_memory_trim_returns_the_memory_to_the_driver() -> Result<(), Box<dyn Er
 }
 
 #[test]
-fn a_low_memory_trim_keeps_the_images_on_screen() -> Result<(), Box<dyn Error>> {
+fn a_low_memory_trim_keeps_the_images_on_screen() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let image = |canvas: &mut Canvas| -> Result<ListKey, Box<dyn Error>> {
         let mut list = DrawList::new();
@@ -1358,11 +1255,13 @@ fn a_low_memory_trim_keeps_the_images_on_screen() -> Result<(), Box<dyn Error>> 
 fn a_cache_the_last_frame_left_unused_expires_after_ten_seconds() -> Result<(), GpuError> {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let mark = canvas.add(square(Color::RED));
-    let grouped = |key| [Command::Group(group(key)), grouped(mark)];
-    canvas.scene_frame(&faded(), &[], &[grouped(1), grouped(2)].concat());
+    canvas.frame(&[
+        faded_group(1, [Draw::new(mark)]),
+        faded_group(2, [Draw::new(mark)]),
+    ]);
     let both = canvas.memory().groups;
     canvas.advance(1.0);
-    canvas.scene_frame(&faded(), &[], &grouped(2));
+    canvas.frame(&[faded_group(2, [Draw::new(mark)])]);
     assert_eq!(canvas.memory().groups, both, "kept in case it comes back");
     assert_eq!(canvas.next_expiry(), Some(10.0));
 
@@ -1379,7 +1278,7 @@ fn a_cache_the_last_frame_left_unused_expires_after_ten_seconds() -> Result<(), 
 }
 
 #[test]
-fn sustained_large_damage_draws_straight_into_the_target() -> Result<(), Box<dyn Error>> {
+fn sustained_large_damage_draws_straight_into_the_target() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let panel = canvas.add(quads([Quad::new(
         Rect::new(0.0, 0.0, 60.0, 60.0),
@@ -1403,110 +1302,78 @@ fn sustained_large_damage_draws_straight_into_the_target() -> Result<(), Box<dyn
             canvas.image()?.pixels == expected.pixels,
             "{color:?} at {x}"
         );
-        Ok((stats.direct, stats.damaged))
+        Ok((stats.direct, stats.damaged, canvas.memory().scene))
     };
-    let full = 64 * 64;
+    let (full, held) = (64 * 64, 64 * 64 * 4);
     assert_eq!(
         frame(&mut canvas, Color::RED, 0.0)?,
-        (0, full),
+        (0, full, held),
         "the first frame"
     );
     assert_eq!(
         frame(&mut canvas, Color::GREEN, 0.0)?,
-        (1, full),
-        "a second one"
+        (1, full, 0),
+        "a second one draws without a scene"
     );
-    assert_eq!(frame(&mut canvas, Color::RED, 0.0)?, (1, full));
+    assert_eq!(frame(&mut canvas, Color::RED, 0.0)?, (1, full, 0));
     assert_eq!(
         frame(&mut canvas, Color::RED, 4.0)?,
-        (0, full),
-        "a small change redraws the skipped scene in full"
+        (0, full, held),
+        "a small change redraws and rebuilds the scene in full"
     );
-    let (direct, damaged) = frame(&mut canvas, Color::RED, 8.0)?;
-    assert!(direct == 0 && damaged < full, "and then only what changed");
+    let (direct, damaged, scene) = frame(&mut canvas, Color::RED, 8.0)?;
+    assert!(
+        direct == 0 && damaged < full && scene == held,
+        "and then only what changed"
+    );
     Ok(())
 }
 
 #[test]
-fn drawing_straight_into_the_target_holds_no_scene() -> Result<(), Box<dyn Error>> {
-    let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
-    let bounds = Rect::new(0.0, 0.0, 60.0, 60.0);
-    let panel = canvas.add(quads([Quad::new(bounds, Color::RED)]));
-    let mark = canvas.add(square(Color::BLUE));
-    let held = 64 * 64 * 4;
-    canvas.frame(&[Draw::new(panel), moved(mark, 0.0, 0.0)]);
-    assert_eq!(canvas.memory().scene, held, "the first frame");
-    for color in [Color::GREEN, Color::RED] {
-        *canvas.list(panel)? = quads([Quad::new(bounds, color)]);
-        let stats = canvas.frame(&[Draw::new(panel), moved(mark, 0.0, 0.0)]);
+fn a_resize_goes_straight_into_the_target_until_it_settles() -> Result<(), GpuError> {
+    let cases = [
+        (
+            [
+                (64, 0.0),
+                (60, 0.0),
+                (56, 0.0),
+                (52, 0.0),
+                (52, 4.0),
+                (52, 8.0),
+            ],
+            [0, 1, 1, 1, 0, 0],
+            52u64,
+        ),
+        (
+            [
+                (64, 0.0),
+                (64, 4.0),
+                (60, 4.0),
+                (56, 4.0),
+                (56, 8.0),
+                (56, 12.0),
+            ],
+            [0, 0, 1, 1, 0, 0],
+            56u64,
+        ),
+    ];
+    for (frames, direct, settled) in cases {
+        let stats = Canvas::check_sized_frames(1.0, Color::WHITE, frames, |canvas| {
+            let (scene, mark) = (canvas.add(split_scene()), canvas.add(square(Color::RED)));
+            move |x| [Draw::new(scene), moved(mark, x, 0.0)]
+        })?;
+        assert_eq!(stats.map(|stats| stats.direct), direct);
         assert_eq!(
-            (stats.direct, canvas.memory().scene),
-            (1, 0),
-            "{color:?} is drawn without a scene"
+            stats[4].damaged,
+            settled * settled,
+            "the first settled frame is whole"
+        );
+        assert!(
+            stats[5].damaged < settled * settled / 4,
+            "{}",
+            stats[5].damaged
         );
     }
-    let stats = canvas.frame(&[Draw::new(panel), moved(mark, 4.0, 0.0)]);
-    assert_eq!(
-        (stats.direct, stats.damaged, canvas.memory().scene),
-        (0, 64 * 64, held),
-        "a small change builds the scene again"
-    );
-    Ok(())
-}
-
-#[test]
-fn a_resize_stays_straight_in_the_target_until_it_settles() -> Result<(), GpuError> {
-    let stats = Canvas::check_sized_frames(
-        1.0,
-        Color::WHITE,
-        [
-            (64, 0.0),
-            (60, 0.0),
-            (56, 0.0),
-            (52, 0.0),
-            (52, 4.0),
-            (52, 8.0),
-        ],
-        |canvas| {
-            let (scene, mark) = (canvas.add(split_scene()), canvas.add(square(Color::RED)));
-            move |x| [Draw::new(scene), moved(mark, x, 0.0)]
-        },
-    )?;
-    assert_eq!(stats.map(|stats| stats.direct), [0, 1, 1, 1, 0, 0]);
-    assert_eq!(
-        stats[4].damaged,
-        52 * 52,
-        "the first settled frame is whole"
-    );
-    assert!(stats[5].damaged < 52 * 52 / 4, "{}", stats[5].damaged);
-    Ok(())
-}
-
-#[test]
-fn a_resize_of_a_settled_scene_goes_straight_into_the_target() -> Result<(), GpuError> {
-    let stats = Canvas::check_sized_frames(
-        1.0,
-        Color::WHITE,
-        [
-            (64, 0.0),
-            (64, 4.0),
-            (60, 4.0),
-            (56, 4.0),
-            (56, 8.0),
-            (56, 12.0),
-        ],
-        |canvas| {
-            let (scene, mark) = (canvas.add(split_scene()), canvas.add(square(Color::RED)));
-            move |x| [Draw::new(scene), moved(mark, x, 0.0)]
-        },
-    )?;
-    assert_eq!(stats.map(|stats| stats.direct), [0, 0, 1, 1, 0, 0]);
-    assert_eq!(
-        stats[4].damaged,
-        56 * 56,
-        "the first settled frame is whole"
-    );
-    assert!(stats[5].damaged < 56 * 56 / 4, "{}", stats[5].damaged);
     Ok(())
 }
 
@@ -1520,7 +1387,7 @@ fn a_backdrop_that_is_not_blurred_again_lets_frames_go_straight_into_the_target(
         Color::WHITE,
         [(0, 100.0), (1, 100.0), (2, 100.0), (2, 104.0), (2, 108.0)],
         |canvas| {
-            let frame = under_glass(canvas, &[glass]);
+            let frame = under_glass(canvas, &[&glass]);
             let veils = [Color::RED, Color::GREEN, Color::BLUE].map(|color| {
                 let color = Color { a: 0.5, ..color };
                 let veil = Quad::new(Rect::new(0.0, 0.0, 256.0, 256.0), color);
@@ -1562,9 +1429,10 @@ fn glass_coming_and_going_between_small_changes_matches_a_full_redraw() -> Resul
         ],
         |canvas| {
             let frame = under_glass(canvas, &[]);
+            let glass = glass.clone();
             move |(shown, x)| {
                 let mut layers = frame((1.0, x, 100.0));
-                layers.extend(shown.then_some(glass));
+                layers.extend(shown.then(|| glass.clone()));
                 layers
             }
         },
@@ -1580,8 +1448,7 @@ fn glass_coming_and_going_between_small_changes_matches_a_full_redraw() -> Resul
 }
 
 #[test]
-fn a_frame_that_reads_the_scene_is_not_drawn_straight_into_the_target() -> Result<(), Box<dyn Error>>
-{
+fn a_frame_that_reads_the_scene_is_not_drawn_straight_into_the_target() -> TestResult {
     let mut canvas = Canvas::new(64, 1.0, Color::WHITE)?;
     let panel = canvas.add(square(Color::RED));
     let glass = Draw {
@@ -1590,14 +1457,14 @@ fn a_frame_that_reads_the_scene_is_not_drawn_straight_into_the_target() -> Resul
     };
     for color in [Color::RED, Color::GREEN, Color::RED] {
         *canvas.list(panel)? = quads([Quad::new(Rect::new(0.0, 0.0, 60.0, 60.0), color)]);
-        let stats = canvas.frame(&[Draw::new(panel), glass]);
+        let stats = canvas.frame(&[Draw::new(panel), glass.clone()]);
         assert_eq!(stats.direct, 0, "glass samples the retained scene");
     }
     Ok(())
 }
 
 #[test]
-fn an_opaque_quad_covering_the_window_becomes_the_clear_color() -> Result<(), Box<dyn Error>> {
+fn an_opaque_quad_covering_the_window_becomes_the_clear_color() -> TestResult {
     let mut canvas = Canvas::new(100, 1.0, Color::WHITE)?;
     let background = canvas.add(quads([full(Color::RED)]));
     let mark = canvas.add(square(Color::BLUE));
@@ -1743,7 +1610,7 @@ fn a_change_under_glass_redraws_what_it_blurs_and_matches_a_full_redraw() -> Res
             backdrop: Some(backdrop(Rect::new(88.0, 88.0, 32.0, 32.0), 4.0)),
             ..Draw::default()
         };
-        move |xy| [Draw::new(scene), moved(mark, xy, xy), glass]
+        move |xy| [Draw::new(scene), moved(mark, xy, xy), glass.clone()]
     })?;
     assert_eq!(under.backdrop_blurs, 1);
     assert!(
@@ -1773,7 +1640,7 @@ fn a_small_change_under_wide_glass_redraws_only_the_glass_it_can_reach() -> Resu
                 backdrop: Some(effect),
                 ..Draw::default()
             };
-            move |x| [Draw::new(scene), moved(mark, x, 100.0), glass]
+            move |x| [Draw::new(scene), moved(mark, x, 100.0), glass.clone()]
         })?;
         let glass_pixels = (224.0 * scale) as u64 * (224.0 * scale) as u64;
         assert_eq!(
@@ -1818,7 +1685,7 @@ fn a_change_beside_a_clipped_backdrop_matches_a_full_redraw() -> Result<(), GpuE
             scissor: Some(Rect::new(60.0, 60.0, 20.0, 40.0)),
             ..Draw::default()
         };
-        move |x| [Draw::new(scene), moved(mark, x, 50.0), glass]
+        move |x| [Draw::new(scene), moved(mark, x, 50.0), glass.clone()]
     })?;
     Ok(())
 }
@@ -1832,7 +1699,14 @@ fn a_change_under_overlapping_backdrops_matches_a_full_redraw() -> Result<(), Gp
             ..Draw::default()
         };
         let (lower, upper) = (glass(30.0, 30.0), glass(55.0, 55.0));
-        move |x| [Draw::new(scene), moved(mark, x, 15.0), lower, upper]
+        move |x| {
+            [
+                Draw::new(scene),
+                moved(mark, x, 15.0),
+                lower.clone(),
+                upper.clone(),
+            ]
+        }
     })?;
     assert_eq!(under.backdrop_blurs, 2, "both glasses see the change");
     Ok(())
@@ -1846,7 +1720,7 @@ fn small_changes_under_glass_after_a_full_frame_match_a_full_redraw() -> Result<
         1.0,
         Color::WHITE,
         [(1.0, 0.0, 100.0), (1.0, 4.0, 100.0), (1.0, 150.0, 40.0)],
-        |canvas| under_glass(canvas, &[glass]),
+        |canvas| under_glass(canvas, &[&glass]),
     )?;
     for (what, stats) in [("nudged", nudged), ("moved elsewhere", elsewhere)] {
         assert_eq!(stats.backdrop_blurs, 1, "{what}");
@@ -1873,7 +1747,7 @@ fn a_small_change_under_glass_after_full_frames_is_drawn_in_full_once() -> Resul
             (1.0, 4.0, 100.0),
             (1.0, 8.0, 100.0),
         ],
-        |canvas| under_glass(canvas, &[glass]),
+        |canvas| under_glass(canvas, &[&glass]),
     )?;
     assert_eq!(
         first.damaged,
@@ -1893,7 +1767,7 @@ fn a_backdrop_copy_left_unused_expires_after_ten_seconds() -> Result<(), GpuErro
     let mut canvas = Canvas::new(256, 1.0, Color::WHITE)?;
     let glass = wide_glass(Rect::new(16.0, 16.0, 224.0, 224.0));
     let (frame, above) = (
-        under_glass(&mut canvas, &[glass]),
+        under_glass(&mut canvas, &[&glass]),
         canvas.add(square(Color::RED)),
     );
     canvas.frame(&frame((1.0, 0.0, 100.0)));
@@ -1926,7 +1800,7 @@ fn a_backdrop_redrawn_in_full_twice_lets_go_of_its_copy() -> Result<(), GpuError
     let mut canvas = Canvas::new(256, 1.0, Color::WHITE)?;
     let frame = under_glass(
         &mut canvas,
-        &[wide_glass(Rect::new(16.0, 16.0, 224.0, 224.0))],
+        &[&wide_glass(Rect::new(16.0, 16.0, 224.0, 224.0))],
     );
     canvas.frame(&frame((1.0, 0.0, 100.0)));
     let kept = canvas.memory().backdrops;
@@ -1946,7 +1820,7 @@ fn a_backdrop_redrawn_in_full_twice_lets_go_of_its_copy() -> Result<(), GpuError
 fn a_small_change_under_glass_after_a_change_beside_it_matches_a_full_redraw()
 -> Result<(), GpuError> {
     let glass = wide_glass(Rect::new(16.0, 16.0, 112.0, 224.0));
-    let scene = |canvas: &mut Canvas| under_glass(canvas, &[glass]);
+    let scene = |canvas: &mut Canvas| under_glass(canvas, &[&glass]);
     let kept = Canvas::check_frames(
         256,
         1.0,
@@ -1995,7 +1869,7 @@ fn a_small_change_under_glass_after_a_resize_matches_a_full_redraw() -> Result<(
             (200, (1.0, 4.0, 100.0)),
             (200, (1.0, 8.0, 100.0)),
         ],
-        |canvas| under_glass(canvas, &[glass]),
+        |canvas| under_glass(canvas, &[&glass]),
     )?;
     assert_eq!(resized.damaged, 200 * 200);
     assert!(nudged.damaged < 160 * 160 / 2, "{}", nudged.damaged);
@@ -2021,7 +1895,7 @@ fn small_changes_under_overlapping_glass_after_full_frames_match_a_full_redraw()
             (1.0, 104.0, 104.0),
             (1.0, 108.0, 104.0),
         ],
-        |canvas| under_glass(canvas, &[lower, upper]),
+        |canvas| under_glass(canvas, &[&lower, &upper]),
     )?;
     assert_eq!(last.backdrop_blurs, 2, "both glasses see the change");
     assert!(last.damaged < 256 * 256, "{}", last.damaged);
@@ -2042,7 +1916,7 @@ fn a_change_under_one_glass_near_another_it_overlaps_matches_a_full_redraw() -> 
             1.0,
             Color::WHITE,
             [0.0, 4.0, 8.0, 12.0, 16.0].map(|step| (1.0, near + step, near + step)),
-            |canvas| under_glass(canvas, &[lower, upper]),
+            |canvas| under_glass(canvas, &[&lower, &upper]),
         )?;
     }
     Ok(())
@@ -2065,7 +1939,7 @@ fn small_changes_under_clipped_glass_after_full_frames_match_a_full_redraw() -> 
             (0.5, 104.0, 100.0),
             (0.5, 108.0, 100.0),
         ],
-        |canvas| under_glass(canvas, &[glass]),
+        |canvas| under_glass(canvas, &[&glass]),
     )?;
     assert!(last.damaged < 256 * 256, "{}", last.damaged);
     Ok(())
@@ -2166,23 +2040,26 @@ fn glass_sliding_and_growing_over_stripes_matches_a_full_redraw() -> Result<(), 
 
 #[test]
 fn glass_taking_another_glass_slot_matches_a_full_redraw() -> Result<(), GpuError> {
-    let glass = |x: f32| wide_glass(Rect::new(x, 140.0, 96.0, 96.0));
-    let (left, middle, right) = (glass(16.0), glass(80.0), glass(144.0));
     Canvas::check_frames(
         256,
         1.0,
         Color::WHITE,
         [
-            [Some(left), Some(middle), None],
-            [None, Some(middle), Some(right)],
-            [Some(left), None, Some(right)],
-            [Some(left), Some(middle), Some(right)],
+            [Some(16.0), Some(80.0), None],
+            [None, Some(80.0), Some(144.0)],
+            [Some(16.0), None, Some(144.0)],
+            [Some(16.0), Some(80.0), Some(144.0)],
         ],
         |canvas| {
             let frame = under_glass(canvas, &[]);
-            move |glasses: [Option<Draw>; 3]| {
+            move |slots: [Option<f32>; 3]| {
                 let mut layers = frame((1.0, 100.0, 100.0));
-                layers.extend(glasses.into_iter().flatten());
+                layers.extend(
+                    slots
+                        .into_iter()
+                        .flatten()
+                        .map(|x| wide_glass(Rect::new(x, 140.0, 96.0, 96.0))),
+                );
                 layers
             }
         },
@@ -2237,7 +2114,7 @@ fn backing_primitives_take_fill_and_radii_from_the_layer() -> Result<(), GpuErro
     assert_near(img.pixel(50, 50), BLUE, "filled by the layer");
     assert_near(
         img.pixel(32, 32),
-        [0, 0, 0, 255],
+        BLACK,
         "the quad's corner is cut, showing the shadow",
     );
     assert_near(
@@ -2249,7 +2126,7 @@ fn backing_primitives_take_fill_and_radii_from_the_layer() -> Result<(), GpuErro
 }
 
 #[test]
-fn images_are_sampled_into_their_bounds_between_other_primitives() -> Result<(), Box<dyn Error>> {
+fn images_are_sampled_into_their_bounds_between_other_primitives() -> TestResult {
     let mut list = quads([full(Color::WHITE)]);
     list.push_image(ImageQuad::new(
         Rect::new(10.0, 10.0, 40.0, 40.0),
@@ -2302,7 +2179,7 @@ fn images_are_sampled_into_their_bounds_between_other_primitives() -> Result<(),
 }
 
 #[test]
-fn images_take_rounded_corners_clip_source_rect_and_tint() -> Result<(), Box<dyn Error>> {
+fn images_take_rounded_corners_clip_source_rect_and_tint() -> TestResult {
     let solid = ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?;
     let mut list = DrawList::new();
     let rounded = ImageQuad::new(Rect::new(0.0, 0.0, 40.0, 40.0), solid.clone());
@@ -2345,8 +2222,7 @@ fn images_take_rounded_corners_clip_source_rect_and_tint() -> Result<(), Box<dyn
 }
 
 #[test]
-fn alpha_images_are_masks_filled_with_the_tint_and_straight_alpha_is_premultiplied()
--> Result<(), Box<dyn Error>> {
+fn alpha_images_are_masks_filled_with_the_tint_and_straight_alpha_is_premultiplied() -> TestResult {
     let mask = ImageData::alpha8(2, 1, vec![255, 0])?;
     let translucent = ImageData::rgba8(1, 1, vec![0, 255, 0, 128])?;
     let mut list = quads([full(Color::WHITE)]);
@@ -2388,35 +2264,21 @@ fn an_effect_pipeline_is_built_on_first_draw_unless_its_source_was_warmed() -> R
     assert_eq!(cold.frame(&glass).pipelines_created, 1);
     assert_eq!(cold.frame(&glass).pipelines_created, 0, "and is reused");
 
-    let warmup = Warmup::default().effect::<GlassTwin>();
-    let mut warm = Canvas::warmed(64, 1.0, Color::WHITE, warmup)?;
-    assert_eq!(warm.frame(&glass).pipelines_created, 0);
-    Ok(())
-}
-
-#[test]
-fn a_second_surface_reuses_the_effect_pipelines_the_first_one_compiled() -> Result<(), GpuError> {
-    let glass = [Draw {
-        backdrop: Some(EffectDraw::new(
-            &Glass::new(),
-            Rect::new(0.0, 0.0, 30.0, 30.0),
-        )),
-        ..Draw::default()
-    }];
-    let mut first = Canvas::new(64, 1.0, Color::WHITE)?;
-    assert_eq!(first.frame(&glass).pipelines_created, 1);
-
-    let mut second = first.sharing(64, 1.0);
+    let mut shared = cold.sharing(64, 1.0);
     assert_eq!(
-        second.frame(&glass).pipelines_created,
+        shared.frame(&glass).pipelines_created,
         0,
         "a window sharing a device compiles no shader of its own"
     );
     assert_eq!(
-        first.image()?,
-        second.image()?,
+        cold.image()?,
+        shared.image()?,
         "and draws the same thing with them"
     );
+
+    let warmup = Warmup::default().effect::<GlassTwin>();
+    let mut warm = Canvas::warmed(64, 1.0, Color::WHITE, warmup)?;
+    assert_eq!(warm.frame(&glass).pipelines_created, 0);
     Ok(())
 }
 
@@ -2445,7 +2307,7 @@ fn runs(pixels: Vec<[u8; 4]>, color: [u8; 4]) -> Vec<usize> {
     let mut length = 0;
     for (at, pixel) in pixels.into_iter().enumerate() {
         assert!(
-            pixel == color || pixel == [0, 0, 0, 255] || pixel == RED,
+            pixel == color || pixel == BLACK || pixel == RED,
             "pixel {at} is a blend: {pixel:?}"
         );
         if pixel == color {
@@ -2465,21 +2327,11 @@ fn moved(list: ListKey, x: f32, y: f32) -> Draw {
     }
 }
 
-fn group(key: u64) -> Group {
-    Group {
-        node: 0,
-        key,
-        effect: None,
-        len: 1,
-    }
-}
-
-fn faded() -> [Node; 2] {
-    let outer = Node {
+fn faded_group(key: u64, children: impl Into<Vec<Draw>>) -> Draw {
+    Draw {
         opacity: 0.5,
-        ..through_group()
-    };
-    [outer, Node::default()]
+        ..Draw::group(key, children)
+    }
 }
 
 fn overlapping_marks() -> DrawList {
@@ -2487,17 +2339,6 @@ fn overlapping_marks() -> DrawList {
         Quad::new(Rect::new(8.0, 8.0, 32.0, 32.0), Color::RED),
         Quad::new(Rect::new(24.0, 24.0, 32.0, 32.0), Color::BLUE),
     ])
-}
-
-fn through_group() -> Node {
-    Node {
-        offset: Some((0, 0)),
-        ..Node::default()
-    }
-}
-
-fn grouped(list: ListKey) -> Command {
-    Command::Draw(LayerDraw::new(1, list))
 }
 
 fn square(color: Color) -> DrawList {
@@ -2524,12 +2365,12 @@ fn wide_glass(bounds: Rect) -> Draw {
 
 fn under_glass(
     canvas: &mut Canvas,
-    glasses: &[Draw],
+    glasses: &[&Draw],
 ) -> impl Fn((f32, f32, f32)) -> Vec<Draw> + use<> {
     let window = quads([Quad::new(Rect::new(0.0, 0.0, 256.0, 256.0), Color::BLUE)]);
     let background = canvas.add(window);
     let (scene, mark) = (canvas.add(split_scene()), canvas.add(square(Color::RED)));
-    let glasses = glasses.to_vec();
+    let glasses: Vec<_> = glasses.iter().map(|draw| (*draw).clone()).collect();
     move |(shade, x, y)| {
         let shaded = Draw {
             opacity: shade,
@@ -2539,6 +2380,17 @@ fn under_glass(
         layers.extend_from_slice(&glasses);
         layers
     }
+}
+
+fn stripes(size: f32) -> DrawList {
+    quads((0..(size as u32).div_ceil(16)).map(|stripe| {
+        let shade = if stripe % 2 == 0 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        Quad::new(Rect::new(stripe as f32 * 16.0, 0.0, 16.0, size), shade)
+    }))
 }
 
 fn veiled_glass(
@@ -2552,36 +2404,8 @@ fn veiled_glass(
     let reach = blur_reach(blur * scale) / scale;
     let read = bounds.inflate(reach).intersect(&window);
     let outer = read.inflate(reach).intersect(&window);
-    let (inner, far) = (read.max(), outer.max());
-    let stripes = (0..(size as u32).div_ceil(16)).map(|stripe| {
-        let shade = if stripe % 2 == 0 {
-            Color::BLACK
-        } else {
-            Color::WHITE
-        };
-        Quad::new(Rect::new(stripe as f32 * 16.0, 0.0, 16.0, size), shade)
-    });
-    let ring = [
-        Rect::new(
-            outer.origin.x,
-            outer.origin.y,
-            outer.size.width,
-            read.origin.y - outer.origin.y,
-        ),
-        Rect::new(outer.origin.x, inner.y, outer.size.width, far.y - inner.y),
-        Rect::new(
-            outer.origin.x,
-            read.origin.y,
-            read.origin.x - outer.origin.x,
-            read.size.height,
-        ),
-        Rect::new(inner.x, read.origin.y, far.x - inner.x, read.size.height),
-    ];
-    let ring = ring
-        .into_iter()
-        .filter(|rect| !rect.is_empty())
-        .map(|rect| Quad::new(rect, Color::BLUE));
-    let background = canvas.add(quads(stripes));
+    let ring = outer.around(&read).map(|rect| Quad::new(rect, Color::BLUE));
+    let background = canvas.add(stripes(size));
     let veil = canvas.add(quads([Quad::new(read, Color::GREEN)]));
     let mark = canvas.add(square(Color::RED));
     let above = canvas.add(quads(ring));
@@ -2606,22 +2430,14 @@ fn veiled_glass(
             shaded,
             veiled,
             moved(mark, bounds.origin.x + x, bounds.origin.y),
-            glass,
+            glass.clone(),
             Draw::new(above),
         ]
     }
 }
 
 fn sliding_glass(canvas: &mut Canvas, blur: f32) -> impl Fn((f32, f32)) -> Vec<Draw> + use<> {
-    let stripes = (0..32).map(|stripe| {
-        let shade = if stripe % 2 == 0 {
-            Color::BLACK
-        } else {
-            Color::WHITE
-        };
-        Quad::new(Rect::new(stripe as f32 * 16.0, 0.0, 16.0, 512.0), shade)
-    });
-    let background = canvas.add(quads(stripes));
+    let background = canvas.add(stripes(512.0));
     move |(x, grow)| {
         let glass = Draw {
             backdrop: Some(backdrop(

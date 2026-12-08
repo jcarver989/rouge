@@ -1,12 +1,12 @@
 use crate::common::{builder, click_over, desktop, handheld_test, viewport};
 use rouge_core::access;
-use rouge_core::testing::{RED, TestError, TestResult, TestUi, counter};
+use rouge_core::testing::{RED, TestError, TestResult, TestUi, TestUiBuilder, counter};
 use rouge_core::view;
 use rouge_core::{
     Color, Div, IntoChord, Placement, Point, Rect, Role, ScrollHandle, Scrollable, Size, Styled,
-    Theme, Wake, anchor, div, scroll, scroll_handle, show, text, virtual_list,
+    Theme, View, Wake, anchor, div, scroll, scroll_handle, show, text, virtual_list,
 };
-use rouge_reactive::{Runtime, signal};
+use rouge_reactive::{Runtime, Signal, signal};
 use rouge_theme::UiPalette;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{Hint, Material, hover_card, popover, tooltip};
@@ -319,15 +319,7 @@ fn an_oversized_popover_opens_flipped_and_sized_in_the_frame_it_appears() -> Tes
     let open = signal(false);
     let mut ui = builder()
         .size(FLING_WINDOW.width, FLING_WINDOW.height)
-        .build(move || {
-            let panel = || div().test_id("panel").w(PANEL.width).h(500.0);
-            let anchored = popover(open, trigger(), panel)
-                .material(Material::Bare)
-                .absolute()
-                .left(20.0)
-                .top(250.0);
-            viewport().child(anchored)
-        });
+        .build(move || viewport().child(bare_popover(open, 250.0, 500.0)));
     let ((), opening) = ui.measure(|_| open.set(true))?;
     opening.at_most(&[("paints", 1)])?;
     let ((), after) = ui.measure(|_| ())?;
@@ -631,17 +623,7 @@ fn tooltip_unmounted_while_pending_never_opens() -> TestResult {
 
 #[rouge_core::test]
 fn a_popover_is_a_bottom_sheet_on_a_handheld() -> TestResult {
-    let open = signal(false);
-    let mut ui = handheld_test().build(move || {
-        let trigger = view! { <div test_id="trigger" size=40.0/> };
-        view! {
-            <div size_full p=20.0 test_id="viewport">
-                <popover open=open trigger=trigger>
-                    <div test_id="panel" h=200.0/>
-                </popover>
-            </div>
-        }
-    });
+    let (mut ui, open) = adaptive_popover(handheld_test());
     ui.tap_on("trigger")?;
     assert!(open.get());
     ui.run(2.0);
@@ -674,17 +656,7 @@ fn a_popover_is_a_bottom_sheet_on_a_handheld() -> TestResult {
 
 #[rouge_core::test]
 fn a_popover_follows_the_width_of_the_window_and_not_the_kind_of_input() -> TestResult {
-    let open = signal(false);
-    let mut ui = component_test().size(390.0, 700.0).build(move || {
-        let trigger = view! { <div test_id="trigger" size=40.0/> };
-        view! {
-            <div size_full p=20.0 test_id="viewport">
-                <popover open=open trigger=trigger>
-                    <div test_id="panel" h=200.0/>
-                </popover>
-            </div>
-        }
-    });
+    let (mut ui, open) = adaptive_popover(component_test().size(390.0, 700.0));
     ui.click_on("trigger")?;
     ui.run(2.0);
     let (panel, window) = (ui.rect_of("panel")?, ui.rect_of("viewport")?);
@@ -777,7 +749,7 @@ fn a_popover_over_a_fling_is_drawn_by_the_compositor_where_the_ui_finds_it() -> 
 #[rouge_core::test]
 fn a_popover_flips_once_as_its_trigger_scrolls_and_sleeps_through_the_steps_between() -> TestResult
 {
-    let (mut ui, handle) = popover_in_a_scroller(PANEL.height);
+    let (mut ui, handle, _) = popover_in_a_scroller(true, PANEL.height);
     let beside = |ui: &mut TestUi| -> Result<(Rect, Rect), TestError> {
         Ok((ui.rect_of("trigger")?, ui.rect_of("panel")?))
     };
@@ -812,7 +784,7 @@ fn a_popover_flips_once_as_its_trigger_scrolls_and_sleeps_through_the_steps_betw
 
 #[rouge_core::test]
 fn an_oversized_popover_keeps_its_height_to_the_room_it_has_as_its_trigger_scrolls() -> TestResult {
-    let (mut ui, handle) = popover_in_a_scroller(500.0);
+    let (mut ui, handle, _) = popover_in_a_scroller(true, 500.0);
     let shown = |ui: &mut TestUi| ui.visible_rect_of("panel");
     handle.scroll_to(Point::new(0.0, 600.0));
     ui.run(0.6);
@@ -885,49 +857,55 @@ const FRAME: f64 = 1.0 / 60.0;
 const PANEL: Size = Size::new(80.0, 60.0);
 const FLING_WINDOW: Size = Size::new(200.0, 300.0);
 
-fn popover_in_a_scroller(height: f32) -> (TestUi, ScrollHandle) {
-    let (open, handle) = (signal(true), scroll_handle());
+fn adaptive_popover(builder: TestUiBuilder) -> (TestUi, Signal<bool>) {
+    let open = signal(false);
+    let ui = builder.build(move || {
+        let trigger = view! { <div test_id="trigger" size=40.0/> };
+        view! {
+            <div size_full p=20.0 test_id="viewport">
+                <popover open=open trigger=trigger>
+                    <div test_id="panel" h=200.0/>
+                </popover>
+            </div>
+        }
+    });
+    (ui, open)
+}
+
+fn bare_popover(open: Signal<bool>, top: f32, height: f32) -> impl View {
+    let panel = move || {
+        div()
+            .test_id("panel")
+            .w(PANEL.width)
+            .h(height)
+            .bg(Color::RED)
+    };
+    popover(open, trigger(), panel)
+        .material(Material::Bare)
+        .absolute()
+        .left(20.0)
+        .top(top)
+}
+
+fn popover_in_a_scroller(initial: bool, height: f32) -> (TestUi, ScrollHandle, Signal<bool>) {
+    let (open, handle) = (signal(initial), scroll_handle());
     let ui = builder()
         .size(FLING_WINDOW.width, FLING_WINDOW.height)
         .build(move || {
-            let panel = move || div().test_id("panel").w(PANEL.width).h(height);
-            let anchored = popover(open, trigger(), panel)
-                .material(Material::Bare)
-                .absolute()
-                .left(20.0)
-                .top(840.0);
-            let content = div().relative().h(4000.0).child(anchored);
+            let content = div()
+                .relative()
+                .h(4000.0)
+                .child(bare_popover(open, 840.0, height));
             let scroller = scroll().size_full().scroll_handle(handle);
             viewport().child(scroller.child(content))
         });
-    (ui, handle)
+    (ui, handle, open)
 }
 
 fn popover_over_a_fling() -> TestUi {
-    let open = signal(false);
-    let mut ui = builder()
-        .size(FLING_WINDOW.width, FLING_WINDOW.height)
-        .build(move || {
-            let panel = || {
-                div()
-                    .test_id("panel")
-                    .w(PANEL.width)
-                    .h(PANEL.height)
-                    .bg(Color::RED)
-            };
-            let anchored = popover(open, trigger(), panel)
-                .material(Material::Bare)
-                .absolute()
-                .left(20.0)
-                .top(840.0);
-            let content = div().relative().h(4000.0).child(anchored);
-            viewport().child(scroll().size_full().child(content))
-        });
+    let (mut ui, _, open) = popover_in_a_scroller(false, PANEL.height);
     ui.pointer_moved(Point::new(100.0, 100.0));
-    ui.scroll_drag(Point::new(0.0, -10.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(0.0, -100.0));
-    ui.scroll_release();
+    ui.flick(Point::new(0.0, -100.0), 0.05);
     open.set(true);
     ui.advance(FRAME);
     ui

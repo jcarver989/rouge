@@ -3,8 +3,8 @@
 use rouge_render::headless::{Headless, Image, headless_gpu};
 use rouge_render::{
     Affine, Atlas, Color, Command, Corners, DrawList, DrawLists, EffectDraw, Glass, GpuError,
-    LayerDraw, ListKey, Node, Quad, Rect, RenderMemory, RenderStats, Scene, Surfaces, Trim,
-    Viewport, Warmup,
+    Group, LayerDraw, ListKey, Node, Quad, Rect, RenderMemory, RenderStats, Scene, SurfaceDraw,
+    SurfaceId, Surfaces, Trim, Viewport, Warmup,
 };
 use std::error::Error;
 
@@ -17,7 +17,7 @@ pub(crate) const GREEN: [u8; 4] = [0, 255, 0, 255];
 pub(crate) const BLACK: [u8; 4] = [0, 0, 0, 255];
 pub(crate) const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Draw {
     pub(crate) list: Option<ListKey>,
     pub(crate) transform: Affine,
@@ -26,6 +26,9 @@ pub(crate) struct Draw {
     pub(crate) radii: Corners,
     pub(crate) backdrop: Option<EffectDraw>,
     pub(crate) scissor: Option<Rect>,
+    pub(crate) offset: Option<(i32, i32)>,
+    pub(crate) group: Option<(u64, Option<EffectDraw>, Vec<Draw>)>,
+    pub(crate) surface: Option<(SurfaceId, Rect)>,
 }
 
 impl Default for Draw {
@@ -38,6 +41,9 @@ impl Default for Draw {
             radii: Corners::ZERO,
             backdrop: None,
             scissor: None,
+            offset: None,
+            group: None,
+            surface: None,
         }
     }
 }
@@ -50,6 +56,29 @@ impl Draw {
         }
     }
 
+    pub(crate) fn group(key: u64, children: impl Into<Vec<Draw>>) -> Self {
+        Draw {
+            offset: Some((0, 0)),
+            group: Some((key, None, children.into())),
+            ..Draw::default()
+        }
+    }
+
+    pub(crate) fn group_with(key: u64, effect: EffectDraw, children: impl Into<Vec<Draw>>) -> Self {
+        Draw {
+            offset: Some((0, 0)),
+            group: Some((key, Some(effect), children.into())),
+            ..Draw::default()
+        }
+    }
+
+    pub(crate) fn surface(id: SurfaceId, bounds: Rect) -> Self {
+        Draw {
+            surface: Some((id, bounds)),
+            ..Draw::default()
+        }
+    }
+
     pub(crate) fn node(&self) -> Node {
         Node {
             transform: self.transform,
@@ -57,7 +86,7 @@ impl Draw {
             scissor: self.scissor,
             fill: self.fill,
             radii: self.radii,
-            ..Node::default()
+            offset: self.offset,
         }
     }
 }
@@ -162,18 +191,6 @@ impl Canvas {
     pub(crate) fn frame(&mut self, draws: &[Draw]) -> RenderStats {
         let (nodes, effects, commands) = flatten(draws);
         self.scene_frame(&nodes, &effects, &commands)
-    }
-
-    pub(crate) fn frame_of(&mut self, lists: &mut DrawLists, draws: &[Draw]) -> RenderStats {
-        self.headless.release_lists(&lists.take_retired());
-        let (nodes, effects, commands) = flatten(draws);
-        let scene = Scene {
-            nodes: &nodes,
-            effects: &effects,
-            commands: &commands,
-            lists,
-        };
-        self.headless.render(self.clear, scene, &mut self.atlas)
     }
 
     pub(crate) fn scene_frame(
@@ -285,19 +302,49 @@ pub(crate) fn backdrop(bounds: Rect, blur: f32) -> EffectDraw {
 }
 
 fn flatten(draws: &[Draw]) -> (Vec<Node>, Vec<EffectDraw>, Vec<Command>) {
-    let nodes = draws.iter().map(Draw::node).collect();
-    let effects: Vec<EffectDraw> = draws.iter().filter_map(|draw| draw.backdrop).collect();
-    let mut backdrops = 0;
-    let commands = (0..).zip(draws).map(|(node, draw)| {
-        let backdrop = draw.backdrop.map(|_| {
-            backdrops += 1;
-            backdrops - 1
-        });
-        Command::Draw(LayerDraw {
-            node,
-            list: draw.list,
-            backdrop,
-        })
-    });
-    (nodes, effects, commands.collect())
+    let (mut nodes, mut effects, mut commands) = (Vec::new(), Vec::new(), Vec::new());
+    flatten_into(draws, &mut nodes, &mut effects, &mut commands);
+    (nodes, effects, commands)
+}
+
+fn flatten_into(
+    draws: &[Draw],
+    nodes: &mut Vec<Node>,
+    effects: &mut Vec<EffectDraw>,
+    commands: &mut Vec<Command>,
+) {
+    for draw in draws {
+        let node = nodes.len() as u32;
+        nodes.push(draw.node());
+        if let Some((key, effect, children)) = &draw.group {
+            let effect = effect.map(|effect| {
+                effects.push(effect);
+                (effects.len() - 1) as u32
+            });
+            let slot = commands.len();
+            commands.push(Command::Group(Group {
+                node,
+                key: *key,
+                effect,
+                len: 0,
+            }));
+            flatten_into(children, nodes, effects, commands);
+            let len = (commands.len() - slot - 1) as u32;
+            if let Command::Group(group) = &mut commands[slot] {
+                group.len = len;
+            }
+        } else if let Some((id, bounds)) = draw.surface {
+            commands.push(Command::Surface(SurfaceDraw { node, id, bounds }));
+        } else {
+            let backdrop = draw.backdrop.map(|effect| {
+                effects.push(effect);
+                (effects.len() - 1) as u32
+            });
+            commands.push(Command::Draw(LayerDraw {
+                node,
+                list: draw.list,
+                backdrop,
+            }));
+        }
+    }
 }

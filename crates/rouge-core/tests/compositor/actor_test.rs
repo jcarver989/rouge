@@ -1,4 +1,4 @@
-use crate::common::{CONFIG, Stage, StageBuilder, WINDOW};
+use crate::common::{CONFIG, Stage, StageBuilder, WINDOW, spin};
 use rouge_core::testing::{BLUE, LINEAR, TestResult};
 use rouge_core::{
     Blur, Color, CompositorActor, CompositorEvent, Credit, Frame, Glass, Keyframes, Message,
@@ -893,12 +893,6 @@ fn repeating(builder: StageBuilder, keyframes: Keyframes) -> Result<Stage, Box<d
         .square()
         .animate(keyframes.duration(1.0).repeat())
         .build()?)
-}
-
-fn spin() -> Keyframes {
-    Keyframes::new()
-        .at(0.0, |pose| pose.rotate(0.0))
-        .at(1.0, |pose| pose.rotate(360.0))
 }
 
 fn spin_for(stage: &mut Stage, from: f64, frames: u32) -> f64 {

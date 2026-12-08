@@ -38,11 +38,7 @@ fn flinging_through_a_long_file_leaves_the_ui_thread_asleep_between_remounts() -
     let source = Source::lines(10_000)?;
     let (mut ui, _) = source.build();
     ui.pointer_moved(Point::new(WIDTH / 2.0, HEIGHT / 2.0));
-    ui.scroll_drag(Point::new(0.0, -10.0));
-    ui.advance(0.05);
-    ui.scroll_drag(Point::new(0.0, -100.0));
-    ui.scroll_release();
-    ui.advance(0.0);
+    ui.flick(Point::new(0.0, -100.0), 0.05);
     assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
     let before = source.handle.scroll_handle().offset().y;
     ui.advance(0.3);

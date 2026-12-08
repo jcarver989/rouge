@@ -1,62 +1,36 @@
 use rouge_reactive::testing::{counter, in_root, recorder};
-use rouge_reactive::{Scope, batch, effect, memo, signal, untrack};
+use rouge_reactive::{ReadSignal, Scope, Signal, batch, effect, memo, signal, untrack};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[test]
-fn memo_is_lazy() {
+fn an_unwatched_memo_is_lazy_and_recomputes_on_each_read() {
     in_root(|| {
-        let s = signal(2);
-        let (runs, bump) = counter();
-        let m = memo(move || {
-            bump();
-            s.get() * 2
-        });
+        let (s, m, runs) = doubled(2);
         assert_eq!(runs.get(), 0, "memo must not run before first read");
         assert_eq!(m.get(), 4);
         assert_eq!(runs.get(), 1);
+        assert_eq!(
+            (m.get_untracked(), runs.get()),
+            (4, 2),
+            "nothing would tell a cached value it went stale"
+        );
         s.set(3);
-        assert_eq!(runs.get(), 1, "unobserved memo must not recompute eagerly");
-        assert_eq!(m.get(), 6);
-        assert_eq!(runs.get(), 2);
+        assert_eq!(runs.get(), 2, "unobserved memo must not recompute eagerly");
+        assert_eq!((m.get(), m.get_untracked(), runs.get()), (6, 6, 4));
     });
 }
 
 #[test]
 fn memo_is_cached_while_an_effect_watches_it() {
     in_root(|| {
-        let s = signal(2);
-        let (runs, bump) = counter();
-        let m = memo(move || {
-            bump();
-            s.get() * 2
-        });
+        let (s, m, runs) = doubled(2);
         effect(move || {
             m.get();
         });
         assert_eq!((m.get(), m.get_untracked(), runs.get()), (4, 4, 1));
         s.set(3);
         assert_eq!((m.get(), m.get_untracked(), runs.get()), (6, 6, 2));
-    });
-}
-
-#[test]
-fn an_unwatched_memo_recomputes_on_each_read_to_stay_current() {
-    in_root(|| {
-        let s = signal(1);
-        let (runs, bump) = counter();
-        let m = memo(move || {
-            bump();
-            s.get() + 1
-        });
-        assert_eq!((m.get_untracked(), m.get_untracked()), (2, 2));
-        assert_eq!(
-            runs.get(),
-            2,
-            "nothing would tell a cached value it went stale"
-        );
-        s.set(5);
-        assert_eq!((m.get(), m.get_untracked()), (6, 6));
     });
 }
 
@@ -142,12 +116,7 @@ fn reading_an_unwatched_memo_leaves_its_sources_unobserved() {
 #[test]
 fn an_unwatched_memo_read_again_in_the_same_batch_is_computed_once() {
     in_root(|| {
-        let s = signal(1);
-        let (runs, bump) = counter();
-        let m = memo(move || {
-            bump();
-            s.get() * 2
-        });
+        let (s, m, runs) = doubled(1);
         let seen = batch(|| {
             let first = (m.get_untracked(), m.get_untracked());
             s.set(2);
@@ -161,12 +130,7 @@ fn an_unwatched_memo_read_again_in_the_same_batch_is_computed_once() {
 #[test]
 fn an_effect_that_peeks_at_a_memo_and_then_watches_it_computes_it_once() {
     in_root(|| {
-        let s = signal(1);
-        let (runs, bump) = counter();
-        let m = memo(move || {
-            bump();
-            s.get() * 2
-        });
+        let (s, m, runs) = doubled(1);
         let (seen, record) = recorder();
         effect(move || {
             let (first, record) = (m.get_untracked(), record.clone());
@@ -180,12 +144,7 @@ fn an_effect_that_peeks_at_a_memo_and_then_watches_it_computes_it_once() {
 #[test]
 fn a_memo_handed_between_effects_in_one_batch_keeps_its_value() {
     in_root(|| {
-        let s = signal(1);
-        let (runs, bump) = counter();
-        let m = memo(move || {
-            bump();
-            s.get() * 2
-        });
+        let (s, m, runs) = doubled(1);
         let old = Scope::new();
         old.run(|| {
             effect(move || {
@@ -274,7 +233,7 @@ fn an_unwatched_memo_read_inside_a_batch_is_current() {
             s.set(4);
             assert_eq!(m.get_untracked(), 8);
             s.set(5);
-            assert_eq!(m.get_untracked(), 10);
+            assert_eq!(m.get(), 10);
         });
         assert!(!s.is_observed());
     });
@@ -336,18 +295,6 @@ fn deep_chain_propagates() {
 }
 
 #[test]
-fn reads_inside_batch_see_fresh_memos() {
-    in_root(|| {
-        let a = signal(1);
-        let double = memo(move || a.get() * 2);
-        batch(|| {
-            a.set(5);
-            assert_eq!(double.get(), 10);
-        });
-    });
-}
-
-#[test]
 fn memo_owned_nodes_are_disposed_on_recompute() {
     in_root(|| {
         let s = signal(0);
@@ -368,4 +315,14 @@ fn memo_owned_nodes_are_disposed_on_recompute() {
             "only the latest run's signal survives"
         );
     });
+}
+
+fn doubled(initial: i32) -> (Signal<i32>, ReadSignal<i32>, Rc<Cell<u32>>) {
+    let source = signal(initial);
+    let (runs, bump) = counter();
+    let derived = memo(move || {
+        bump();
+        source.get() * 2
+    });
+    (source, derived, runs)
 }

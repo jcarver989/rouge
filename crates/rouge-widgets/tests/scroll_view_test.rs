@@ -15,15 +15,12 @@ use rouge_widgets::{
 
 #[rouge_core::test]
 fn two_axis_thumbs_capture_drags_and_tracks_jump_without_cross_axis_changes() -> TestResult {
-    let (mut ui, handle) = builder().build_with(|| {
-        let handle = scroll_handle();
-        (
-            scroll_view(scroll().child(div().w(400.0).h(400.0)))
-                .scroll_handle(handle)
-                .w(100.0)
-                .h(100.0),
-            handle,
-        )
+    let handle = scroll_handle();
+    let mut ui = builder().build(move || {
+        scroll_view(scroll().child(div().w(400.0).h(400.0)))
+            .scroll_handle(handle)
+            .w(100.0)
+            .h(100.0)
     });
     ui.advance(0.0);
     ui.drag_on("scroll-thumb-vertical", Point::new(95.0, 50.0))?;
@@ -50,15 +47,12 @@ fn two_axis_thumbs_capture_drags_and_tracks_jump_without_cross_axis_changes() ->
 
 #[rouge_core::test]
 fn a_thumb_scrolled_to_the_end_meets_the_bottom_of_its_track() -> TestResult {
-    let (mut ui, handle) = builder().build_with(|| {
-        let handle = scroll_handle();
-        (
-            scroll_view(scroll().child(div().h(700.0)))
-                .scroll_handle(handle)
-                .w(100.0)
-                .h(150.0),
-            handle,
-        )
+    let handle = scroll_handle();
+    let mut ui = builder().build(move || {
+        scroll_view(scroll().child(div().h(700.0)))
+            .scroll_handle(handle)
+            .w(100.0)
+            .h(150.0)
     });
     ui.advance(0.0);
     handle.scroll_to(Point::new(0.0, f32::MAX));
@@ -138,13 +132,10 @@ fn scroll_view_shows_a_thumb_that_tracks_the_offset_only_when_content_overflows(
 
 #[rouge_core::test]
 fn scroll_view_wraps_a_virtual_list_and_shares_its_scroll_state() -> TestResult {
-    let (mut ui, handle) = builder().build_with(|| {
-        let handle = scroll_handle();
+    let handle = scroll_handle();
+    let mut ui = builder().build(move || {
         let rows = virtual_list(|| 100, 20.0, |_| div().size_full());
-        (
-            scroll_view(rows).scroll_handle(handle).w(100.0).h(100.0),
-            handle,
-        )
+        scroll_view(rows).scroll_handle(handle).w(100.0).h(100.0)
     });
     ui.run(0.6);
     let thumb = |ui: &mut TestUi| -> Result<Vec<u32>, TestError> {
@@ -171,9 +162,8 @@ fn scroll_view_wraps_a_virtual_list_and_shares_its_scroll_state() -> TestResult 
 
 #[rouge_core::test]
 fn overflow_shows_a_thumb_that_tracks_only_its_own_list() -> TestResult {
-    let (mut ui, (handle, other)) = component_test().size(360.0, 200.0).build_with(|| {
-        let handle = scroll_handle();
-        let other = scroll_handle();
+    let (handle, other) = (scroll_handle(), scroll_handle());
+    let mut ui = component_test().size(360.0, 200.0).build(move || {
         let panel = |handle, height| {
             div()
                 .relative()
@@ -187,13 +177,10 @@ fn overflow_shows_a_thumb_that_tracks_only_its_own_list() -> TestResult {
                 )
                 .child(vertical_scrollbar(handle))
         };
-        (
-            div()
-                .flex()
-                .child(panel(handle, 900.0))
-                .child(panel(other, 60.0)),
-            (handle, other),
-        )
+        div()
+            .flex()
+            .child(panel(handle, 900.0))
+            .child(panel(other, 60.0))
     });
     assert_eq!(ui.bounds_of_all("scroll-thumb-vertical").len(), 1);
     let thumb = ui.center_of("scroll-thumb-vertical")?;
@@ -256,11 +243,8 @@ fn flinging_a_refreshable_scroll_view_leaves_the_ui_thread_asleep() -> TestResul
     ui.swipe_over(Point::new(150.0, 300.0), Point::new(150.0, 100.0), 0.04);
     ui.advance(0.0);
     let start = handle.offset().y;
-    for _ in 0..20 {
-        assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
-        let (_, work) = ui.measure(|ui| ui.advance(1.0 / 60.0))?;
-        work.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
-    }
+    let coast = ui.coast(20)?;
+    assert_eq!(coast.quiet, 20);
     assert!(handle.offset().y > start + 100.0, "the fling still coasted");
     assert!(!refreshing.get());
     Ok(())

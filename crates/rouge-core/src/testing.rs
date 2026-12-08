@@ -24,6 +24,7 @@ use rouge_render::{
     Warmup,
 };
 use rouge_theme::UiPalette;
+use std::error::Error;
 use std::future::ready;
 use std::iter::from_fn;
 use std::mem::take;
@@ -54,6 +55,12 @@ pub const BLUE: [u8; 4] = [0, 0, 255, 255];
 pub const WHITE: [u8; 4] = [255, 255, 255, 255];
 pub const BLACK: [u8; 4] = [0, 0, 0, 255];
 pub const CLEAR: [u8; 4] = [0, 0, 0, 0];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Coast {
+    pub frames: usize,
+    pub quiet: usize,
+}
 
 const STEP: f64 = 0.05;
 const CLICK_PAUSE: f64 = 1.0;
@@ -511,6 +518,58 @@ impl TestUi {
 
     pub fn swipe(&mut self, from: Point, to: Point) {
         self.swipe_over(from, to, 0.0);
+    }
+
+    pub fn flick(&mut self, delta: Point, over: f64) {
+        let lead = Point::new(
+            if delta.x == 0.0 {
+                0.0
+            } else {
+                10.0_f32.copysign(delta.x)
+            },
+            if delta.y == 0.0 {
+                0.0
+            } else {
+                10.0_f32.copysign(delta.y)
+            },
+        );
+        self.ui.scroll_drag(lead);
+        self.advance(over);
+        self.ui.scroll_drag(delta);
+        self.ui.scroll_release();
+        self.advance(0.0);
+    }
+
+    pub fn coast(&mut self, max_frames: usize) -> Result<Coast, Box<dyn Error>> {
+        self.coast_with(max_frames, |_, _, _| Ok(()))
+    }
+
+    pub fn coast_with(
+        &mut self,
+        max_frames: usize,
+        mut step: impl FnMut(&mut Self, Wake, bool) -> TestResult,
+    ) -> Result<Coast, Box<dyn Error>> {
+        let (mut frames, mut quiet) = (0, 0);
+        while self.is_animating() && frames < max_frames {
+            let wake = self.next_frame();
+            if wake == Wake::Now {
+                return Err(format!("woke every frame: {:?}", self.busy()).into());
+            }
+            let before = self.ui.stats();
+            self.advance(1.0 / 60.0);
+            frames += 1;
+            let slept = wake == Wake::Idle || matches!(wake, Wake::At(at) if at > self.time());
+            if slept {
+                let work = Work {
+                    frame: self.ui.stats() - before,
+                    ..Work::default()
+                };
+                work.at_most(&[("layouts", 0), ("paints", 0), ("reactive.effects_run", 0)])?;
+                quiet += 1;
+            }
+            step(self, wake, slept)?;
+        }
+        Ok(Coast { frames, quiet })
     }
 
     pub fn swipe_over(&mut self, from: Point, to: Point, seconds: f64) {
