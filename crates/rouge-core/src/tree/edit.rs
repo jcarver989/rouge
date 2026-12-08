@@ -19,7 +19,7 @@ use rouge_editor::{
 };
 use rouge_reactive::{Signal, batch};
 use rouge_render::{Color, Point, Rect};
-use std::mem::{replace, take};
+use std::mem::take;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -869,9 +869,11 @@ impl Tree {
     }
 
     fn mark_revealing(&mut self, id: ElementId) {
-        if let Some(scope) = self.scope_mut(id)
-            && !replace(&mut scope.revealing, true)
-        {
+        let Some(scope) = self.scope_mut(id) else {
+            return;
+        };
+        scope.revealing = true;
+        if !self.revealing_edits.contains(&id) {
             self.revealing_edits.push(id);
         }
     }
