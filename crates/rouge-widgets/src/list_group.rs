@@ -2,16 +2,15 @@ use crate::components::Grouped;
 use crate::icon::{Icon, IconName};
 use crate::tokens::{Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
-use crate::util::{chrome, slotted};
+use crate::util::Slotted;
 use rouge_core::{
-    AnyView, Apply, BuildCx, DelegateStyle, Div, Role, StyleDelta, Styled, Theme, View, component,
-    div, text, view,
+    AnyView, BuildCx, DelegateStyle, Div, Role, StyleDelta, Styled, Theme, View, component, div,
+    text, view,
 };
 
 pub struct ListGroup {
     title: Option<String>,
     children: Vec<AnyView>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -20,7 +19,6 @@ pub fn list_group() -> ListGroup {
     ListGroup {
         title: None,
         children: Vec::new(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -32,8 +30,17 @@ impl ListGroup {
     }
 }
 
-chrome!(ListGroup);
-slotted!(ListGroup);
+impl DelegateStyle for ListGroup {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
+
+impl Slotted for ListGroup {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
 
 impl View for ListGroup {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -63,9 +70,7 @@ impl View for ListGroup {
                 {card}
             </div>
         };
-        self.style
-            .apply(root.when_some(self.test_id, Div::test_id))
-            .build(cx);
+        self.style.apply(root).build(cx);
     }
 }
 

@@ -5,10 +5,10 @@ use crate::material::{Material, MaterialExt};
 use crate::popover::{FADED, Hint, dismissable, floating};
 use crate::tokens::{ICON_SIZE_LARGE, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::{TestId, chrome};
+use crate::util::TestId;
 use rouge_core::{
-    BoxShadow, BuildCx, DelegateStyle, Div, Link, Role, StyleDelta, Styled, View, anchor,
-    component, div, text, view,
+    Apply, BoxShadow, BuildCx, DelegateStyle, Div, Link, Prop, Role, StyleDelta, Styled, View,
+    anchor, component, div, text, view,
 };
 use rouge_reactive::{Callback, Signal, signal};
 use std::rc::Rc;
@@ -18,7 +18,6 @@ pub struct Fab {
     label: String,
     on_click: Callback,
     actions: Vec<RowAction>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -29,7 +28,6 @@ pub fn fab(icon: IconName, #[prop(into)] label: String) -> Fab {
         label,
         on_click: Callback::default(),
         actions: Vec::new(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -46,7 +44,11 @@ impl Fab {
     }
 }
 
-chrome!(Fab);
+impl DelegateStyle for Fab {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 fn row(action: RowAction, open: Signal<bool>) -> Div {
     let on_select = action.on_select;
@@ -67,7 +69,7 @@ fn row(action: RowAction, open: Signal<bool>) -> Div {
     }
 }
 
-fn disc(icon: IconName, id: Option<String>, action: impl Fn() + 'static) -> Div {
+fn disc(icon: IconName, id: Option<Prop<String>>, action: impl Fn() + 'static) -> Div {
     let disc = view! {
         <div test_id?=id flex flex_none items_center justify_center size=SIZE rounded=Radius::Full
              material=Material::Pigment shadow=BoxShadow::md()>
@@ -80,11 +82,12 @@ fn disc(icon: IconName, id: Option<String>, action: impl Fn() + 'static) -> Div 
 }
 
 impl View for Fab {
-    fn build(self, cx: &mut BuildCx<'_>) {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
         let clearance = Dock::current().clearance();
         let (open, placed) = (signal(false), anchor());
         let (on_click, dials) = (self.on_click, !self.actions.is_empty());
-        let button = disc(self.icon, self.test_id.clone(), move || {
+        let id = self.style.test_id.take();
+        let button = disc(self.icon, id.clone(), move || {
             if dials {
                 open.set(true);
             } else {
@@ -92,7 +95,7 @@ impl View for Fab {
             }
         })
         .anchor(placed);
-        let (actions, id): (Rc<[RowAction]>, _) = (self.actions.into(), self.test_id);
+        let actions: Rc<[RowAction]> = self.actions.into();
         let dial = move || {
             let rows: Vec<Div> = actions
                 .iter()
@@ -114,7 +117,7 @@ impl View for Fab {
         let dial = dials.then(|| floating(move || open.get(), FADED, dial));
         let root = view! {
             <div absolute right=Space::X4 bottom={move || clearance() + Space::X4.px()}>
-                {button.access_label(self.label.clone()).tooltip(self.label)}
+                {button.access_label(self.label.clone()).when_some(self.style.access_label.take(), Div::access_label).tooltip(self.label)}
                 {dial}
             </div>
         };

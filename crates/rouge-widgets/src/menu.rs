@@ -8,12 +8,12 @@ use crate::tokens::{
     CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space,
 };
 use crate::typography::UiStyles;
-use crate::util::{Name, field_name, focus_ring, is_touch, labelled, long_press};
+use crate::util::{Slotted, field_name, focus_ring, is_touch, long_press};
 use rouge_core::Role;
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Placement, Point, PointerButton,
-    Styled, View, anchor, component, div, text, view,
+    StyleDelta, Styled, View, anchor, component, div, text, view,
 };
 use rouge_reactive::{Signal, signal};
 use std::rc::Rc;
@@ -55,7 +55,7 @@ fn trigger(
         }
     });
     let row = view! {
-        <div test_id={format!("menu-{}", menu.title)} role=access::Role::MenuItem
+        <div test_id={format!("menu-{}", menu.title)} role=AccessRole::MenuItem
              access_label={menu.title.clone()} expanded={move || open.get()}
              preserve_focus anchor=spot px=Space::X3
              py=Space::X1 hover={|style| style.bg(hover)}
@@ -132,7 +132,7 @@ fn render_items(
                     .as_ref()
                     .map(|chord| view! { <kbd>{chord.display()}</kbd> });
                 let row = view! {
-                    <list_row test_id=id role=access::Role::MenuItem on_click={move || clicked()}>
+                    <list_row test_id=id role=AccessRole::MenuItem on_click={move || clicked()}>
                         {icon}
                         <text label no_wrap color=fg flex_1>{title.clone()}</text>
                         {shortcut}
@@ -166,7 +166,7 @@ fn render_items(
         row
     });
     focus
-        .apply(panel.role(access::Role::Menu))
+        .apply(panel.role(AccessRole::Menu))
         .flex()
         .col()
         .p(Space::X1)
@@ -182,8 +182,8 @@ pub struct ContextMenu {
     items: Rc<[MenuItem]>,
     focus: MenuFocus,
     dropdown: bool,
-    role: access::Role,
-    name: Name,
+    role: AccessRole,
+    style: StyleDelta,
 }
 
 #[component]
@@ -193,12 +193,10 @@ pub fn context_menu(children: impl View, items: impl IntoIterator<Item = MenuIte
         items: items.into_iter().collect(),
         focus: MenuFocus::Take,
         dropdown: false,
-        role: access::Role::Button,
-        name: None,
+        role: AccessRole::Button,
+        style: StyleDelta::default(),
     }
 }
-
-labelled!(ContextMenu);
 
 impl ContextMenu {
     pub fn focus_policy(mut self, focus: MenuFocus) -> Self {
@@ -215,20 +213,21 @@ impl ContextMenu {
 
 impl DelegateStyle for ContextMenu {
     fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.root
+        &mut self.style
     }
 }
 
 impl View for ContextMenu {
-    fn build(self, cx: &mut BuildCx<'_>) {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
         let (items, focus, dropdown) = (self.items, self.focus, self.dropdown);
         let open = signal(false);
         let body =
             move |panel| render_items(panel, &items, open, focus, Rc::new(move || open.set(false)));
+        let name = self.style.access_label.take();
         let name = if dropdown {
-            field_name(self.name, None)
+            field_name(name, None)
         } else {
-            self.name
+            name
         };
         let root = self.root.when_some(name, Div::access_label);
         let (root, popup) = if dropdown {
@@ -276,7 +275,7 @@ impl View for ContextMenu {
                 .into_any();
             (root, popup)
         };
-        root.child(popup).build(cx);
+        self.style.apply(root).child(popup).build(cx);
     }
 }
 
@@ -307,7 +306,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
         </div>
     };
     let mut menu = context_menu(label, items).dropdown();
-    menu.role = access::Role::ComboBox;
+    menu.role = AccessRole::ComboBox;
     menu.root = focus_ring(menu.root)
         .access_value(spoken)
         .flex()

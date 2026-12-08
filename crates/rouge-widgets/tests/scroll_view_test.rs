@@ -9,8 +9,9 @@ use rouge_reactive::{Runtime, keyed_list, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::{Hold, UNIT};
 use rouge_widgets::{
-    ButtonVariant, Fade, MenuItem, PickerItem, button, context_menu, edge_fade, picker_list,
-    popover, scroll_view, segment, segmented_control, sortable, tabs, vertical_scrollbar,
+    ButtonVariant, Fade, MenuItem, PickerItem, Slotted, button, context_menu, edge_fade,
+    picker_list, popover, scroll_view, segment, segmented_control, sortable, tabs,
+    vertical_scrollbar,
 };
 
 #[rouge_core::test]

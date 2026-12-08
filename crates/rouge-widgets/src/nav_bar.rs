@@ -4,7 +4,7 @@ use crate::nav_stack::NavBack;
 use crate::split_view::PaneNav;
 use crate::tokens::{CONTROL_HEIGHT_LARGE, Pace, Space};
 use crate::typography::UiStyles;
-use crate::util::{TestId, chrome};
+use crate::util::TestId;
 use rouge_core::{
     AnyView, Apply, BuildCx, DelegateStyle, Fill, IntoProp, LayoutTransition, Prop, RectFence,
     Role, ScrollHandle, SpanFence, StyleDelta, Styled, View, auto, component, div, text, view,
@@ -18,7 +18,6 @@ pub struct NavBar {
     scroll: Option<ScrollHandle>,
     leading: Option<AnyView>,
     trailing: Vec<AnyView>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -30,7 +29,6 @@ pub fn nav_bar<T>(title: impl IntoProp<String, T>) -> NavBar {
         scroll: None,
         leading: None,
         trailing: Vec::new(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -57,11 +55,15 @@ impl NavBar {
     }
 }
 
-chrome!(NavBar);
+impl DelegateStyle for NavBar {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for NavBar {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (title, id, large) = (self.title, self.test_id, self.large);
+        let (title, id, large) = (self.title, self.style.test_id.clone(), self.large);
         let scrolled = self.scroll.map(|scroll| {
             let was = Cell::new(false);
             scroll.fenced_memo(move |offset| {
@@ -110,7 +112,7 @@ impl View for NavBar {
             })
         };
         let root = view! {
-            <div test_id?=id flex col flex_none bg=Role::Canvas border_b=1.0 border_color=edge
+            <div flex col flex_none bg=Role::Canvas border_b=1.0 border_color=edge
                  layout_transition=LayoutTransition::new(Pace::Layout).size()>
                 <div relative flex flex_none items_center gap=Space::X1 h=CONTROL_HEIGHT_LARGE px=Space::X1>
                     {self.leading.or(back)}

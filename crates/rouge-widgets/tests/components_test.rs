@@ -212,6 +212,30 @@ fn controls_expose_roles_names_and_states() -> TestResult {
 }
 
 #[rouge_core::test]
+fn controls_take_a_test_id_and_an_access_label_through_their_style() -> TestResult {
+    let ui = component_test().size(400.0, 300.0).build(|| {
+        view! {
+            <div flex col gap=8.0>
+                <button label="Save" test_id="save" access_label="Save the draft" on_click={|| {}}/>
+                <icon_button icon=IconName::Copy label="Copy" test_id="copy" access_label="Copy link"/>
+                <checkbox checked={signal(false)} tooltip="Offline" test_id="offline"/>
+                <list_row test_id="inbox" access_label="Inbox" on_click={|| {}}><text>"Inbox"</text></list_row>
+                <disclosure expanded=false test_id="more"><text>"More"</text></disclosure>
+            </div>
+        }
+    });
+    let outline = ui.outline();
+    let named = |id: &str| outline.find(id).map(|node| (node.role, node.label.clone()));
+    let expected = |role, label: &str| Some((role, Some(label.to_owned())));
+    assert_eq!(named("save"), expected(Role::Button, "Save the draft"));
+    assert_eq!(named("copy"), expected(Role::Button, "Copy link"));
+    assert_eq!(named("offline"), expected(Role::CheckBox, "Offline"));
+    assert_eq!(named("inbox"), expected(Role::Button, "Inbox"));
+    assert_eq!(named("more"), expected(Role::Button, "More"));
+    Ok(())
+}
+
+#[rouge_core::test]
 fn full_width_buttons_rows_and_segments_activate_only_enabled_choices() -> TestResult {
     let (mut ui, calls) = component_test().size(440.0, 320.0).build_with(|| {
         let calls = signal(Vec::new());

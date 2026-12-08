@@ -1,10 +1,10 @@
 use crate::icon::{Icon, IconName};
 use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, PRESS_SCALE, Pace, Space};
 use crate::typography::UiStyles;
-use crate::util::{Name, TestId, chrome, entry, entry_frame, is_touch, labelled};
-use rouge_core::access;
+use crate::util::{TestId, entry, entry_frame, is_touch};
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Editable, Key, PointerEvent, Role,
+    Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Editable, Key, PointerEvent, Prop, Role,
     StyleDelta, Styled, View, component, div, focus_handle, text, view,
 };
 use rouge_reactive::{Signal, Task, effect, on_cleanup, signal, sleep, spawn};
@@ -15,11 +15,9 @@ use std::time::Duration;
 pub struct NumberField {
     value: Signal<f64>,
     label: Option<String>,
-    name: Name,
     range: (f64, f64),
     step: f64,
     suffix: Option<String>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -28,11 +26,9 @@ pub fn number_field(value: Signal<f64>) -> NumberField {
     NumberField {
         value,
         label: None,
-        name: None,
         range: (f64::MIN, f64::MAX),
         step: 1.0,
         suffix: None,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -61,11 +57,14 @@ impl NumberField {
     }
 }
 
-chrome!(NumberField);
-labelled!(NumberField);
+impl DelegateStyle for NumberField {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for NumberField {
-    fn build(self, cx: &mut BuildCx<'_>) {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
         let (value, step, (min, max)) = (self.value, self.step, self.range);
         let focus = focus_handle();
         let places = decimals(step);
@@ -85,7 +84,7 @@ impl View for NumberField {
             draft.set_if_changed(shown(value.get_untracked()));
         };
         let nudge = move |steps: f64| write(value.get_untracked() + steps * step);
-        let id = self.test_id;
+        let id = self.style.test_id.clone();
         let touch = is_touch();
         let label_id = id.part("label");
         let named = self.label.clone();
@@ -107,24 +106,29 @@ impl View for NumberField {
             ]
             .map(|(icon, name, part, by)| stepper(icon, name, id.part(part), move || nudge(by)))
         });
-        let field = entry(draft, focus, self.name, named.as_deref())
-            .select_all_on_focus()
-            .on_submit(move |_| commit())
-            .on_blur(move |_| commit())
-            .on_key_down(move |event| {
-                match event.key {
-                    Key::ArrowUp => nudge(1.0),
-                    Key::ArrowDown => nudge(-1.0),
-                    _ => return,
-                }
-                event.stop_propagation();
-            })
-            .when_some(id.part("input"), Editable::test_id);
+        let field = entry(
+            draft,
+            focus,
+            self.style.access_label.take(),
+            named.as_deref(),
+        )
+        .select_all_on_focus()
+        .on_submit(move |_| commit())
+        .on_blur(move |_| commit())
+        .on_key_down(move |event| {
+            match event.key {
+                Key::ArrowUp => nudge(1.0),
+                Key::ArrowDown => nudge(-1.0),
+                _ => return,
+            }
+            event.stop_propagation();
+        })
+        .when_some(id.part("input"), Editable::test_id);
         let suffix = self
             .suffix
             .map(|suffix| view! { <div flex_none pr=Space::X2><text small muted no_wrap>{suffix}</text></div> });
         let root = view! {
-            <div test_id?=id flex flex_none items_center h=GROUP_HEIGHT min_w=120.0 overflow_hidden>
+            <div flex flex_none items_center h=GROUP_HEIGHT min_w=120.0 overflow_hidden>
                 {label}
                 <div flex_1 min_w=0.0 px=Space::X2>{field}</div>
                 {suffix}
@@ -138,7 +142,7 @@ impl View for NumberField {
 
 fn scrubber(
     label: String,
-    id: Option<String>,
+    id: Option<Prop<String>>,
     value: Signal<f64>,
     step: f64,
     write: impl Fn(f64) + Copy + 'static,
@@ -164,7 +168,7 @@ fn scrubber(
 fn stepper(
     icon: IconName,
     name: &str,
-    id: Option<String>,
+    id: Option<Prop<String>>,
     nudge: impl Fn() + Copy + 'static,
 ) -> Div {
     let repeated = Rc::new(Cell::new(false));
@@ -180,7 +184,7 @@ fn stepper(
     on_cleanup(stop.clone());
     let held = repeated.clone();
     view! {
-        <div test_id?=id role=access::Role::Button access_label={name.to_owned()} flex flex_none
+        <div test_id?=id role=AccessRole::Button access_label={name.to_owned()} flex flex_none
              items_center justify_center w=CONTROL_HEIGHT_LARGE h_full preserve_focus
              transition=Pace::Press on_pointer_down=PointerEvent::stop_propagation
              on_press={move |down| {

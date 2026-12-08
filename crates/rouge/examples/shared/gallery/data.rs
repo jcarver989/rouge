@@ -4,7 +4,7 @@ use rouge::core::{Div, Role, Styled, View, div, text, view};
 use rouge::reactive::{Signal, effect, keyed_list, signal};
 use rouge::widgets::{
     AvatarSize, ButtonVariant, ControlSize, Icon, IconName, InterfaceSize, MenuItem, NoticeTone,
-    PickerItem, SelectionState, Sort, UiStyles, action_bar, avatar, avatar_group, badge,
+    PickerItem, SelectionState, Slotted, Sort, UiStyles, action_bar, avatar, avatar_group, badge,
     breadcrumb, button, column as table_column, context_menu, data_table, disclosure, empty_state,
     inline_edit, muted_text, notification, picker_list, progress, section_header, skeleton,
     sortable, sortable_by, spinner, tabs, tree_row,

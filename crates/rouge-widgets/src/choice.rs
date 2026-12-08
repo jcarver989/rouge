@@ -2,20 +2,18 @@ use crate::tokens::{
     CHECKBOX_SIZE, CHECKBOX_SIZE_LARGE, CONTROL_HEIGHT_LARGE, DISABLED_OPACITY, Pace, Radius, Space,
 };
 use crate::typography::UiStyles;
-use crate::util::{Name, TestId, by_touch, chrome, focus_ring, hit_box, labelled};
+use crate::util::{TestId, by_touch, focus_ring, hit_box};
 use rouge_core::Role;
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Color, DelegateStyle, Div, IntoProp, LayoutTransition, Prop, StyleDelta,
-    Styled, View, component, div, text, view,
+    BuildCx, Color, DelegateStyle, IntoProp, LayoutTransition, Prop, StyleDelta, Styled, View,
+    component, div, text, view,
 };
 use rouge_reactive::{Signal, signal};
 
 pub struct Toggle {
     checked: Signal<bool>,
-    name: Name,
     disabled: Prop<bool>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -23,9 +21,7 @@ pub struct Toggle {
 pub fn toggle(checked: Signal<bool>) -> Toggle {
     Toggle {
         checked,
-        name: None,
         disabled: Prop::Static(false),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -37,8 +33,11 @@ impl Toggle {
     }
 }
 
-chrome!(Toggle);
-labelled!(Toggle);
+impl DelegateStyle for Toggle {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Toggle {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -50,7 +49,7 @@ impl View for Toggle {
         let travel = move || {
             if checked.get() { reach - width() } else { 0.0 }
         };
-        let thumb_id = self.test_id.part("thumb");
+        let thumb_id = self.style.test_id.part("thumb");
         let track = view! {
             <div flex_none w=track_width h=track_height rounded=Radius::Full border=1.0 border_color=Color::TRANSPARENT
                  bg=Role::SurfaceSelected>
@@ -65,13 +64,10 @@ impl View for Toggle {
             .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(self.disabled.map(|off| !off))
             .on_press(move |down| pressed.set(down))
-            .role(access::Role::Switch)
+            .role(AccessRole::Switch)
             .on_activate(move || checked.toggle())
             .transition(Pace::Press);
-        let track = track.when_some(self.name, Div::access_label);
-        self.style
-            .apply(track.when_some(self.test_id, Div::test_id))
-            .build(cx);
+        self.style.apply(track).build(cx);
     }
 }
 
@@ -154,7 +150,7 @@ impl<T: Clone + PartialEq + 'static> View for Radio<T> {
         let root = focus_ring(root)
             .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(disabled.map(|off| !off))
-            .role(access::Role::RadioButton)
+            .role(AccessRole::RadioButton)
             .is_checked(on)
             .on_activate(move || {
                 selected.set_if_changed(chosen.clone());

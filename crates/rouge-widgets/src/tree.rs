@@ -1,11 +1,11 @@
-use crate::util::{TestId, chrome, slotted};
+use crate::util::{Slotted, TestId};
 use crate::{
-    components::{ListRow, activate, chevron, list_row},
+    components::{activate, chevron, list_row},
     icon::{Icon, IconName},
     tokens::{ICON_SIZE, ROW_HEIGHT, TREE_INDENT},
     typography::UiStyles,
 };
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     AnyView, Apply, BuildCx, DelegateStyle, Div, Fill, FocusPolicy, IntoProp, Prop, Role,
     StyleDelta, Styled, View, component, div, text, view,
@@ -30,7 +30,6 @@ pub struct TreeRow {
     selection: Prop<SelectionState>,
     on_click: Callback,
     on_toggle: Callback,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -48,7 +47,6 @@ pub fn tree_row(#[prop(into)] label: String) -> TreeRow {
         selection: Prop::Static(SelectionState::None),
         on_click: Callback::default(),
         on_toggle: Callback::default(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -100,8 +98,17 @@ impl TreeRow {
     }
 }
 
-chrome!(TreeRow);
-slotted!(TreeRow);
+impl DelegateStyle for TreeRow {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
+
+impl Slotted for TreeRow {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
 
 impl View for TreeRow {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -117,7 +124,6 @@ impl View for TreeRow {
             selection,
             on_click,
             on_toggle,
-            test_id,
             style,
         } = self;
         let selection = selection.memo();
@@ -131,7 +137,7 @@ impl View for TreeRow {
         };
         let caret = match expanded {
             Some(expanded) => {
-                let toggle = test_id.part("toggle");
+                let toggle = style.test_id.part("toggle");
                 let enabled = selection
                     .clone()
                     .map(|state| state != SelectionState::Disabled);
@@ -140,20 +146,19 @@ impl View for TreeRow {
                     .child(chevron(expanded))
                     .enabled(enabled);
                 activate(caret, on_toggle, FocusPolicy::Tab)
-                    .role(access::Role::Button)
+                    .role(AccessRole::Button)
                     .access_label("Toggle")
             }
             None => slot(),
         };
         let icon = icon.map(|icon| Icon::new(icon, icon_color));
-        let label_id = test_id.part("label");
+        let label_id = style.test_id.part("label");
         let row = list_row()
-            .role(access::Role::TreeItem)
+            .role(AccessRole::TreeItem)
             .depth(depth)
             .selection(selection)
             .on_click(on_click)
             .h(ROW_HEIGHT)
-            .when_some(test_id, ListRow::test_id)
             .child(caret)
             .child(leading)
             .child(icon)

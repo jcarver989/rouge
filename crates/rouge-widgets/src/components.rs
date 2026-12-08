@@ -9,13 +9,10 @@ use crate::{
     transient::transient,
     tree::indent,
     typography::UiStyles,
-    util::{
-        Name, SCRIM_BLUR, Spot, TestId, chrome, focus_ring, hit_box, is_touch, labelled, slotted,
-        test_id, tone_icon,
-    },
+    util::{SCRIM_BLUR, Slotted, Spot, TestId, focus_ring, hit_box, is_touch, tone_icon},
 };
 use rouge_core::Role;
-use rouge_core::access::{self, Toggled};
+use rouge_core::access::{Role as AccessRole, Toggled};
 use rouge_core::{
     AnyView, Apply, BackdropBlur, BuildCx, Chord, Color, Container, Cursor, DelegateStyle, Div,
     DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
@@ -84,7 +81,6 @@ pub struct ButtonControl<T> {
     selected: Prop<bool>,
     focus: FocusPolicy,
     on_click: Callback,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -99,7 +95,6 @@ impl<T> ButtonControl<T> {
             selected: Prop::default(),
             focus: FocusPolicy::Tab,
             on_click: Callback::default(),
-            test_id: None,
             style: StyleDelta::default(),
         }
     }
@@ -138,9 +133,25 @@ impl<T> ButtonControl<T> {
         self.on_click = on_click.into();
         self
     }
+
+    fn actuate(self, root: Div, busy: Prop<bool>) -> (Div, T) {
+        let root = actuated(
+            root.is_selected(self.selected),
+            self.disabled,
+            busy,
+            self.confirm,
+            self.on_click,
+            self.focus,
+        );
+        (self.style.apply(root), self.content)
+    }
 }
 
-chrome!(impl[T] ButtonControl<T>);
+impl<T> DelegateStyle for ButtonControl<T> {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 #[derive(Default)]
 pub struct ButtonContent {
@@ -198,9 +209,12 @@ impl View for Button {
             }
             ButtonVariant::Primary | ButtonVariant::Ghost => Prop::Static(Fill::default()),
         };
-        let (disabled, loading, selected) = (self.disabled, self.content.loading, self.selected);
+        let loading = self.content.loading.clone();
         let idle = matches!(loading, Prop::Static(false));
-        let spinner_id = self.test_id.part("spinner");
+        let (spinner_id, ripple_id) = (
+            self.style.test_id.part("spinner"),
+            self.style.test_id.part("ripple"),
+        );
         let spinner = (!idle).then(|| {
             let ring_arc = match variant {
                 ButtonVariant::Primary => Fill::Role(Role::AccentForeground),
@@ -219,7 +233,7 @@ impl View for Button {
         let content = view! {
             <div flex items_center gap=Space::X2>
                 {self.content.icon.map(Icon::inherit)}
-                <text label no_wrap>{self.content.label}</text>
+                <text label no_wrap>{self.content.label.clone()}</text>
             </div>
         };
         let content = if idle {
@@ -248,18 +262,11 @@ impl View for Button {
                 .bg(fill(InteractionState::Rest, true))
                 .text_color(ink(InteractionState::Rest, true))
                 .font_weight(600.0)
-        })
-        .is_selected(selected);
-        let root = actuated(
-            sized(root, self.size),
-            disabled,
-            loading,
-            self.confirm,
-            self.on_click,
-            self.focus,
-        );
-        let root = if self.content.ripple {
-            let (ripple_id, theme) = (self.test_id.part("ripple"), Theme::current());
+        });
+        let size = self.size;
+        let (root, content) = self.actuate(sized(root, size), loading);
+        let root = if content.ripple {
+            let theme = Theme::current();
             rippling(root, ripple_id, move || {
                 let ink = look(InteractionState::Rest, false).foreground;
                 theme.resolve(ink).with_alpha(RIPPLE_ALPHA)
@@ -267,10 +274,7 @@ impl View for Button {
         } else {
             root
         };
-        self.style
-            .apply(root.when_some(self.test_id, Div::test_id))
-            .hint(self.content.tooltip)
-            .build(cx);
+        root.hint(content.tooltip).build(cx);
     }
 }
 
@@ -314,7 +318,7 @@ fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Di
     root.overflow_hidden()
         .anchor(size)
         .cursor(Cursor::Pointer)
-        .role(access::Role::Button)
+        .role(AccessRole::Button)
         .focus_policy(focus)
         .on_press(move |down| if down { begin() } else { release() })
         .on_key_down(move |event| {
@@ -335,7 +339,7 @@ fn confirming(root: Div, hold: Hold, action: Callback, focus: FocusPolicy) -> Di
 
 const OFFSTAGE: f32 = 4096.0;
 
-fn rippling(root: Div, test_id: Option<String>, ink: impl Fn() -> Color + 'static) -> Div {
+fn rippling(root: Div, test_id: Option<Prop<String>>, ink: impl Fn() -> Color + 'static) -> Div {
     if MotionScale::current() == MotionScale::None {
         return root;
     }
@@ -393,8 +397,8 @@ impl IconButton {
 }
 
 impl View for IconButton {
-    fn build(self, cx: &mut BuildCx<'_>) {
-        let icon = match self.content.color {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
+        let icon = match self.content.color.take() {
             Some(color) => Icon::new(self.content.icon, color),
             None => Icon::inherit(self.content.icon),
         };
@@ -438,22 +442,12 @@ impl View for IconButton {
                 .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
                 .selected(|style| style.bg(Role::SurfaceSelected).text_color(Role::Text))
                 .disabled(|style| style.bg(Color::TRANSPARENT)),
-        }
-        .is_selected(self.selected);
-        let root = actuated(
-            root,
-            self.disabled,
-            Prop::Static(false),
-            self.confirm,
-            self.on_click,
-            self.focus,
-        );
-        self.style
-            .apply(root.when_some(self.test_id, Div::test_id))
-            .role(access::Role::Button)
-            .access_label(self.content.label.clone())
-            .tooltip(self.content.label)
-            .when_some(self.content.shortcut, Tooltip::shortcut)
+        };
+        let label = self.content.label.clone();
+        let root = root.role(AccessRole::Button).access_label(label);
+        let (root, content) = self.actuate(root, Prop::Static(false));
+        root.tooltip(content.label)
+            .when_some(content.shortcut, Tooltip::shortcut)
             .build(cx);
     }
 }
@@ -496,9 +490,7 @@ pub struct Checkbox<T> {
     model: T,
     mark_color: Option<Color>,
     tooltip: Option<String>,
-    name: Name,
     disabled: Prop<bool>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -508,9 +500,7 @@ pub fn checkbox<T: CheckModel>(checked: T) -> Checkbox<T> {
         model: checked,
         mark_color: None,
         tooltip: None,
-        name: None,
         disabled: Prop::Static(false),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -532,8 +522,11 @@ impl<T> Checkbox<T> {
     }
 }
 
-chrome!(impl[T] Checkbox<T>);
-labelled!(impl[T] Checkbox<T>);
+impl<T> DelegateStyle for Checkbox<T> {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl<T: CheckModel> View for Checkbox<T> {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -597,20 +590,15 @@ impl<T: CheckModel> View for Checkbox<T> {
             .disabled(|style| style.opacity(tokens::DISABLED_OPACITY))
             .enabled(self.disabled.map(|off| !off))
             .is_checked(move || model.state() == CheckState::Checked)
-            .role(access::Role::CheckBox)
+            .role(AccessRole::CheckBox)
             .toggled(move || match model.state() {
                 CheckState::Unchecked => Toggled::False,
                 CheckState::Checked => Toggled::True,
                 CheckState::Indeterminate => Toggled::Mixed,
             })
             .on_activate(move || model.toggle());
-        let name = self.name.or_else(|| self.tooltip.clone().map(Prop::Static));
-        let root = root.when_some(name, Div::access_label);
-        let tooltip = self.tooltip;
-        self.style
-            .apply(root.when_some(self.test_id, Div::test_id))
-            .hint(tooltip)
-            .build(cx);
+        let root = root.when_some(self.tooltip.clone(), Div::access_label);
+        self.style.apply(root).hint(self.tooltip).build(cx);
     }
 }
 
@@ -620,25 +608,21 @@ const MARK_SCALE: f32 = 0.5;
 struct SegmentIndicator(Spot);
 
 pub struct SegmentedControl {
-    root: Div,
     indicator: StyleDelta,
     children: Vec<AnyView>,
-    test_id: Option<String>,
+    style: StyleDelta,
 }
 
 #[component]
 pub fn segmented_control() -> SegmentedControl {
     SegmentedControl {
-        root: view! {
-            <div relative flex items_center gap=Space::X1 p=Space::X1 rounded=tokens::Radius::Control bg=Role::Chrome/>
-        },
         indicator: StyleDelta::default()
             .rounded(tokens::Radius::Inner)
             .bg(Role::Elevated)
             .border(1.0)
             .border_color(Role::BorderSubtle),
         children: Vec::new(),
-        test_id: None,
+        style: StyleDelta::default(),
     }
 }
 
@@ -649,12 +633,15 @@ impl SegmentedControl {
     }
 }
 
-test_id!(SegmentedControl);
-slotted!(SegmentedControl);
+impl Slotted for SegmentedControl {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
 
 impl DelegateStyle for SegmentedControl {
     fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.root
+        &mut self.style
     }
 }
 
@@ -664,13 +651,16 @@ impl View for SegmentedControl {
         let indicator = self
             .indicator
             .apply(spot.follower(|| false))
-            .when_some(self.test_id.part("indicator"), Div::test_id);
-        self.root
-            .role(access::Role::RadioGroup)
-            .when_some(self.test_id, Div::test_id)
-            .provide(SegmentIndicator(spot))
-            .child(indicator)
-            .children(self.children)
+            .when_some(self.style.test_id.part("indicator"), Div::test_id);
+        let root = view! {
+            <div relative flex items_center gap=Space::X1 p=Space::X1 rounded=tokens::Radius::Control bg=Role::Chrome
+                 role=AccessRole::RadioGroup>
+                {indicator}
+                {..self.children}
+            </div>
+        };
+        self.style
+            .apply(root.provide(SegmentIndicator(spot)))
             .build(cx);
     }
 }
@@ -684,7 +674,6 @@ pub struct Segment {
     selected: Prop<bool>,
     disabled: Prop<bool>,
     on_click: Callback,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -699,7 +688,6 @@ pub fn segment(#[prop(into)] label: String) -> Segment {
         selected: Prop::Static(false),
         disabled: Prop::Static(false),
         on_click: Callback::default(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -741,7 +729,11 @@ impl Segment {
     }
 }
 
-chrome!(Segment);
+impl DelegateStyle for Segment {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Segment {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -754,7 +746,6 @@ impl View for Segment {
             selected,
             disabled,
             on_click,
-            test_id,
             style,
         } = self;
         let padding = if icon.is_some() && !labelled {
@@ -763,7 +754,7 @@ impl View for Segment {
             tokens::CONTROL_PADDING_X_MEDIUM
         };
         let detail = detail.filter(|_| icon.is_some()).map(|detail| {
-            let detail_id = test_id.part("detail");
+            let detail_id = style.test_id.part("detail");
             view! { <div test_id?=detail_id><text small>{detail}</text></div> }
         });
         let name = label.clone();
@@ -773,7 +764,7 @@ impl View for Segment {
             (Some(label), None)
         };
         let icon = icon.map(|icon| {
-            let icon_id = test_id.part("icon");
+            let icon_id = style.test_id.part("icon");
             view! { <div flex flex_none test_id?=icon_id>{Icon::new(icon, Role::TextSecondary)}</div> }
         });
         let badge = badge.map(|badge| {
@@ -799,17 +790,14 @@ impl View for Segment {
             None => root.selected(|style| style.bg(Role::SurfaceSelected)),
         }
         .is_selected(selected.clone())
-        .role(access::Role::RadioButton)
+        .role(AccessRole::RadioButton)
         .access_label(name)
         .toggled(selected.map(Toggled::from));
         let root = root
             .disabled(|style| style.opacity(tokens::DISABLED_OPACITY))
             .enabled(disabled.map(|disabled| !disabled));
         let root = activate(root, on_click, FocusPolicy::Tab);
-        style
-            .apply(root.when_some(test_id, Div::test_id))
-            .hint(hint)
-            .build(cx);
+        style.apply(root).hint(hint).build(cx);
     }
 }
 
@@ -819,8 +807,8 @@ pub struct Disclosure {
     expanded: Prop<bool>,
     on_toggle: Callback,
     body: Option<Rc<dyn Fn() -> AnyView>>,
-    test_id: Option<String>,
     children: Vec<AnyView>,
+    style: StyleDelta,
 }
 
 #[component]
@@ -829,8 +817,8 @@ pub fn disclosure<T>(expanded: impl IntoProp<bool, T>) -> Disclosure {
         expanded: expanded.into_prop(),
         on_toggle: Callback::default(),
         body: None,
-        test_id: None,
         children: Vec::new(),
+        style: StyleDelta::default(),
     }
 }
 
@@ -865,8 +853,17 @@ impl Disclosure {
     }
 }
 
-test_id!(Disclosure);
-slotted!(Disclosure);
+impl Slotted for Disclosure {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
+
+impl DelegateStyle for Disclosure {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Disclosure {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -879,9 +876,9 @@ impl View for Disclosure {
             </div>
         };
         let header = activate(focus_ring(header), self.on_toggle, FocusPolicy::Tab)
-            .role(access::Role::Button)
-            .expanded(expanded.clone())
-            .when_some(self.test_id, Div::test_id);
+            .role(AccessRole::Button)
+            .expanded(expanded.clone());
+        let header = self.style.apply(header);
         let Some(body) = self.body else {
             return header.build(cx);
         };
@@ -928,7 +925,6 @@ pub struct SectionHeader {
     action: Option<AnyView>,
     actions_always_visible: bool,
     on_toggle: Callback,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -943,7 +939,6 @@ pub fn section_header(#[prop(into)] title: String) -> SectionHeader {
         action: None,
         actions_always_visible: false,
         on_toggle: Callback::default(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -985,7 +980,11 @@ impl SectionHeader {
     }
 }
 
-chrome!(SectionHeader);
+impl DelegateStyle for SectionHeader {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for SectionHeader {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -999,7 +998,7 @@ impl View for SectionHeader {
                 root.invisible().group_hover(group.clone(), Styled::visible)
             }
         });
-        let toggle = self.test_id.part("toggle");
+        let toggle = self.style.test_id.part("toggle");
         let heading = view! {
             <div flex items_center gap=Space::X2>
                 {self.icon.map(|icon| Icon::new(icon, Role::TextMuted))}
@@ -1019,9 +1018,7 @@ impl View for SectionHeader {
             </div>
         }
         .group(group);
-        self.style
-            .apply(root.when_some(self.test_id, Div::test_id))
-            .build(cx);
+        self.style.apply(root).build(cx);
     }
 }
 
@@ -1062,6 +1059,11 @@ impl RowAction {
         self
     }
 
+    pub fn test_id(mut self, id: impl Into<String>) -> Self {
+        self.test_id = Some(id.into());
+        self
+    }
+
     pub fn into_icon_button(self) -> IconButton {
         let ink = if self.destructive {
             Role::Destructive
@@ -1095,7 +1097,7 @@ impl RowAction {
             </div>
         };
         focus_ring(cell)
-            .role(access::Role::Button)
+            .role(AccessRole::Button)
             .access_label(name)
             .on_activate(move || {
                 on_select.call();
@@ -1133,8 +1135,6 @@ impl RowAction {
     }
 }
 
-test_id!(RowAction);
-
 pub struct ListRow {
     depth: usize,
     selection: Prop<SelectionState>,
@@ -1144,9 +1144,7 @@ pub struct ListRow {
     detail: Option<String>,
     trailing: Option<AnyView>,
     chevron: bool,
-    role: Option<access::Role>,
-    name: Name,
-    test_id: Option<String>,
+    role: Option<AccessRole>,
     style: StyleDelta,
     children: Vec<AnyView>,
 }
@@ -1166,15 +1164,13 @@ pub fn list_row() -> ListRow {
         trailing: None,
         chevron: false,
         role: None,
-        name: None,
-        test_id: None,
         style: StyleDelta::default(),
         children: Vec::new(),
     }
 }
 
 impl ListRow {
-    pub fn role(mut self, role: access::Role) -> Self {
+    pub fn role(mut self, role: AccessRole) -> Self {
         self.role = Some(role);
         self
     }
@@ -1184,7 +1180,6 @@ impl ListRow {
         self
     }
 
-    /// Shown at the row's trailing edge, and gives way to the actions while they show.
     pub fn trailing(mut self, trailing: impl View) -> Self {
         self.trailing = Some(trailing.into_any());
         self
@@ -1221,12 +1216,20 @@ impl ListRow {
     }
 }
 
-chrome!(ListRow);
-slotted!(ListRow);
-labelled!(ListRow);
+impl Slotted for ListRow {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
+
+impl DelegateStyle for ListRow {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for ListRow {
-    fn build(self, cx: &mut BuildCx<'_>) {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
         let selection = self.selection.memo();
         let shown = selection
             .clone()
@@ -1287,8 +1290,8 @@ impl View for ListRow {
         .is_selected(shown.clone())
         .enabled(enabled)
         .when_some(self.role, Div::role)
-        .when_some(self.test_id, Div::test_id);
-        let root = root.when_some(self.name, Div::access_label);
+        .when_some(self.style.test_id.take(), Div::test_id)
+        .when_some(self.style.access_label.take(), Div::access_label);
         let resting = |trailing: AnyView| view! { <div flex flex_none items_center ml=auto()>{trailing}</div> };
         let root = if self.actions.is_empty() {
             activate(
@@ -1408,7 +1411,7 @@ pub(crate) struct Backdrop {
     align_top: bool,
     dismiss_outside: bool,
     on_dismiss: Callback,
-    test_id: Option<String>,
+    test_id: Option<Prop<String>>,
     content: Rc<dyn Fn() -> AnyView>,
 }
 
@@ -1442,8 +1445,8 @@ impl Backdrop {
         self
     }
 
-    pub(crate) fn test_id(mut self, id: impl Into<String>) -> Self {
-        self.test_id = Some(id.into());
+    pub(crate) fn test_id<T>(mut self, id: impl IntoProp<String, T>) -> Self {
+        self.test_id = Some(id.into_prop());
         self
     }
 }
@@ -1458,9 +1461,8 @@ impl View for Backdrop {
             test_id,
             content,
         } = self;
-        let shown = open.clone();
         let scrim = move || {
-            let (content, shown) = (content.clone(), shown.clone());
+            let content = content.clone();
             let panel = move || {
                 view! {
                     <div flex col min_h=0.0 max_h=pct(100.0) max_w=pct(100.0)
@@ -1498,7 +1500,7 @@ impl View for Backdrop {
                     })
             };
             root.child(
-                show(move || shown(), panel)
+                show(|| true, panel)
                     .enter(POPPED, Pace::Enter)
                     .exit(POPPED, Pace::Exit),
             )
@@ -1522,8 +1524,8 @@ pub struct Modal {
     size: ModalSize,
     height: Option<Length>,
     align_top: bool,
-    test_id: Option<String>,
     content: Rc<dyn Fn() -> AnyView>,
+    style: StyleDelta,
 }
 
 #[component]
@@ -1539,8 +1541,8 @@ pub fn modal<T: View>(
         size: ModalSize::default(),
         height: None,
         align_top: false,
-        test_id: None,
         content: Rc::new(move || children().into_any()),
+        style: StyleDelta::default(),
     }
 }
 
@@ -1568,7 +1570,7 @@ impl Modal {
     fn sheet(self: Rc<Self>) -> impl View {
         let presenter = Presenter {
             detents: vec![Detent::Large],
-            test_id: self.test_id.clone(),
+            style: self.style.clone(),
             ..Presenter::new(self.open)
         };
         presenter.present(move || {
@@ -1586,11 +1588,11 @@ impl Modal {
 
     fn dialog(self: Rc<Self>) -> Backdrop {
         let (open, align_top) = (self.open, self.align_top);
-        let backdrop_id = self.test_id.part("backdrop");
+        let backdrop_id = self.style.test_id.part("backdrop");
         let panel = move || {
             let hint = self.hint.clone();
-            view! {
-                <div test_id?={self.test_id.clone()} role=access::Role::Dialog
+            let panel = view! {
+                <div role=AccessRole::Dialog
                      access_label={self.title.clone()} flex col gap=Space::X2 p=Space::X4
                      w={modal_width(self.size)} max_w=pct(100.0) h?=self.height overflow_hidden
                      material=Material::Glass>
@@ -1598,7 +1600,8 @@ impl Modal {
                     {hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
                     <div flex col min_h=0.0>{(self.content)()}</div>
                 </div>
-            }
+            };
+            self.style.clone().apply(panel)
         };
         let backdrop = backdrop(move || open.get(), panel)
             .on_dismiss(move || open.set(false))
@@ -1611,7 +1614,11 @@ impl Modal {
     }
 }
 
-test_id!(Modal);
+impl DelegateStyle for Modal {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Modal {
     fn build(self, cx: &mut BuildCx<'_>) {

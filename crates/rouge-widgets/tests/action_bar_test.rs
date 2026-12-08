@@ -4,7 +4,7 @@ use rouge_core::view;
 use rouge_core::{Size, Styled, div, show};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{ButtonVariant, IconName, action_bar, button, row_action, tabs};
+use rouge_widgets::{ButtonVariant, IconName, Slotted, action_bar, button, row_action, tabs};
 
 #[rouge_core::test]
 fn with_a_pointer_the_bar_is_a_strip_of_buttons_at_the_trailing_edge() -> TestResult {

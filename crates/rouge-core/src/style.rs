@@ -412,6 +412,18 @@ impl<T: DelegateStyle> Styled for T {
         *target = take(target).restyle(state, delta);
         self
     }
+
+    fn test_id<U>(mut self, id: impl IntoProp<String, U>) -> Self {
+        let target = self.style_target();
+        *target = take(target).test_id(id);
+        self
+    }
+
+    fn access_label<U>(mut self, label: impl IntoProp<String, U>) -> Self {
+        let target = self.style_target();
+        *target = take(target).access_label(label);
+        self
+    }
 }
 
 pub trait Styled: Sized {
@@ -419,6 +431,10 @@ pub trait Styled: Sized {
 
     #[must_use]
     fn restyle(self, state: StyleState, delta: StyleDelta) -> Self;
+
+    fn test_id<T>(self, id: impl IntoProp<String, T>) -> Self;
+
+    fn access_label<T>(self, label: impl IntoProp<String, T>) -> Self;
 
     fn hover(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
         self.restyle(Interaction::Hover.into(), f(StyleDelta::default()))
@@ -608,6 +624,8 @@ impl From<Interaction> for StyleState {
 pub struct StyleDelta {
     pub(crate) declarations: Vec<Prop<Declaration>>,
     pub(crate) states: Vec<(StyleState, StyleDelta)>,
+    pub test_id: Option<Prop<String>>,
+    pub access_label: Option<Prop<String>>,
 }
 
 impl Styled for StyleDelta {
@@ -620,16 +638,35 @@ impl Styled for StyleDelta {
         self.states.push((state, delta));
         self
     }
+
+    fn test_id<T>(mut self, id: impl IntoProp<String, T>) -> Self {
+        self.test_id = Some(id.into_prop());
+        self
+    }
+
+    fn access_label<T>(mut self, label: impl IntoProp<String, T>) -> Self {
+        self.access_label = Some(label.into_prop());
+        self
+    }
 }
 
 impl StyleDelta {
     pub fn apply<T: Styled>(self, target: T) -> T {
         let target = self.declarations.into_iter().fold(target, Styled::declare);
-        self.states
+        let target = self
+            .states
             .into_iter()
             .fold(target, |target, (state, delta)| {
                 target.restyle(state, delta)
-            })
+            });
+        let target = match self.test_id {
+            Some(id) => target.test_id(id),
+            None => target,
+        };
+        match self.access_label {
+            Some(label) => target.access_label(label),
+            None => target,
+        }
     }
 }
 

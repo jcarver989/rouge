@@ -7,8 +7,8 @@ use rouge::core::{
 use rouge::reactive::{Signal, effect, signal, sleep, spawn};
 use rouge::widgets::tokens::{Radius, Space};
 use rouge::widgets::{
-    ButtonVariant, Date, Detent, IconName, Material, MaterialExt, UiStyles, action_bar, alert,
-    button, chip, chip_row, date_picker, fab, icon_button, icon_tile, list_group, list_row,
+    ButtonVariant, Date, Detent, IconName, Material, MaterialExt, Slotted, UiStyles, action_bar,
+    alert, button, chip, chip_row, date_picker, fab, icon_button, icon_tile, list_group, list_row,
     muted_text, nav_bar, nav_stack, number_field, page_dots, pager, row_action, scroll_view,
     search_field, sheet, tabs, toggle,
 };

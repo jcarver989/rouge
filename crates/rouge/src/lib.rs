@@ -62,8 +62,8 @@ pub mod prelude {
     pub use rouge_reactive::{set_tokio, spawn_tokio};
     pub use rouge_widgets::{
         ButtonVariant, CheckState, FontRole, Fonts, Hint, Material, MaterialExt, Materials,
-        MenuFocus, ModalSize, Radii, RovingFocus, Side, UiStyle, button, checkbox, context_menu,
-        menu_bar, modal, popover, progress, radio, resizable_panel, scroll_view, select, separator,
-        slider, spinner, tabs, text_input, toggle, tooltip, window_chrome,
+        MenuFocus, ModalSize, Radii, RovingFocus, Side, Slotted, UiStyle, button, checkbox,
+        context_menu, menu_bar, modal, popover, progress, radio, resizable_panel, scroll_view,
+        select, separator, slider, spinner, tabs, text_input, toggle, tooltip, window_chrome,
     };
 }

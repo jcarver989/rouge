@@ -317,12 +317,14 @@ fn count_label(count: Signal<i32>) -> impl View {
 
 ### 5.3 Styling, Variants, Theme, and Presentation
 
-All style methods live on `Styled` and lower to `Declaration`s. Wrapper views implement `DelegateStyle` to forward the full styling API without boilerplate:
+All style methods live on `Styled` and lower to `Declaration`s, except an element's name: `test_id` and `access_label` are on `Styled` too but are kept beside the declarations rather than among them. Wrapper views implement `DelegateStyle` to forward the full styling API, names included, without boilerplate:
 
 ```rust
 pub trait Styled: Sized {
     fn declare(self, declaration: Prop<Declaration>) -> Self;
     fn restyle(self, state: StyleState, delta: StyleDelta) -> Self;
+    fn test_id<T>(self, id: impl IntoProp<String, T>) -> Self;
+    fn access_label<T>(self, label: impl IntoProp<String, T>) -> Self;
 
     fn hover(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self;
     fn active(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self;
@@ -341,6 +343,7 @@ Key styling decisions:
 
 - **Deferred resolution:** Style ops mutate an element's declarations and snapshot its previous effective style once. At the end of `Ui::flush`, dirty elements resolve once top-down, so multiple style writes in a batch incur one resolution.
 - **State variants as recorded deltas:** `.hover(|s| s.bg(Role::SurfaceHover))`, `.active`, `.selected`, `.checked`, `.focus`, `.focus_visible`, `.disabled`, `.group_hover(name, ...)`, and `.when(cond, ...)` execute once at build time into a sparse `StyleDelta` overlaid while the state is active.
+- **Names travel with the style:** a `StyleDelta` holds at most one `test_id` and one `access_label`, and `apply` sets them on its target after the declarations. Every `rouge-widgets` widget keeps its caller's style in a `StyleDelta`, so `.test_id(...)` and `.access_label(...)` reach it through `DelegateStyle` with no per-widget code. The widget applies the delta to its root, or takes the name off the delta and puts it where it belongs (a text field's label on its editable, a modal's id on its panel), and derives part ids such as `{id}-input` from it. A name says what an element is, not what state it is in, so a state or condition delta that sets one panics when it is applied.
 - **Compositor declarations:** `opacity`, `scale`, `rotate`, `translate_x` and `translate_y` are declarations like any other, so a state delta can carry them (`.active(|s| s.scale(PRESS_SCALE))`, `.disabled(|s| s.opacity(DISABLED_OPACITY))`). They never dirty layout: a change is a compositor change on the element's layer, and an element without one is promoted only while its pose is off identity (7.3). The same methods also take a `Motion` or a mapped `Motion`, which binds the property in the compositor; a property bound by the element's own style stays bound while a state delta sets a plain value for it.
 - **Minimal cascade:** Only text properties (`text_color`, `text_size`, `font`, `font_weight`, `italic`, `strikethrough`, `line_height`) inherit down the tree.
 - **Paint-time theme resolution:** `Theme` wraps one `Signal<Palette>` (`UiPalette<Color>`) in context. Styles accept `Fill` — either a concrete `Color` or a semantic `Role` (`Role::Surface`, `Role::Accent`, `Role::TextMuted`). Roles resolve at paint time against the element's theme, so switching light/dark mode runs zero binding effects and simply repaints affected layers.

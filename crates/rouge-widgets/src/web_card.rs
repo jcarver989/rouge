@@ -6,12 +6,13 @@ use crate::tokens::{
     BAR_HEIGHT, HAIRLINE, ICON_SIZE, ICON_SIZE_SMALL, MotionScale, Radius, Space, TINT_ALPHA,
 };
 use crate::typography::UiStyles;
-use crate::util::{SCRIM_BLUR, TestId, by_touch, chrome};
+use crate::util::{SCRIM_BLUR, TestId, by_touch};
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Anchor, AnyView, BackdropBlur, BoxShadow, BuildCx, Color, Corners, Cursor, DelegateStyle, Div,
     Ease, Edges, Fill, FocusHandle, IntoProp, Key, Motion, Prop, Rect, Role, Size, StyleDelta,
-    Styled, Theme, Tween, View, access, anchor, component, div, focus_handle, motion, overlay,
-    safe_area, show, text, view,
+    Styled, Theme, Tween, View, anchor, component, div, focus_handle, motion, overlay, safe_area,
+    show, text, view,
 };
 use rouge_reactive::{Callback, Signal, effect, memo, signal, spawn, untrack};
 use rouge_webview::{WebPage, web_view};
@@ -34,7 +35,6 @@ pub struct WebCard {
     bottom_dock: Option<Anchor>,
     on_open: Callback,
     on_expand: Option<Callback>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -54,7 +54,6 @@ pub fn web_card(page: WebPage, #[prop(into)] name: String) -> WebCard {
         bottom_dock: None,
         on_open: Callback::default(),
         on_expand: None,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -142,7 +141,7 @@ impl WebCard {
             move || page_status(page, || format!("{hint} to interact")),
             morph,
             move || close.call(),
-            self.test_id,
+            self.style.test_id,
         )
     }
 
@@ -159,7 +158,11 @@ impl WebCard {
     }
 }
 
-chrome!(WebCard);
+impl DelegateStyle for WebCard {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for WebCard {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -215,17 +218,17 @@ impl View for WebCard {
                 status,
                 morph,
                 move || morph.collapse(),
-                self.test_id.clone(),
+                self.style.test_id.clone(),
             )
         });
-        let status = view! { <text small muted truncate test_id?=self.test_id.part("status")>{status}</text> };
+        let status = view! { <text small muted truncate test_id?=self.style.test_id.part("status")>{status}</text> };
         let expand = view! {
             <icon_button icon=IconName::Maximize label=expand_label on_click=expand disabled=unavailable
-                 test_id?=self.test_id.part("expand")/>
+                 test_id?=self.style.test_id.part("expand")/>
         };
         let bottom = if header.footer.is_some() { 0.0 } else { inner };
-        let foot = header.foot(self.test_id.part("footer"));
-        let header = header.bar(status, expand, &self.test_id);
+        let foot = header.foot(self.style.test_id.part("footer"));
+        let header = header.bar(status, expand, &self.style.test_id);
         let corners = Corners {
             top_left: 0.0,
             top_right: 0.0,
@@ -247,7 +250,7 @@ impl View for WebCard {
                      }
                  }}
                  when:on_click=(expands.is_some(), move |_| expands.unwrap_or_default().call())
-                 test_id?=self.test_id.part("viewport")>
+                 test_id?=self.style.test_id.part("viewport")>
                 <web_view page absolute inset=0.0 rounded=corners
                      interactive=awake page_zoom=fitted
                      page_opacity={move || morph.map_or(1.0, |morph| morph.fade.get())}
@@ -257,7 +260,7 @@ impl View for WebCard {
                              <empty_state icon=IconName::Unplug title="No web view here" detail={error.to_string()}/>
                          </div>
                      }}
-                     test_id?=self.test_id.part("page")/>
+                     test_id?=self.style.test_id.part("page")/>
             </div>
         };
 
@@ -278,7 +281,7 @@ impl View for WebCard {
         let root = view! {
             <div flex col min_w=0.0 rounded=Radius::Floating border=HAIRLINE border_color=border
                  bg=Role::Surface shadow=ring overflow_hidden anchor=card
-                 opacity={move || if lifted() { 0.0 } else { 1.0 }} test_id?=self.test_id>
+                 opacity={move || if lifted() { 0.0 } else { 1.0 }}>
                 {header}
                 {viewport}
                 {foot}
@@ -310,7 +313,7 @@ struct Header {
 }
 
 impl Header {
-    fn foot(&self, id: Option<String>) -> Option<Div> {
+    fn foot(&self, id: Option<Prop<String>>) -> Option<Div> {
         self.footer.as_ref().map(|build| foot(build(), id))
     }
 
@@ -412,7 +415,7 @@ impl Morph {
     }
 }
 
-fn foot(content: AnyView, id: Option<String>) -> Div {
+fn foot(content: AnyView, id: Option<Prop<String>>) -> Div {
     view! {
         <div flex flex_none items_center gap=Space::X2 min_h=FOOTER_HEIGHT border_t=HAIRLINE
              border_color=Role::BorderSubtle px=Space::X3 small muted overflow_hidden
@@ -428,7 +431,7 @@ fn full_screen(
     status: impl Fn() -> String + Clone + 'static,
     morph: Morph,
     leave: impl Fn() + Copy + 'static,
-    id: Option<String>,
+    id: Option<Prop<String>>,
 ) -> impl View {
     let (page, grown, dock) = (header.page, morph.grown, morph.dock);
     let (insets, theme) = (safe_area(), Theme::current());
@@ -500,7 +503,7 @@ fn full_screen(
         let bar = header.bar(status, swap, &id.part("screen"));
         view! {
                 <div absolute inset=0.0 pass_through focus_scope focus_scope_with?=dock autofocus tab_index=-1 anchor=window
-                     role=access::Role::Dialog access_label={header.name.clone()}
+                     role=AccessRole::Dialog access_label={header.name.clone()}
                      on_key_down={move |event| {
                          if event.key == Key::Escape {
                              event.stop_propagation();

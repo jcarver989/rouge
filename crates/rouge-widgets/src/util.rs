@@ -5,8 +5,8 @@ use rouge_core::access::{Decrement, Increment};
 use rouge_core::view;
 use rouge_core::virtual_row_index;
 use rouge_core::{
-    Anchor, Color, Cursor, Div, Editable, Fill, FocusHandle, LayoutTransition, Leader, Link, Prop,
-    Rect, Role, Size, Styled, Theme, Tween, anchor, div, editable, input, motion,
+    Anchor, AnyView, Color, Cursor, Div, Editable, Fill, FocusHandle, LayoutTransition, Leader,
+    Link, Prop, Rect, Role, Size, Styled, Theme, Tween, View, anchor, div, editable, input, motion,
 };
 use rouge_reactive::{Memo, Signal, effect, memo, on_cleanup, signal, spawn, use_context};
 use rouge_theme::NoticeTone;
@@ -61,19 +61,36 @@ pub(crate) fn tone_icon(tone: NoticeTone) -> IconName {
 }
 
 pub trait TestId {
-    fn part(&self, name: impl Display) -> Option<String>;
+    fn part(&self, name: impl Display) -> Option<Prop<String>>;
 
-    fn row(&self, name: &'static str) -> Option<impl Fn() -> String + 'static>;
+    fn row(&self, name: &'static str) -> Option<Prop<String>>;
 }
 
-impl TestId for Option<String> {
-    fn part(&self, name: impl Display) -> Option<String> {
-        self.as_ref().map(|id| format!("{id}-{name}"))
+impl TestId for Option<Prop<String>> {
+    fn part(&self, name: impl Display) -> Option<Prop<String>> {
+        let name = name.to_string();
+        Some(self.clone()?.map(move |id| format!("{id}-{name}")))
     }
 
-    fn row(&self, name: &'static str) -> Option<impl Fn() -> String + 'static> {
+    fn row(&self, name: &'static str) -> Option<Prop<String>> {
         let (id, position) = (self.clone()?, virtual_row_index());
-        Some(move || format!("{id}-{name}-{}", position.get()))
+        let row = move || format!("{}-{name}-{}", id.get(), position.get());
+        Some(Prop::Dynamic(Rc::new(row)))
+    }
+}
+
+pub trait Slotted: Sized {
+    fn slots(&mut self) -> &mut Vec<AnyView>;
+
+    fn child(mut self, child: impl View) -> Self {
+        self.slots().push(child.into_any());
+        self
+    }
+
+    fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
+        self.slots()
+            .extend(children.into_iter().map(View::into_any));
+        self
     }
 }
 
@@ -212,73 +229,3 @@ pub(crate) fn step_actions(root: Div, step: impl Fn(i8) + Copy + 'static) -> Div
     root.on_action(move |_: &Increment| step(1))
         .on_action(move |_: &Decrement| step(-1))
 }
-
-macro_rules! labelled {
-    (impl[$($generics:tt)*] $widget:ty) => {
-        impl<$($generics)*> $widget {
-            pub fn access_label<V>(mut self, label: impl rouge_core::IntoProp<String, V>) -> Self {
-                self.name = Some(label.into_prop());
-                self
-            }
-        }
-    };
-    ($widget:ty) => {
-        labelled!(impl[] $widget);
-    };
-}
-pub(crate) use labelled;
-
-macro_rules! test_id {
-    (impl[$($generics:tt)*] $widget:ty) => {
-        impl<$($generics)*> $widget {
-            pub fn test_id(mut self, id: impl Into<String>) -> Self {
-                self.test_id = Some(id.into());
-                self
-            }
-        }
-    };
-    ($widget:ty) => {
-        test_id!(impl[] $widget);
-    };
-}
-pub(crate) use test_id;
-
-macro_rules! slotted {
-    (impl[$($generics:tt)*] $widget:ty) => {
-        impl<$($generics)*> $widget {
-            pub fn child(mut self, child: impl rouge_core::View) -> Self {
-                self.children.push(child.into_any());
-                self
-            }
-
-            pub fn children<T: rouge_core::View>(
-                mut self,
-                children: impl IntoIterator<Item = T>,
-            ) -> Self {
-                self.children
-                    .extend(children.into_iter().map(rouge_core::View::into_any));
-                self
-            }
-        }
-    };
-    ($widget:ty) => {
-        slotted!(impl[] $widget);
-    };
-}
-pub(crate) use slotted;
-
-macro_rules! chrome {
-    (impl[$($generics:tt)*] $widget:ty) => {
-        $crate::util::test_id!(impl[$($generics)*] $widget);
-
-        impl<$($generics)*> DelegateStyle for $widget {
-            fn style_target(&mut self) -> &mut (impl Styled + Default) {
-                &mut self.style
-            }
-        }
-    };
-    ($widget:ty) => {
-        chrome!(impl[] $widget);
-    };
-}
-pub(crate) use chrome;

@@ -2,9 +2,11 @@ use crate::components::{Backdrop, Button, RowAction, backdrop, button, muted_tex
 use crate::material::{Material, MaterialExt};
 use crate::tokens::Space;
 use crate::typography::UiStyles;
-use crate::util::{TestId, test_id};
-use rouge_core::access;
-use rouge_core::{Apply, BuildCx, Styled, View, component, div, pct, text, view};
+use crate::util::TestId;
+use rouge_core::access::Role as AccessRole;
+use rouge_core::{
+    Apply, BuildCx, DelegateStyle, StyleDelta, Styled, View, component, div, pct, text, view,
+};
 use rouge_reactive::Signal;
 use rouge_theme::ButtonVariant;
 use std::rc::Rc;
@@ -15,7 +17,7 @@ pub struct Alert {
     message: Option<String>,
     actions: Vec<RowAction>,
     cancel: Option<String>,
-    test_id: Option<String>,
+    style: StyleDelta,
 }
 
 #[component]
@@ -26,7 +28,7 @@ pub fn alert(open: Signal<bool>, #[prop(into)] title: String) -> Alert {
         message: None,
         actions: Vec::new(),
         cancel: None,
-        test_id: None,
+        style: StyleDelta::default(),
     }
 }
 
@@ -47,11 +49,16 @@ impl Alert {
     }
 }
 
-test_id!(Alert);
+impl DelegateStyle for Alert {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Alert {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (open, id) = (self.open, self.test_id);
+        let (open, style) = (self.open, self.style);
+        let id = style.test_id.clone();
         let (title, message, cancel) = (self.title, self.message, self.cancel);
         let actions: Rc<[RowAction]> = self.actions.into();
         let escapes = cancel.is_some();
@@ -86,15 +93,16 @@ impl View for Alert {
             let buttons = buttons
                 .into_iter()
                 .map(|button| view! { <div flex col flex_none min_w=0.0 when:flex_1={!stacked}>{button}</div> });
-            view! {
-                <div test_id?={id.clone()} role=access::Role::AlertDialog access_label={title.clone()}
+            let panel = view! {
+                <div role=AccessRole::AlertDialog access_label={title.clone()}
                      flex col gap=Space::X1 p=Space::X4 w=WIDTH max_w=pct(100.0)
                      material=Material::Glass>
                     <text heading primary>{title.clone()}</text>
                     {message.clone().map(|message| view! { <muted_text>{message}</muted_text> })}
                     <div flex gap=Space::X2 pt=Space::X3 when:col=stacked>{..buttons}</div>
                 </div>
-            }
+            };
+            style.clone().apply(panel)
         };
         let shell = backdrop(move || open.get(), panel)
             .dismiss_outside(false)

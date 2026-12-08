@@ -1,9 +1,10 @@
 use crate::tokens::{Pace, Radius};
-use crate::util::{chrome, focus_ring};
+use crate::util::focus_ring;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Anchor, BuildCx, Color, Cursor, DelegateStyle, Div, DragEvent, DragPhase, IntoProp, Key,
-    Motion, MotionProp, Point, Rect, Role, StyleDelta, Styled, View, access, anchor, component,
-    div, each, motion, view,
+    Motion, MotionProp, Point, Rect, Role, StyleDelta, Styled, View, anchor, component, div, each,
+    motion, view,
 };
 use rouge_reactive::{
     Callback, KeyedList, Memo, ReadSignal, Signal, batch, effect, memo, on_cleanup, signal, spawn,
@@ -70,7 +71,7 @@ impl SortHandle {
         on_cleanup(move || self.input.call(SortInput::Unbind));
         focus_ring(
             grip.focusable()
-                .role(access::Role::ListItem)
+                .role(AccessRole::ListItem)
                 .cursor(Cursor::Grab)
                 .drag_scroll_within(self.scroll_region)
                 .access_description("Alt and an arrow key moves this item")
@@ -90,15 +91,18 @@ impl SortHandle {
 
 pub struct Sortable {
     build: Box<dyn FnOnce(Div) -> Div>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
-chrome!(Sortable);
+impl DelegateStyle for Sortable {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Sortable {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let root = view! { <div relative flex col test_id?=self.test_id/> };
+        let root = view! { <div relative flex col/> };
         (self.build)(self.style.apply(root)).build(cx);
     }
 }
@@ -159,7 +163,6 @@ where
     };
     Sortable {
         build: Box::new(build),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }

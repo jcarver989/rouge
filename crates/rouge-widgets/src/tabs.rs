@@ -4,13 +4,13 @@ use crate::icon::{Icon, IconName};
 use crate::material::{Material, MaterialExt};
 use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, Pace, Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
-use crate::util::{COVER, TestId, focus_ring, follower, test_id};
+use crate::util::{COVER, TestId, focus_ring, follower};
 use rouge_core::Role;
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Color, Cursor, DelegateStyle, Div, IntoProp, Key, Link, Pose,
-    Prop, Size, Styled, Text, Theme, View, anchor, auto, component, div, each, input, is_compact,
-    keyboard_inset, pct, safe_area, show, text, view,
+    Prop, Size, StyleDelta, Styled, Text, Theme, View, anchor, auto, component, div, each, input,
+    is_compact, keyboard_inset, pct, safe_area, show, text, view,
 };
 use rouge_reactive::{Selector, Signal, memo, selector};
 use std::rc::Rc;
@@ -26,24 +26,22 @@ struct Label {
 }
 
 pub struct Tabs {
-    root: Div,
     selected: Signal<usize>,
     #[expect(clippy::struct_field_names)]
     tabs: Vec<(Label, Content)>,
     accessory: Option<Content>,
     bar: bool,
-    test_id: Option<String>,
+    style: StyleDelta,
 }
 
 #[component]
 pub fn tabs(selected: Signal<usize>) -> Tabs {
     Tabs {
-        root: view! { <div relative flex col/> },
         selected,
         tabs: Vec::new(),
         accessory: None,
         bar: false,
-        test_id: None,
+        style: StyleDelta::default(),
     }
 }
 
@@ -103,11 +101,9 @@ impl Tabs {
     }
 }
 
-test_id!(Tabs);
-
 impl DelegateStyle for Tabs {
     fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.root
+        &mut self.style
     }
 }
 
@@ -124,14 +120,14 @@ struct Rail {
     selected: Signal<usize>,
     active: Selector<usize>,
     accessory: Option<Content>,
-    test_id: Option<String>,
+    test_id: Option<Prop<String>>,
 }
 
 impl Rail {
     fn header(&self, index: usize, spot: Anchor) -> Div {
         let (selected, count) = (self.selected, self.labels.len().max(1));
         view! {
-            <div test_id?=self.test_id.part(format_args!("tab-{index}")) role=access::Role::Tab
+            <div test_id?=self.test_id.part(format_args!("tab-{index}")) role=AccessRole::Tab
                  access_label={self.labels[index].text.clone()} is_selected={self.active.is(index)}
                  relative border=1.0
                  border_color=Color::TRANSPARENT rounded=Radius::Inner focusable anchor=spot
@@ -318,7 +314,7 @@ impl Rail {
 }
 
 impl View for Tabs {
-    fn build(self, cx: &mut BuildCx<'_>) {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
         let (selected, floats) = (self.selected, self.bar);
         let (labels, contents): (Vec<_>, Vec<_>) = self.tabs.into_iter().unzip();
         let contents: Rc<[Content]> = contents.into();
@@ -327,9 +323,9 @@ impl View for Tabs {
             selected,
             active: selector(move || selected.get()),
             accessory: self.accessory,
-            test_id: self.test_id,
+            test_id: self.style.test_id.take(),
         };
-        let (root, dock) = (self.root, Dock::current());
+        let dock = Dock::current();
         let (input, compact, keyboard) = (input(), is_compact(), keyboard_inset());
         let form = memo(move || match (floats, compact.get()) {
             (true, true) => Form::Bar,
@@ -371,7 +367,13 @@ impl View for Tabs {
                 </div>
             </div>
         };
-        root.child(strip).child(middle).child(bar).build(cx);
+        let root = view! { <div relative flex col/> };
+        self.style
+            .apply(root)
+            .child(strip)
+            .child(middle)
+            .child(bar)
+            .build(cx);
     }
 }
 

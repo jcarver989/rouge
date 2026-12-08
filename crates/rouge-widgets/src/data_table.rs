@@ -1,12 +1,12 @@
 use crate::icon::{Icon, IconName};
 use crate::tokens::{ICON_SIZE_SMALL, Pace, ROW_HEIGHT, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::{Name, TestId, chrome, focus_ring, labelled};
-use rouge_core::access;
+use crate::util::{TestId, focus_ring};
+use rouge_core::access::Role as AccessRole;
 use rouge_core::component;
 use rouge_core::{
-    AnyView, Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Key, Prop, Role, StyleDelta,
-    Styled, View, VirtualItems, VirtualSource, div, text, view, virtual_list, virtual_list_handle,
+    AnyView, Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Key, Role, StyleDelta, Styled,
+    View, VirtualItems, VirtualSource, div, text, view, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Callback, Signal, selector, signal, untrack};
 use std::marker::PhantomData;
@@ -67,8 +67,6 @@ pub struct DataTable<T, U: VirtualSource> {
     selection: Option<Signal<Option<U::Key>>>,
     sort: Option<Signal<Option<Sort>>>,
     on_open: Callback<(U::Key,)>,
-    name: Name,
-    test_id: Option<String>,
     style: StyleDelta,
     row: PhantomData<T>,
 }
@@ -81,8 +79,6 @@ pub fn data_table<T, U: VirtualItems<T> + Clone>(rows: U) -> DataTable<T, U> {
         selection: None,
         sort: None,
         on_open: Callback::default(),
-        name: None,
-        test_id: None,
         style: StyleDelta::default(),
         row: PhantomData,
     }
@@ -110,12 +106,15 @@ impl<T, U: VirtualSource> DataTable<T, U> {
     }
 }
 
-chrome!(impl[T, U: VirtualSource] DataTable<T, U>);
-labelled!(impl[T, U: VirtualSource] DataTable<T, U>);
+impl<T, U: VirtualSource> DelegateStyle for DataTable<T, U> {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (rows, on_open, id) = (self.rows, self.on_open, self.test_id);
+        let (rows, on_open, id) = (self.rows, self.on_open, self.style.test_id.clone());
         let selection = self.selection.unwrap_or_else(|| signal(None));
         let chosen = selector(move || selection.get());
         let sort = self.sort.unwrap_or_else(|| signal(None));
@@ -156,7 +155,7 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
                         });
                         let (picked, opened) = (key.clone(), key.clone());
                         view! {
-                            <div role=access::Role::Row
+                            <div role=AccessRole::Row
                                  flex items_center gap=Space::X2 h=ROW_HEIGHT px=Space::X2 text_color=Role::Text
                                  on_click={move |event| {
                                      selection.set(picked.clone());
@@ -209,13 +208,8 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
                 {body}
             </div>
         };
-        let name = self
-            .name
-            .unwrap_or_else(|| Prop::Static("Table".to_owned()));
-        let root = root.access_label(name).role(access::Role::Table);
-        self.style
-            .apply(focus_ring(root).when_some(id, Div::test_id))
-            .build(cx);
+        let root = root.access_label("Table").role(AccessRole::Table);
+        self.style.apply(focus_ring(root)).build(cx);
     }
 }
 
@@ -241,7 +235,7 @@ fn header<T>(column: &Column<T>, index: usize, sort: Signal<Option<Sort>>) -> Di
     };
     heading
         .child(arrow)
-        .role(access::Role::ColumnHeader)
+        .role(AccessRole::ColumnHeader)
         .on_activate(move || {
             sort.update(|sort| {
                 let descending = sort.is_some_and(|sort| sort.column == index && !sort.descending);

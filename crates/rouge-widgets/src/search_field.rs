@@ -5,7 +5,7 @@ use crate::components::{
 use crate::icon::{Icon, IconName};
 use crate::popover::POPPED;
 use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, Pace, Space};
-use crate::util::{Name, TestId, chrome, entry, entry_frame, is_touch, labelled};
+use crate::util::{Slotted, TestId, entry, entry_frame, is_touch};
 use rouge_core::{
     Apply, BuildCx, DelegateStyle, Editable, KeyEvent, Role, StyleDelta, Styled, View, component,
     div, focus_handle, show, view,
@@ -19,11 +19,9 @@ type KeyHandler = Rc<dyn Fn(&KeyEvent)>;
 pub struct SearchField {
     value: Signal<String>,
     placeholder: Option<String>,
-    name: Name,
     scopes: Option<(Signal<usize>, Rc<[String]>)>,
     on_submit: Callback<(String,)>,
     on_key_down: Option<KeyHandler>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -32,11 +30,9 @@ pub fn search_field(value: Signal<String>) -> SearchField {
     SearchField {
         value,
         placeholder: None,
-        name: None,
         scopes: None,
         on_key_down: None,
         on_submit: Callback::default(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -67,17 +63,25 @@ impl SearchField {
     }
 }
 
-chrome!(SearchField);
-labelled!(SearchField);
+impl DelegateStyle for SearchField {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for SearchField {
-    fn build(self, cx: &mut BuildCx<'_>) {
-        let (value, focus, id, touch) = (self.value, focus_handle(), self.test_id, is_touch());
+    fn build(mut self, cx: &mut BuildCx<'_>) {
+        let (value, focus, id, touch) = (
+            self.value,
+            focus_handle(),
+            self.style.test_id.clone(),
+            is_touch(),
+        );
         let on_submit = self.on_submit;
         let filled = memo(move || value.with(|value| !value.is_empty()));
         let active = memo(move || focus.is_focused() || filled.get());
         let fallback = self.placeholder.as_deref().or(Some("Search"));
-        let field = entry(value, focus, self.name, fallback)
+        let field = entry(value, focus, self.style.access_label.take(), fallback)
             .on_submit(move |text| on_submit.call(text.to_owned()))
             .when_some(self.on_key_down, |field, keys| {
                 field.on_key_down(move |event| keys(event))
@@ -138,7 +142,7 @@ impl View for SearchField {
             )
         });
         let root = view! {
-            <div test_id?=id flex col gap=Space::X2>
+            <div flex col gap=Space::X2>
                 <div flex items_center gap=Space::X1>
                     {entry_frame(frame, focus)}
                     {cancel}

@@ -74,11 +74,6 @@ impl WebView {
         self.div = self.div.role(Role::Group).access_label(label.into());
         self
     }
-
-    pub fn test_id(mut self, name: impl Into<String>) -> Self {
-        self.div = self.div.test_id(name.into());
-        self
-    }
 }
 
 impl DelegateStyle for WebView {

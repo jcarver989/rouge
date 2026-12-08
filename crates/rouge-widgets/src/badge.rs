@@ -1,7 +1,6 @@
 use crate::tokens::{BADGE_HEIGHT, COUNT_HEIGHT, Radius, Space, TINT_ALPHA, UNREAD_DOT_SIZE};
 use crate::typography::UiStyles;
-use crate::util::chrome;
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     BuildCx, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, Theme, View, component,
     div, text, view,
@@ -25,14 +24,13 @@ pub fn badge(#[prop(into)] children: String, tone: NoticeTone) -> Div {
 pub fn unread_dot() -> Div {
     view! {
         <div flex_none size=UNREAD_DOT_SIZE rounded=Radius::Full bg=Role::Accent
-             role=access::Role::Image access_label="Unread"/>
+             role=AccessRole::Image access_label="Unread"/>
     }
 }
 
 pub struct CountBadge {
     count: Prop<usize>,
     quiet: bool,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -41,7 +39,6 @@ pub fn count_badge<T>(count: impl IntoProp<usize, T>) -> CountBadge {
     CountBadge {
         count: count.into_prop(),
         quiet: false,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -53,7 +50,11 @@ impl CountBadge {
     }
 }
 
-chrome!(CountBadge);
+impl DelegateStyle for CountBadge {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for CountBadge {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -65,7 +66,7 @@ impl View for CountBadge {
         };
         let root = view! {
             <div flex flex_none items_center justify_center min_w=COUNT_HEIGHT h=COUNT_HEIGHT px=Space::X1
-                 rounded=Radius::Full bg=fill text_color=ink test_id?=self.test_id
+                 rounded=Radius::Full bg=fill text_color=ink
                  when=(count.clone().map(|n| n == 0), Styled::invisible)>
                 <text caption_strong no_wrap>{count.map(count_label)}</text>
             </div>

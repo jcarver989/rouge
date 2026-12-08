@@ -403,6 +403,10 @@ impl Div {
             delta.states.is_empty(),
             "rouge-core: a state or condition style cannot nest another state style"
         );
+        assert!(
+            delta.test_id.is_none() && delta.access_label.is_none(),
+            "rouge-core: a state or condition style cannot set a test id or access label"
+        );
         let offset = self
             .spec
             .extras()
@@ -426,16 +430,6 @@ impl Div {
             variant.extend(declarations);
         }
         self
-    }
-
-    pub fn test_id<T>(mut self, name: impl IntoProp<String, T>) -> Self {
-        match name.into_prop() {
-            Prop::Static(name) => {
-                self.spec.extras().test_id = Some(name);
-                self
-            }
-            name @ Prop::Dynamic(_) => self.bind(name, Op::TestId),
-        }
     }
 
     pub fn test_scope(mut self, name: impl ToString) -> Self {
@@ -816,6 +810,20 @@ impl Styled for Div {
         };
         self.variant(slot, delta)
     }
+
+    fn test_id<T>(mut self, name: impl IntoProp<String, T>) -> Self {
+        match name.into_prop() {
+            Prop::Static(name) => {
+                self.spec.extras().test_id = Some(name);
+                self
+            }
+            name @ Prop::Dynamic(_) => self.bind(name, Op::TestId),
+        }
+    }
+
+    fn access_label<T>(self, label: impl IntoProp<String, T>) -> Self {
+        self.access(label, AccessOp::Label)
+    }
 }
 
 impl View for Div {
@@ -938,10 +946,6 @@ impl Text {
         let mut div = div();
         div.spec.kind = Kind::Text(Box::default());
         Text(div)
-    }
-
-    pub fn test_id(self, name: impl Into<String>) -> Self {
-        Text(self.0.test_id(name.into()))
     }
 
     pub fn spans<T>(self, spans: impl IntoProp<Vec<(Range<usize>, SpanStyle)>, T>) -> Self {

@@ -3,10 +3,10 @@ use crate::icon::{Icon, IconName};
 use crate::tokens::{DISABLED_OPACITY, ICON_SIZE, Pace, Radius, Space, TINT_ALPHA};
 use crate::typography::TITLE;
 use crate::typography::UiStyles;
-use crate::util::{chrome, focus_ring, hit_box};
+use crate::util::{focus_ring, hit_box};
 use rouge_core::{
-    Apply, BuildCx, Color, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, Theme,
-    View, component, div, scroll, show, text, view,
+    BuildCx, Color, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, Theme, View,
+    component, div, scroll, show, text, view,
 };
 use rouge_reactive::Callback;
 
@@ -19,7 +19,6 @@ pub struct Chip {
     selected: Prop<bool>,
     disabled: Prop<bool>,
     on_click: Callback,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -34,7 +33,6 @@ pub fn chip(#[prop(into)] label: String) -> Chip {
         selected: Prop::Static(false),
         disabled: Prop::Static(false),
         on_click: Callback::default(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -76,7 +74,11 @@ impl Chip {
     }
 }
 
-chrome!(Chip);
+impl DelegateStyle for Chip {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl View for Chip {
     fn build(self, cx: &mut BuildCx<'_>) {
@@ -127,9 +129,7 @@ impl View for Chip {
             .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(self.disabled.map(|off| !off))
             .on_activate(move || on_click.call());
-        self.style
-            .apply(root.when_some(self.test_id, Div::test_id))
-            .build(cx);
+        self.style.apply(root).build(cx);
     }
 }
 

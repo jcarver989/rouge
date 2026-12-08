@@ -156,7 +156,7 @@ pub use transcript::{Earlier, Message, Transcript, transcript};
 pub use transient::{Transient, transient};
 pub use tree::{TreeRow, indent, tree_row};
 pub use typography::{TypeScale, UiStyles};
-pub use util::{TestId, focus_ring};
+pub use util::{Slotted, TestId, focus_ring};
 #[cfg(feature = "webview")]
 pub use web_card::{WebCard, web_card};
 pub use wheel::{Wheel, wheel};

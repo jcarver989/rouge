@@ -8,9 +8,9 @@ use crate::tokens::{
 };
 use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, Color, Cursor, Div, Fit, FocusPolicy, ImageSource, IntoProp, Role, Styled, View,
+    Apply, Color, Cursor, Div, Fit, FocusPolicy, ImageSource, IntoProp, Prop, Role, Styled, View,
     component, div, dynamic, image, pct, text, view,
 };
 use rouge_reactive::{Callback, Signal};
@@ -24,6 +24,7 @@ pub fn file_chip(
     #[prop(into, default)] on_remove: Callback,
     #[prop(into)] test_id: Option<String>,
 ) -> Div {
+    let test_id = test_id.map(Prop::Static);
     let remove = on_remove.is_set().then(|| {
         icon_button(IconName::X, format!("Remove {name}"))
             .icon_size(ICON_SIZE_SMALL)
@@ -52,6 +53,7 @@ pub fn file_card(
     #[prop(into, default)] on_download: Callback,
     #[prop(into)] test_id: Option<String>,
 ) -> Div {
+    let test_id = test_id.map(Prop::Static);
     let download = on_download.is_set().then(|| {
         icon_button(IconName::Download, format!("Download {name}"))
             .on_click(on_download)
@@ -96,7 +98,7 @@ pub fn thumbnail<T>(
     let root = view! {
         <div relative flex_none size={side.unwrap_or(THUMBNAIL_SIZE)} rounded=Radius::Control overflow_hidden
              border=HAIRLINE border_color=Role::Border when:cursor=(on_click.is_set(), Cursor::Pointer)
-             role=access::Role::Image access_label={name.unwrap_or_else(|| "Image".to_owned())}>
+             role=AccessRole::Image access_label={name.unwrap_or_else(|| "Image".to_owned())}>
             <image source=source fit=Fit::Cover size_full/>
             {more}
         </div>
@@ -109,6 +111,7 @@ pub fn lightbox(
     shown: Signal<Option<ImageSource>>,
     #[prop(into)] test_id: Option<String>,
 ) -> impl View {
+    let test_id = test_id.map(Prop::Static);
     let id = test_id.clone();
     let content = move || {
         let close = icon_button(IconName::X, "Close".to_owned())

@@ -3,13 +3,12 @@ use crate::material::{Material, MaterialExt};
 use crate::sheet::Presenter;
 use crate::tokens::{POP_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::{Name, labelled};
 use rouge_core::Role;
 use rouge_core::component;
 use rouge_core::view;
 use rouge_core::{
-    Anchor, AnyView, Apply, BuildCx, Chord, Container, DelegateStyle, Div, IntoChord, IntoProp,
-    Key, Placed, Placement, Point, PointerEvent, Pose, Prop, Rect, Size, Styled, View, anchor, div,
+    Anchor, AnyView, BuildCx, Chord, Container, DelegateStyle, Div, IntoChord, IntoProp, Key,
+    Placed, Placement, Point, PointerEvent, Pose, Prop, Rect, Size, Styled, View, anchor, div,
     dynamic, occlusions, overlay, scroll, show, text,
 };
 use rouge_reactive::{Signal, Task, memo, on_cleanup, signal, sleep, spawn, untrack};
@@ -183,7 +182,6 @@ pub struct Popover {
     content: Box<dyn Fn() -> AnyView>,
     placement: Placement,
     material: Material,
-    name: Name,
 }
 
 #[component]
@@ -200,11 +198,8 @@ pub fn popover<T: View, U: View>(
         content: Box::new(move || children().into_any()),
         placement: Placement::default(),
         material: Material::default(),
-        name: None,
     }
 }
-
-labelled!(Popover);
 
 impl Popover {
     pub fn placement(mut self, placement: Placement) -> Self {
@@ -233,7 +228,6 @@ impl View for Popover {
         let open = self.open;
         let overlay = AnchoredOverlay::beside(anchor).side(placement);
         self.root
-            .when_some(self.name, Div::access_label)
             .expanded(move || open.get())
             .child(overlay.popup(open, |layer| layer, frame, body))
             .build(cx);

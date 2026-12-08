@@ -5,8 +5,8 @@ use crate::material::{Material, MaterialExt};
 use crate::popover::POPPED;
 use crate::tokens::{ICON_BUTTON_SIZE, Pace, ROW_HEIGHT, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::{TestId, chrome, focus_ring};
-use rouge_core::access;
+use crate::util::{TestId, focus_ring};
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop, Role,
     StyleDelta, Styled, View, VirtualItems, component, div, dynamic, pct, show, text, view,
@@ -74,7 +74,6 @@ pub struct Transcript<T: 'static, U: 'static> {
     reveal: Option<Signal<Option<T>>>,
     on_read: Callback,
     empty: Option<Rc<dyn Fn() -> AnyView>>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -93,7 +92,6 @@ pub fn transcript<T: Eq + Hash + Clone + 'static, U: 'static, V: View>(
         reveal: None,
         on_read: Callback::default(),
         empty: None,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -135,11 +133,15 @@ impl<T, U> Transcript<T, U> {
     }
 }
 
-chrome!(impl[T, U] Transcript<T, U>);
+impl<T, U> DelegateStyle for Transcript<T, U> {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (messages, read, id) = (self.messages, self.message, self.test_id);
+        let (messages, read, id) = (self.messages, self.message, self.style.test_id.clone());
         let following = self.following.unwrap_or_else(|| signal(true));
         let handle = virtual_list_handle();
         let scroll = handle.scroll_handle();
@@ -191,7 +193,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
             });
             let face = view! {
                 <div flex items_center h=ICON_BUTTON_SIZE material=Material::GlassControl border=1.0
-                     border_color=Color::TRANSPARENT role=access::Role::Button access_label=label
+                     border_color=Color::TRANSPARENT role=AccessRole::Button access_label=label
                      test_id?={jump_id.clone()}>
                     <div flex items_center justify_center size=ICON_BUTTON_SIZE>
                         {Icon::new(IconName::ArrowDown, Role::TextSecondary)}
@@ -235,7 +237,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
             }
         });
         let root = view! {
-            <div relative flex col min_h=0.0 test_id?=id>
+            <div relative flex col min_h=0.0>
                 {list}
                 {empty}
                 {load}

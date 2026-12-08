@@ -2,7 +2,7 @@ use crate::components::icon_button;
 use crate::icon::IconName;
 use crate::tokens::{HAIRLINE, Space};
 use crate::typography::UiStyles;
-use crate::util::{TestId, chrome};
+use crate::util::TestId;
 use rouge_core::{
     Anchor, BuildCx, Cursor, DelegateStyle, DragPhase, FocusHandle, IntoProp, Key, Point, Prop,
     Rect, Role, Size, StyleDelta, Styled, View, anchor, component, div, each, focus_handle,
@@ -120,7 +120,6 @@ pub struct Board {
     artboards: Prop<Vec<Artboard>>,
     camera: Option<Signal<Option<Camera>>>,
     reveal: Option<Signal<Option<String>>>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -130,12 +129,15 @@ pub fn board<T>(artboards: impl IntoProp<Vec<Artboard>, T>) -> Board {
         artboards: artboards.into_prop(),
         camera: None,
         reveal: None,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
 
-chrome!(Board);
+impl DelegateStyle for Board {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 impl Board {
     pub fn camera(mut self, camera: Signal<Option<Camera>>) -> Self {
@@ -214,7 +216,7 @@ impl View for Board {
         };
         let step = move |factor| zoom(factor, viewport.bounds().center());
         let held = modifiers();
-        let id = self.test_id;
+        let id = self.style.test_id.clone();
         let card_id = id.clone();
         let cards = each(
             move || placed.get(),
@@ -225,7 +227,7 @@ impl View for Board {
             },
         );
         let root = view! {
-            <div flex col bg=Role::Canvas test_id?=id.clone() on_key_down={move |e| {
+            <div flex col bg=Role::Canvas on_key_down={move |e| {
                 match &e.key {
                     Key::Character(k) if k == "+" || k == "=" => step(STEP),
                     Key::Character(k) if k == "-" => step(1.0 / STEP),
@@ -258,7 +260,7 @@ fn card(
     item: ReadSignal<(Artboard, Rect)>,
     camera: Signal<Option<Camera>>,
     fit: impl Fn(Rect) + 'static,
-    id: Option<String>,
+    id: Option<Prop<String>>,
 ) -> impl View {
     let focus = item
         .with_untracked(|(a, _)| a.focus)

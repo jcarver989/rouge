@@ -7,9 +7,9 @@ use crate::tokens::{CARD_WIDTH, GROUP_HEIGHT, ICON_SIZE_LARGE, Radius, Space, UN
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use emojis::{Emoji, Group};
-use rouge_core::access;
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, Color, Div, Fill, FocusPolicy, Key, KeyEvent, Point, Role, Styled, View,
+    Apply, Color, Div, Fill, FocusPolicy, Key, KeyEvent, Point, Prop, Role, Styled, View,
     VirtualListHandle, VirtualSource, component, div, dynamic, px, show, text, view, virtual_list,
     virtual_list_handle,
 };
@@ -24,7 +24,7 @@ pub fn emoji_picker(
     #[prop(default)] frequent: Vec<&'static str>,
     #[prop(into)] test_id: Option<String>,
 ) -> Div {
-    let id = test_id;
+    let id = test_id.map(Prop::Static);
     let frequent: Vec<_> = frequent
         .into_iter()
         .filter_map(emojis::get_by_shortcode)
@@ -181,7 +181,7 @@ fn row_of<'a>(emoji: &'a [&'static Emoji], row: usize) -> &'a [&'static Emoji] {
     &emoji[start..(start + COLUMNS).min(emoji.len())]
 }
 
-fn emoji_grid(grid: Grid, test_id: Option<String>) -> impl View {
+fn emoji_grid(grid: Grid, test_id: Option<Prop<String>>) -> impl View {
     let name = move || grid.shown.with(|(name, _)| *name);
     view! {
         <div flex col gap=Space::X1>
@@ -201,7 +201,7 @@ fn no_results() -> Div {
     view! { <div p=Space::X2><muted_text>"No emoji found"</muted_text></div> }
 }
 
-fn grid_row(grid: Grid, row: usize, test_id: Option<String>) -> Div {
+fn grid_row(grid: Grid, row: usize, test_id: Option<Prop<String>>) -> Div {
     let cells = untrack(|| grid.row(row))
         .into_iter()
         .enumerate()
@@ -229,7 +229,7 @@ pub(crate) fn code(emoji: &Emoji) -> &str {
 fn cell(emoji: &'static Emoji, highlighted: ReadSignal<bool>) -> Div {
     view! {
         <div flex flex_none items_center justify_center size=CELL rounded=Radius::Inner
-             border=1.0 border_color=Color::TRANSPARENT role=access::Role::Button
+             border=1.0 border_color=Color::TRANSPARENT role=AccessRole::Button
              access_label={format!(":{}:", code(emoji))}
              bg={move || if highlighted.get() { Fill::Role(Role::SurfaceSelected) } else { Fill::Color(Color::TRANSPARENT) }}>
             <text text_size=EMOJI_SIZE no_wrap>{emoji.as_str()}</text>

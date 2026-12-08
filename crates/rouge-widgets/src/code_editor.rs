@@ -1,7 +1,7 @@
 use crate::syntax::syntax_spans;
 use crate::tokens::{HAIRLINE, Space, UNIT};
 use crate::typography::{CODE, UiStyles};
-use crate::util::{Name, TestId, chrome, field_name, labelled};
+use crate::util::{TestId, field_name};
 use rouge_core::editor::{BlockId, Editor, ViewId};
 use rouge_core::{
     Apply, BuildCx, DelegateStyle, Div, EditableDocument, IntoProp, Key, KeyEvent, Link, Modifiers,
@@ -22,8 +22,6 @@ pub struct CodeEditor {
     line_numbers: bool,
     tab_size: u8,
     handle: Option<VirtualListHandle>,
-    name: Name,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -37,8 +35,6 @@ pub fn code_editor(binding: (Signal<Editor>, ViewId)) -> CodeEditor {
         line_numbers: true,
         tab_size: TAB_SIZE,
         handle: None,
-        name: None,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -70,8 +66,11 @@ impl CodeEditor {
     }
 }
 
-chrome!(CodeEditor);
-labelled!(CodeEditor);
+impl DelegateStyle for CodeEditor {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 #[derive(Clone)]
 struct Lines {
@@ -82,11 +81,11 @@ struct Lines {
     gutter: Option<Memo<f32>>,
     handle: VirtualListHandle,
     tab_size: u8,
-    test_id: Option<String>,
+    test_id: Option<Prop<String>>,
 }
 
 impl View for CodeEditor {
-    fn build(self, cx: &mut BuildCx<'_>) {
+    fn build(mut self, cx: &mut BuildCx<'_>) {
         let (editor, view, tab_size) = (self.editor, self.view, self.tab_size);
         let count = memo(move || editor.with(|model| model.document().block_count()));
         let caret = memo(move || {
@@ -107,7 +106,7 @@ impl View for CodeEditor {
                 .then(|| memo(move || gutter_width(count.get()))),
             handle,
             tab_size,
-            test_id: self.test_id.clone(),
+            test_id: self.style.test_id.clone(),
         };
         let current = lines.current_line(caret);
         let list = virtual_list(move || count.get(), ROW, move |index| lines.row(index))
@@ -121,7 +120,7 @@ impl View for CodeEditor {
             })
             .underlay(current)
             .size_full();
-        let name = field_name(self.name, Some("Code editor"));
+        let name = field_name(self.style.access_label.take(), Some("Code editor"));
         let document = editable_document((editor, view))
             .size_full()
             .bg(Role::Surface)
@@ -132,7 +131,6 @@ impl View for CodeEditor {
                 }
             })
             .when_some(name, EditableDocument::access_label)
-            .when_some(self.test_id, EditableDocument::test_id)
             .child(list);
         self.style.apply(document).build(cx);
     }

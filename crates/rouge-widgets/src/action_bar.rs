@@ -4,7 +4,7 @@ use crate::icon::Icon;
 use crate::material::{Material, MaterialExt};
 use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::{chrome, focus_ring, slotted};
+use crate::util::{Slotted, focus_ring};
 use rouge_core::{
     AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Role, StyleDelta, Styled, View,
     anchor, component, div, dynamic, keyboard_inset, safe_area, show, text, view,
@@ -14,7 +14,6 @@ use rouge_theme::ButtonVariant;
 pub struct ActionBar {
     actions: Vec<RowAction>,
     children: Vec<AnyView>,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -23,7 +22,6 @@ pub fn action_bar() -> ActionBar {
     ActionBar {
         actions: Vec::new(),
         children: Vec::new(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -35,8 +33,17 @@ impl ActionBar {
     }
 }
 
-chrome!(ActionBar);
-slotted!(ActionBar);
+impl DelegateStyle for ActionBar {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
+
+impl Slotted for ActionBar {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
 
 fn labelled(action: RowAction) -> AnyView {
     let variant = if action.destructive {
@@ -97,7 +104,7 @@ impl View for ActionBar {
             actions.iter().cloned().map(build).collect::<Vec<_>>()
         });
         let root = view! {
-            <div test_id?=self.test_id flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
+            <div flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
                  bg=Role::Chrome anchor=size>
                 <show when=docked>
                     {

@@ -1,9 +1,9 @@
 use crate::snap::Snap;
 use crate::tokens::{Pace, Radius, Space};
-use crate::util::{Name, TestId, chrome, labelled, slotted};
-use rouge_core::access;
+use crate::util::{Slotted, TestId};
+use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, LayoutTransition, Prop, Role, StyleDelta,
+    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, LayoutTransition, Role, StyleDelta,
     Styled, View, anchor, component, div, view,
 };
 use rouge_reactive::{Signal, selector};
@@ -12,8 +12,6 @@ pub struct Pager {
     page: Signal<usize>,
     children: Vec<AnyView>,
     peek: Space,
-    name: Name,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -23,8 +21,6 @@ pub fn pager(page: Signal<usize>) -> Pager {
         page,
         children: Vec::new(),
         peek: Space::X4,
-        name: None,
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -36,13 +32,21 @@ impl Pager {
     }
 }
 
-chrome!(Pager);
-slotted!(Pager);
-labelled!(Pager);
+impl DelegateStyle for Pager {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
+
+impl Slotted for Pager {
+    fn slots(&mut self) -> &mut Vec<AnyView> {
+        &mut self.children
+    }
+}
 
 impl View for Pager {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (id, peek, size) = (self.test_id, self.peek.px(), anchor());
+        let (id, peek, size) = (self.style.test_id.clone(), self.peek.px(), anchor());
         let (page, count) = (self.page, self.children.len());
         let snap = Snap {
             axis: DragAxis::Horizontal,
@@ -63,19 +67,16 @@ impl View for Pager {
             })
             .collect();
         let root = view! {
-            <div test_id?=id relative overflow_hidden rounded=Radius::Control anchor=size/>
+            <div relative overflow_hidden rounded=Radius::Control anchor=size/>
         };
         let (root, x) = snap.track(
             root,
             move || width() + GAP.px(),
             move || size.size().width > 0.0,
         );
-        let name = self
-            .name
-            .unwrap_or_else(|| Prop::Static("Pages".to_owned()));
         let root = root
-            .access_label(name)
-            .role(access::Role::Slider)
+            .access_label("Pages")
+            .role(AccessRole::Slider)
             .numeric_value(move || (page.get().min(count.saturating_sub(1)) + 1) as f64)
             .value_range(1.0, count.max(1) as f64)
             .value_step(1.0)
@@ -96,7 +97,7 @@ pub fn page_dots(page: Signal<usize>, count: usize) -> Div {
                  layout_transition=LayoutTransition::new(Pace::Move).size()/>
         };
         view! {
-            <div test_id="page-dot" role=access::Role::Button access_label={format!("Page {}", index + 1)}
+            <div test_id="page-dot" role=AccessRole::Button access_label={format!("Page {}", index + 1)}
                  flex items_center justify_center h=DOT_TARGET on_click={move |_| { page.set_if_changed(index); }}>
                 {dot}
             </div>

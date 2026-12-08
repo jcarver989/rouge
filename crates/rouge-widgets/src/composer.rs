@@ -13,7 +13,8 @@ use crate::tokens::{
 };
 use crate::transient::{Transient, transient};
 use crate::typography::UiStyles;
-use crate::util::{TestId, by_touch, chrome, entry, is_touch};
+use crate::util::{TestId, by_touch, entry, is_touch};
+use rouge_core::access::Role as AccessRole;
 use rouge_core::editor::{
     ATOM_STR, AtomSpec, Attrs, BlockId, Document, EditError, Editor, Fragment, HistoryMode, KindId,
     Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
@@ -22,8 +23,8 @@ use rouge_core::{
     AnyView, Apply, BackgroundShape, BuildCx, Color, Cursor, DelegateStyle, Div, Ease, Editable,
     EditableDocument, Fill, FocusHandle, FocusPolicy, IntoProp, Key, KeyEvent, Keyframes,
     Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween, Underline,
-    View, access, component, div, dynamic, editable, editable_document, focus_handle, motion, pct,
-    scroll, show, switch, text, view,
+    View, component, div, dynamic, editable, editable_document, focus_handle, motion, pct, scroll,
+    show, switch, text, view,
 };
 use rouge_markdown::RichText;
 use rouge_reactive::{Callback, Memo, Signal, Stored, batch, effect, memo, signal, spawn, stored};
@@ -208,7 +209,6 @@ pub struct Composer {
     on_send: Callback<(ComposerMessage,)>,
     on_stop: Callback,
     on_escape: Callback,
-    test_id: Option<String>,
     style: StyleDelta,
 }
 
@@ -229,7 +229,6 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         on_send: Callback::default(),
         on_stop: Callback::default(),
         on_escape: Callback::default(),
-        test_id: None,
         style: StyleDelta::default(),
     }
 }
@@ -301,7 +300,11 @@ impl Composer {
     }
 }
 
-chrome!(Composer);
+impl DelegateStyle for Composer {
+    fn style_target(&mut self) -> &mut (impl Styled + Default) {
+        &mut self.style
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tool {
@@ -384,11 +387,11 @@ struct LinkPrompt {
 
 impl View for Composer {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let id = self.test_id;
+        let id = self.style.test_id.clone();
         if let Some(reason) = self.read_only {
             let root = view! {
                 <div flex items_center gap=Space::X2 min_h=COMPOSER_MIN_HEIGHT px=Space::X4
-                     material=self.material test_id?=id>
+                     material=self.material>
                     {Icon::new(IconName::Lock, Role::TextMuted)}
                     <text body muted>{reason}</text>
                 </div>
@@ -520,7 +523,7 @@ impl View for Composer {
             material => body.material(material),
         };
         let root = view! {
-            <div relative flex col test_id?=id.clone()>
+            <div relative flex col>
                 {menu.view(id.part("completions"))}
                 {body}
             </div>
@@ -657,7 +660,7 @@ fn send_button(
     empty: Memo<bool>,
     on_stop: Callback,
     launch: Launch,
-    id: Option<String>,
+    id: Option<Prop<String>>,
     send: impl Fn() + Copy + 'static,
 ) -> impl View {
     let action = memo(move || {
@@ -697,10 +700,10 @@ fn send_button(
         .hover(|style| style.scale(HOVER_SCALE))
         .active(|style| style.scale(PRESSED_SCALE))
         .enabled(move || enabled.get())
-        .role(access::Role::Button)
+        .role(AccessRole::Button)
         .access_label(move || action.get().label.to_owned())
         .when_some(id, |root, id| {
-            root.test_id(move || format!("{id}-{}", action.get().part))
+            root.test_id(move || format!("{}-{}", id.get(), action.get().part))
         });
     activate(root, act.into(), FocusPolicy::None).tooltip(move || action.get().label.to_owned())
 }
@@ -966,7 +969,7 @@ impl Menu {
         true
     }
 
-    fn view(self, test_id: Option<String>) -> impl View {
+    fn view(self, test_id: Option<Prop<String>>) -> impl View {
         let menu = move || {
             search_picker(self.picker)
                 .passive()
@@ -1004,7 +1007,7 @@ fn caret_token(model: &Editor, view: ViewId, triggers: &[Trigger]) -> Option<Tok
 fn toolbar(
     draft: ComposerDraft,
     use_tool: impl Fn(Tool) + Copy + 'static,
-    id: Option<String>,
+    id: Option<Prop<String>>,
 ) -> Div {
     let marks = memo(move || draft.active_marks());
     let kind = memo(move || draft.active_kind());
@@ -1041,7 +1044,7 @@ fn link_field(
     draft: ComposerDraft,
     prompt: LinkPrompt,
     field: FocusHandle,
-    id: Option<String>,
+    id: Option<Prop<String>>,
 ) -> impl View {
     let close = move || {
         batch(|| {
