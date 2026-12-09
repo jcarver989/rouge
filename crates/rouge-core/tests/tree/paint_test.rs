@@ -1,6 +1,8 @@
 use crate::tree_common::{Random, edit};
 use rouge_core::testing::{RED, TestResult, TestUi, TestUiBuilder};
-use rouge_core::{Color, Palette, Role, Size, StyleDelta, Styled, Theme, div, each, scroll, text};
+use rouge_core::{
+    Color, Ground, Palette, Size, StyleDelta, Styled, Theme, div, each, scroll, text,
+};
 use rouge_reactive::{ReadSignal, Signal, signal};
 
 #[rouge_core::test]
@@ -156,7 +158,7 @@ fn cached_rows_follow_text_styles_inherited_from_outside_them() -> TestResult {
 fn content_hidden_during_a_theme_change_repaints_when_shown() -> TestResult {
     let hidden = signal(false);
     let (mut ui, theme) = TestUiBuilder::default().build_with(|| {
-        let rows = (0..128).map(|_| div().w(80.0).h(1.0).bg(Role::Accent));
+        let rows = (0..128).map(|_| div().w(80.0).h(1.0).bg(Ground::Accent));
         let list = scroll().size_full().children(rows);
         (
             div()

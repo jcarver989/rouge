@@ -1,7 +1,7 @@
 use rouge_core::Corners;
 use rouge_core::testing::{TestResult, TestUi, TestUiBuilder, assert_near};
 use rouge_core::{
-    Appearance, AppearanceMode, Color, Fill, Palette, Role, Styled, Theme, appearance,
+    Appearance, AppearanceMode, Color, Div, Fill, Ground, Ink, Palette, Styled, Theme, appearance,
     appearance_mode, div, scheme, text,
 };
 use rouge_reactive::signal;
@@ -16,7 +16,7 @@ fn a_default_theme_is_provided_and_switching_it_repaints_bound_props_only() -> T
         let theme = Theme::current();
         let root = div()
             .size_full()
-            .bg(Role::Elevated)
+            .bg(Ground::Elevated)
             .rounded(Corners::all(8.0));
         (root, theme)
     });
@@ -48,22 +48,19 @@ fn a_shared_ui_palette_resolves_component_styles_with_its_alpha() {
         ButtonVariant::Primary,
         ControlState::new(InteractionState::Rest),
     );
+    let fill = primary.background.unwrap_or_default();
+    assert_eq!(fill, Fill::Ground(Ground::Accent));
+    assert_eq!(theme.resolve(fill), Color::from(ui.accent));
+    assert_eq!(theme.resolve(fill).to_rgba8()[3], 128);
     assert_eq!(
-        primary.background.map(|fill| theme.resolve(fill)),
-        Some(Color::from(ui.accent))
-    );
-    assert_eq!(
-        theme.resolve(primary.foreground),
-        Color::from(ui.accent_foreground)
-    );
-    assert_eq!(theme.resolve(primary.foreground).to_rgba8()[3], 96);
-    assert_eq!(
-        theme.resolve(Theme::notice_style(NoticeTone::Info).foreground),
+        theme.resolve(Fill::Ink(Theme::notice_style(NoticeTone::Info).foreground)),
         Color::from(ui.info)
     );
+    let focused = Theme::selection_style(SelectionState::Focused);
     assert_eq!(
-        Theme::selection_style(SelectionState::Focused).foreground,
-        Fill::Role(Role::AccentForeground)
+        (focused.foreground, focused.background),
+        (Ink::Text, Some(Fill::Ground(Ground::Accent))),
+        "a selection asks for plain text and lets its accent ground ink it"
     );
     assert_eq!(theme.get_untracked().canvas, Color::from(ui.canvas));
 }
@@ -76,17 +73,17 @@ fn a_theme_switch_runs_no_effects_and_repaints_roles_hover_and_inherited_text() 
             div()
                 .test_id(format!("cell-{index}"))
                 .size(10.0)
-                .bg(Role::Surface)
+                .bg(Ground::Surface)
                 .border(1.0)
-                .border_color(Role::Border)
-                .hover(|style| style.bg(Role::Accent))
+                .border_color(Ink::Border)
+                .hover(|style| style.bg(Ground::Accent))
                 .child(text("x"))
         };
         let root = div()
             .size_full()
             .flex()
             .flex_wrap()
-            .text_color(Role::TextMuted)
+            .text_color(Ink::Muted)
             .children((0..200).map(cell));
         (root, theme)
     });
@@ -116,7 +113,7 @@ fn a_layered_element_takes_its_role_background_from_the_theme_it_was_built_under
         Theme::provide(UiPalette::dark());
         div()
             .size_full()
-            .child(div().layer().size_full().bg(Role::Canvas))
+            .child(div().layer().size_full().bg(Ground::Canvas))
     });
     let canvas = Color::from(UiPalette::dark().canvas).to_rgba8();
     assert_near(
@@ -231,16 +228,16 @@ fn content_on_an_accent_fill_takes_the_accent_foreground_and_returns_when_it_lea
     let selected = signal(false);
     let mut ui = TestUiBuilder::default().size(200.0, 100.0).build(move || {
         let swatch =
-            |left: f32, role: Role| div().absolute().left(left).top(10.0).size(20.0).bg(role);
+            |left: f32, fill: Fill| div().absolute().left(left).top(10.0).size(20.0).bg(fill);
         div()
             .size_full()
-            .bg(Role::Surface)
-            .selected(|style| style.bg(Role::Accent))
+            .bg(Ground::Surface)
+            .selected(|style| style.bg(Ground::Accent))
             .is_selected(move || selected.get())
-            .child(swatch(10.0, Role::Text))
-            .child(swatch(40.0, Role::Positive))
-            .child(swatch(70.0, Role::Surface))
-            .child(swatch(100.0, Role::Border).layer())
+            .child(ink_swatch(10.0, Ink::Text))
+            .child(ink_swatch(40.0, Ink::Positive))
+            .child(swatch(70.0, Fill::Ground(Ground::Surface)))
+            .child(swatch(100.0, Fill::Ink(Ink::Border)).layer())
     });
     let light = UiPalette::light().map(Color::from);
     let at = |ui: &mut TestUi, x: u32| ui.pixel(x, 20);
@@ -284,4 +281,121 @@ fn content_on_an_accent_fill_takes_the_accent_foreground_and_returns_when_it_lea
         "leaving the fill restores every colour"
     );
     Ok(())
+}
+
+#[rouge_core::test]
+fn every_fill_is_a_ground_that_stands_out_and_inks_its_own_content() -> TestResult {
+    let light = UiPalette::light().map(Color::from);
+    let (dark, wash) = (Color::rgb(0x10_10_10), Color::BLACK.with_alpha(0.04));
+    let (accent, raw) = (Ground::Accent, |color| Fill::Ink(Ink::Color(color)));
+    let cases = [
+        (
+            accent,
+            Fill::Ground(accent),
+            light.accent_foreground,
+            light.accent,
+            "the same hue again swaps with its foreground",
+        ),
+        (
+            accent,
+            Fill::Ground(Ground::Destructive),
+            light.destructive,
+            light.destructive_foreground,
+            "another hue keeps its colour and brings its own foreground",
+        ),
+        (
+            accent,
+            Fill::Ground(Ground::Positive),
+            light.positive,
+            light.canvas,
+            "a status hue reads in whichever of text and canvas contrasts more",
+        ),
+        (
+            accent,
+            Fill::Inherit,
+            light.accent,
+            light.accent_foreground,
+            "an inherited fill is its ground and keeps the ground's ink",
+        ),
+        (
+            Ground::Canvas,
+            raw(dark),
+            dark,
+            light.canvas,
+            "a dark colour turns text light",
+        ),
+        (
+            Ground::Canvas,
+            raw(wash),
+            wash.over(light.canvas),
+            light.text,
+            "a faint wash keeps the text of the theme",
+        ),
+    ];
+    let mut ui = TestUiBuilder::default().size(360.0, 100.0).build(move || {
+        let bands =
+            cases.map(|(outer, inner, ..)| div().w(60.0).h_full().bg(outer).child(well(inner)));
+        div().size_full().flex().children(bands)
+    });
+    for (band, (_, _, fill, ink, name)) in (0..).zip(cases) {
+        let left = band * 60 + 10;
+        assert_near(ui.pixel(left + 3, 13)?, fill.to_rgba8(), name);
+        assert_near(ui.pixel(left + 20, 30)?, ink.to_rgba8(), name);
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_declared_ground_inks_content_that_sits_over_a_fill_it_is_not_inside() -> TestResult {
+    let over = signal(false);
+    let mut ui = TestUiBuilder::default().size(200.0, 100.0).build(move || {
+        let ground = move || {
+            if over.get() {
+                Fill::Ground(Ground::Accent)
+            } else {
+                Fill::default()
+            }
+        };
+        div().size_full().bg(Ground::Canvas).child(
+            div()
+                .size_full()
+                .ground(ground)
+                .child(ink_swatch(10.0, Ink::Text)),
+        )
+    });
+    let light = UiPalette::light().map(Color::from);
+    assert_near(ui.pixel(15, 20)?, light.text.to_rgba8(), "text at rest");
+    over.set(true);
+    ui.advance(0.0);
+    assert_near(
+        ui.pixel(15, 20)?,
+        light.accent_foreground.to_rgba8(),
+        "the content reads as it would on the accent",
+    );
+    assert_near(
+        ui.pixel(100, 60)?,
+        light.canvas.to_rgba8(),
+        "and the ground itself paints nothing",
+    );
+    Ok(())
+}
+
+fn well(fill: Fill) -> Div {
+    div()
+        .absolute()
+        .left(10.0)
+        .top(10.0)
+        .size(40.0)
+        .bg(fill)
+        .child(ink_swatch(10.0, Ink::Text))
+}
+
+fn ink_swatch(left: f32, ink: Ink) -> Div {
+    div()
+        .absolute()
+        .left(left)
+        .top(10.0)
+        .size(20.0)
+        .border(10.0)
+        .border_color(ink)
 }
