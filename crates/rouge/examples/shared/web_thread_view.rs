@@ -1,7 +1,7 @@
 use rouge::prelude::*;
 use rouge::webview::{WebContent, web_page};
 use rouge::widgets::tokens::{HAIRLINE, Radius, Space};
-use rouge::widgets::{IconName, UiStyles, icon_button, web_card};
+use rouge::widgets::{Chromed, IconName, UiStyles, icon_button, web_card};
 
 const ARTIFACT: &str = include_str!("artifact.html");
 const SITE: &str = "https://example.com/";
