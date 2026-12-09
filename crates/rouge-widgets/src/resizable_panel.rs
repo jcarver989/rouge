@@ -1,16 +1,18 @@
 use crate::components::{IconButton, icon_button};
+use crate::effects::Tide;
 use crate::icon::IconName;
+use crate::tokens::MotionScale;
 use rouge_core::Role;
 use rouge_core::component;
 use rouge_core::{
-    BuildCx, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length, Prop, Styled, Theme,
-    View, div,
+    AnyView, BuildCx, Container, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length,
+    Prop, Styled, Theme, View, anchor, div, motion, overlay,
 };
 use rouge_reactive::{Memo, Signal, effect, memo, signal};
 use std::cell::Cell;
 use std::rc::Rc;
 
-const HANDLE_SIZE: f32 = 6.0;
+const HANDLE_SIZE: f32 = 8.0;
 const DIVIDER_SIZE: f32 = 1.0;
 const ACTIVE_DIVIDER_SIZE: f32 = 4.0;
 const ACTIVE_DIVIDER_ALPHA: f32 = 0.5;
@@ -25,6 +27,7 @@ pub enum Side {
 
 pub struct ResizablePanel {
     root: Div,
+    children: Vec<AnyView>,
     sizing: Sizing,
     open: Option<Signal<bool>>,
 }
@@ -33,6 +36,7 @@ pub struct ResizablePanel {
 pub fn resizable_panel(edge: Side, size: Signal<f32>) -> ResizablePanel {
     ResizablePanel {
         root: div().relative().flex_none(),
+        children: Vec::new(),
         sizing: Sizing::new(edge, size, 0.0, f32::MAX),
         open: None,
     }
@@ -70,12 +74,13 @@ impl ResizablePanel {
     }
 
     pub fn child(mut self, child: impl View) -> Self {
-        self.root = self.root.child(child);
+        self.children.push(child.into_any());
         self
     }
 
     pub fn children<T: View>(mut self, children: impl IntoIterator<Item = T>) -> Self {
-        self.root = self.root.children(children);
+        self.children
+            .extend(children.into_iter().map(View::into_any));
         self
     }
 
@@ -91,23 +96,71 @@ impl DelegateStyle for ResizablePanel {
     }
 }
 
+impl Side {
+    pub const ALL: [Side; 4] = [Side::Left, Side::Right, Side::Top, Side::Bottom];
+
+    pub(crate) const fn opposite(self) -> Side {
+        match self {
+            Side::Left => Side::Right,
+            Side::Right => Side::Left,
+            Side::Top => Side::Bottom,
+            Side::Bottom => Side::Top,
+        }
+    }
+}
+
 impl View for ResizablePanel {
     fn build(self, cx: &mut BuildCx<'_>) {
         let Self {
-            mut root,
+            root,
+            children,
             sizing,
             open,
         } = self;
-        let size = sizing.size;
-        let shown = move || open.is_none_or(|open| open.get());
-        let extent = move || if shown() { size.get() } else { 0.0 };
-        if open.is_some() {
-            root = root
-                .overflow_hidden()
-                .when(move || !shown(), Styled::invisible);
-        }
-        thickness(root, sizing.side, extent)
+        let (size, edge) = (sizing.size, sizing.side);
+        let Some(open) = open else {
+            return thickness(root, edge, size)
+                .children(children)
+                .child(sizing.handle())
+                .build(cx);
+        };
+        let flows = MotionScale::current() == MotionScale::Full;
+        let level = |open: bool| if open { 1.0 } else { 0.0 };
+        let (tide, shown) = (Tide::new(edge), motion(level(open.get_untracked())));
+        let mounted = Cell::new(false);
+        effect(move || {
+            let open = open.get();
+            if !mounted.replace(true) {
+                return;
+            }
+            if !flows {
+                tide.stop();
+                return shown.set(level(open));
+            }
+            shown.animate_to(level(open), Tide::pace(open));
+            tide.run(open);
+        });
+        let (bounds, host) = (anchor(), Container::overlay_host());
+        let place = move || host.localize(bounds.bounds());
+        let water = overlay(move || {
+            div()
+                .absolute()
+                .pass_through()
+                .left(move || place().origin.x)
+                .top(move || place().origin.y)
+                .w(move || place().size.width)
+                .h(move || place().size.height)
+                .child(tide.water())
+        });
+        let body = thickness(pin_to_edge(div().absolute(), edge.opposite()), edge, size);
+        thickness(root, edge, move || size.get() * shown.get())
+            .overflow_hidden()
+            .opacity(tide.opacity())
+            .when(move || shown.get() <= 0.0, Styled::invisible)
+            .anchor(bounds)
+            .child(body.children(children))
             .child(sizing.handle())
+            .child(water)
             .build(cx);
     }
 }
@@ -223,7 +276,7 @@ fn divider(side: Side, color: Option<Prop<Fill>>, engaged: Memo<bool>) -> Div {
     let resting = color.unwrap_or_else(|| Role::Border.into_prop());
     let line = pin_to_edge(div().absolute(), side).border_color(move || {
         if engaged.get() {
-            Fill::Color(theme.get().accent.with_alpha(ACTIVE_DIVIDER_ALPHA))
+            Fill::Color(theme.get().accent_ink.with_alpha(ACTIVE_DIVIDER_ALPHA))
         } else {
             resting.get()
         }

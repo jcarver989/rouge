@@ -1,9 +1,11 @@
 use crate::common::{builder, line_widths};
+use rouge_core::access::Role;
 use rouge_core::testing::{BLACK, GREEN, RED, TestError, TestResult, TestUi, WHITE};
 use rouge_core::{Color, Palette, Point, PointerButton, Styled, UiPalette, div};
-use rouge_reactive::{Runtime, signal};
+use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{ResizablePanel, Side, resizable_panel};
+use rouge_widgets::tokens::MotionScale;
+use rouge_widgets::{ResizablePanel, Side, panel_toggle, resizable_panel};
 
 #[test]
 fn panels_resize_with_correct_direction_clamp_and_reset_on_double_click() -> TestResult {
@@ -39,6 +41,23 @@ fn panels_resize_with_correct_direction_clamp_and_reset_on_double_click() -> Tes
         ui.advance(0.0);
         assert_eq!(size.get(), 40.0);
     }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_panel_toggle_is_a_named_button_that_flips_the_panel_and_is_selected_while_it_is_open()
+-> TestResult {
+    let open = signal(true);
+    let mut ui = component_test()
+        .size(120.0, 80.0)
+        .build(move || panel_toggle(Side::Left, open, "files").test_id("toggle"));
+    let shown = |ui: &mut TestUi| -> Result<Option<bool>, TestError> {
+        Ok(ui.access_node(Role::Button, "Toggle files")?.selected)
+    };
+    assert_eq!(shown(&mut ui)?, Some(true));
+    ui.click_on("toggle")?;
+    assert!(!open.get());
+    assert_ne!(shown(&mut ui)?, Some(true));
     Ok(())
 }
 
@@ -122,20 +141,91 @@ fn the_resting_divider_is_whole_device_pixels_at_any_panel_size() -> TestResult 
 
 #[rouge_core::test]
 fn an_open_signal_collapses_the_panel_with_a_pointer() -> TestResult {
-    let (size, open) = (signal(200.0), signal(true));
-    let mut ui = component_test().size(800.0, 400.0).build(move || {
-        div().flex().size_full().child(
-            resizable_panel(Side::Left, size)
-                .open(open)
-                .test_id("sidebar")
-                .child(div().size_full()),
-        )
-    });
+    let open = signal(true);
+    let mut ui = toggled(open, MotionScale::Full);
     assert_eq!(ui.rect_of("sidebar")?.size.width, 200.0);
     open.set(false);
     ui.run(0.5);
     assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
     Ok(())
+}
+
+#[rouge_core::test]
+fn a_toggled_panel_glides_out_with_a_water_edge_and_recedes_to_close() -> TestResult {
+    let open = signal(false);
+    let mut ui = toggled(open, MotionScale::Full);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+
+    open.set(true);
+    ui.advance(0.06);
+    let (edge, page) = (ui.rect_of("sidebar")?.max().x, ui.rect_of("page")?);
+    assert!(
+        edge > 0.0 && edge < 200.0,
+        "the edge is on its way out: {edge}"
+    );
+    assert_eq!(page.origin.x, edge, "and the page follows it");
+    assert_eq!(
+        ui.rect_of("files")?.size.width,
+        200.0,
+        "what the panel holds keeps its width and is uncovered"
+    );
+    assert_ne!(
+        ui.pixel(2, 200)?,
+        RED,
+        "what it holds has not materialized out of the water yet"
+    );
+    assert_ne!(
+        ui.pixel((edge as u32).saturating_add(2), 200)?,
+        WHITE,
+        "the meniscus refracts the seam as it glides"
+    );
+    ui.run(1.0);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 200.0);
+    assert_eq!(ui.pixel(197, 200)?, RED, "it stills into the panel");
+    assert_eq!(ui.compositor_frames(1.0)?, 0, "an open panel is still");
+
+    open.set(false);
+    ui.advance(0.06);
+    let edge = ui.rect_of("sidebar")?.max().x;
+    assert!(edge > 0.0 && edge < 200.0, "the edge draws back: {edge}");
+    assert_eq!(ui.rect_of("page")?.origin.x, edge);
+    ui.run(1.0);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+    assert_eq!(ui.compositor_frames(1.0)?, 0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn without_motion_a_panel_opens_and_closes_at_once() -> TestResult {
+    let open = signal(false);
+    let mut ui = toggled(open, MotionScale::None);
+    open.set(true);
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(190, 200)?, RED);
+    assert!(!ui.is_animating());
+    open.set(false);
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
+    Ok(())
+}
+
+fn toggled(open: Signal<bool>, motion: MotionScale) -> TestUi {
+    component_test()
+        .size(800.0, 400.0)
+        .clear(Color::WHITE)
+        .build(move || {
+            motion.provide();
+            let panel = resizable_panel(Side::Left, signal(200.0))
+                .open(open)
+                .test_id("sidebar")
+                .child(div().size_full().bg(Color::RED).test_id("files"));
+            div()
+                .flex()
+                .size_full()
+                .bg(Color::WHITE)
+                .child(panel)
+                .child(div().flex_1().test_id("page"))
+        })
 }
 
 fn render(panel: impl FnOnce() -> ResizablePanel + 'static) -> TestUi {
@@ -149,7 +239,7 @@ fn render(panel: impl FnOnce() -> ResizablePanel + 'static) -> TestUi {
 fn palette() -> Palette {
     Palette {
         border: Color::RED,
-        accent: Color::BLUE,
+        accent_ink: Color::BLUE,
         ..UiPalette::light().map(Color::from)
     }
 }
