@@ -1,0 +1,25 @@
+[package]
+name = "rouge-widgets-stories"
+description = "The stories of the Rouge widgets: the workbench for Rouge's design system"
+version = "0.1.0"
+edition.workspace = true
+autotests = false
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+devtools = ["rouge/devtools"]
+webview = ["rouge/webview"]
+
+[dependencies]
+rouge = { path = "../rouge", default-features = false, features = ["all-languages", "markdown", "emoji-font", "persist"] }
+rouge-stories = { path = "../rouge-stories" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
