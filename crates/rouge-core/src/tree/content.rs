@@ -4,11 +4,10 @@ use crate::canvas::{PaintOp, ShapedRun};
 use crate::selection::TextBreak;
 use crate::style::Dirty;
 use crate::text::{TextLayout, TextStyle, TextSystem};
-use crate::theme::Fill;
+use crate::theme::Ink;
 use crate::view::TextOp;
 use rouge_reactive::Signal;
 use rouge_render::{Color, ImageData, Point, Size};
-use rouge_theme::Role;
 use rustc_hash::FxHashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -16,10 +15,10 @@ use std::rc::Rc;
 pub(crate) struct TextData {
     pub content: String,
     pub style: TextStyle,
-    pub color: Fill,
+    pub color: Ink,
     pub edit: Option<Box<Leaf>>,
     pub placeholder: String,
-    pub placeholder_color: Fill,
+    pub placeholder_color: Ink,
     pub selection_break: TextBreak,
     pub(super) selected: Option<Range<usize>>,
     pub(super) layout: Option<TextLayout>,
@@ -33,10 +32,10 @@ impl Default for TextData {
         TextData {
             content: String::new(),
             style: TextStyle::default(),
-            color: Fill::Role(Role::Text),
+            color: Ink::Text,
             edit: None,
             placeholder: String::new(),
-            placeholder_color: Fill::Color(Color::TRANSPARENT),
+            placeholder_color: Ink::Color(Color::TRANSPARENT),
             selection_break: TextBreak::default(),
             selected: None,
             layout: None,

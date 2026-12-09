@@ -15,7 +15,7 @@ use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
 use crate::style::{Declaration, DelegateStyle, StyleDelta, StyleState, Styled};
 use crate::text::{SpanStyle, TextAlign, TextStyle, TextSystem, TextWrap, WrapIndent};
-use crate::theme::{Fill, Theme};
+use crate::theme::{Ink, Theme};
 use crate::tree::edit::EditOp;
 use crate::tree::{
     ElementId, ElementSpec, Event, FocusSpec, Interaction, Kind, Node, On, STATES, Tree, Trigger,
@@ -36,7 +36,7 @@ use taffy::{Overflow, Position};
 pub(crate) enum TextOp {
     Spans(Vec<(Range<usize>, SpanStyle)>),
     Placeholder(String),
-    PlaceholderColor(Fill),
+    PlaceholderColor(Ink),
 }
 
 pub(crate) enum Op {
@@ -1024,7 +1024,7 @@ impl Text {
         Styled::text_size(self, size)
     }
 
-    pub fn color<T>(self, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn color<T>(self, color: impl IntoProp<Ink, T>) -> Self {
         self.text_color(color)
     }
 

@@ -14,7 +14,7 @@ use crate::scroll::ScrollHandle;
 use crate::style::{Declaration, Dirty, Style, base_layout};
 use crate::surface::{StatusSink, SurfaceSpec};
 use crate::text::TextStats;
-use crate::theme::{Fill, Palette, Theme, ink_on};
+use crate::theme::{Backdrop, Fill, Palette, Theme};
 use crate::view::Queue;
 use access::Access;
 use edit::Copied;
@@ -76,33 +76,32 @@ new_key_type! {
 pub(crate) const STATES: usize = 7;
 const GAUGES: [&str; 2] = ["layers", "elements"];
 
-fn palette_of(
+fn backdrop_of(
     elements: &SlotMap<ElementId, Element>,
     id: ElementId,
-    fallback: &Palette,
-) -> Palette {
+    fallback: &Backdrop,
+) -> Backdrop {
     let Some(element) = elements.get(id) else {
         return *fallback;
     };
     if let Some(theme) = element.extras().and_then(|extras| extras.theme) {
-        return theme.get_untracked();
+        return Backdrop::new(&theme.get_untracked());
     }
     element.parent.map_or(*fallback, |parent| {
-        palette_within(elements, parent, fallback)
+        backdrop_within(elements, parent, fallback)
     })
 }
 
-fn palette_within(
+fn backdrop_within(
     elements: &SlotMap<ElementId, Element>,
     id: ElementId,
-    fallback: &Palette,
-) -> Palette {
-    let palette = palette_of(elements, id, fallback);
-    let ink = elements
+    fallback: &Backdrop,
+) -> Backdrop {
+    let outer = backdrop_of(elements, id, fallback);
+    elements
         .get(id)
-        .and_then(|element| element.effective_style().background)
-        .and_then(Fill::ink);
-    ink.map_or(palette, |role| ink_on(&palette, role))
+        .and_then(|element| element.effective_style().grounding())
+        .map_or(outer, |fill| outer.on(fill))
 }
 
 pub(crate) type Exit = Option<(Pose, Timing)>;
@@ -322,6 +321,13 @@ impl Element {
 
     fn effective_style(&self) -> &Style {
         self.resolved.as_deref().unwrap_or(&self.style)
+    }
+
+    fn follows_ground(&self) -> bool {
+        let style = self.effective_style();
+        style.background.is_some_and(Fill::follows_ground)
+            || (!self.border.is_zero() && style.border_color.follows_ground())
+            || matches!(self.kind, Kind::Text(_) | Kind::Canvas(_))
     }
 
     fn hidden(&self) -> bool {
@@ -567,7 +573,7 @@ impl Tree {
         loop {
             let element = &self.elements[id];
             if let Some(background) = element.effective_style().background {
-                return Some(background.resolve(&self.palette_at(id)));
+                return Some(self.backdrop_at(id).fill(background));
             }
             id = *element.children.first()?;
         }
@@ -588,12 +594,12 @@ impl Tree {
         }
     }
 
-    pub(crate) fn palette_at(&self, id: ElementId) -> Palette {
+    pub(crate) fn backdrop_at(&self, id: ElementId) -> Backdrop {
         let fallback = self.theme().map_or_else(
             || UiPalette::light().map(Color::from),
             |theme| theme.get_untracked(),
         );
-        palette_of(&self.elements, id, &fallback)
+        backdrop_of(&self.elements, id, &Backdrop::new(&fallback))
     }
 
     fn sync_themes(&mut self) {

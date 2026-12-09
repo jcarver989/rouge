@@ -4,13 +4,12 @@ use crate::path::Path;
 use crate::prop::{IntoProp, Prop};
 use crate::style::{DelegateStyle, Styled};
 use crate::text::{TextLayout, TextStyle, TextSystem, TextWrap};
-use crate::theme::Fill;
+use crate::theme::Ink;
 use crate::tree::Kind;
 use crate::view::{BuildCx, Div, Patch, View, div};
 use rouge_macros::component;
 use rouge_reactive::{Scope, Signal, effect, run_in, untrack, use_context};
 use rouge_render::{Color, ImageData, ImageQuad, Point, Quad, Rect, Size};
-use rouge_theme::Role;
 use rustc_hash::FxHashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -30,7 +29,7 @@ pub(crate) struct CanvasData {
     pub tracked: FxHashMap<Anchor, Rect>,
     pub measure: Option<CanvasMeasure>,
     pub overflow: Option<Signal<f32>>,
-    pub text_color: Option<Fill>,
+    pub text_color: Option<Ink>,
 }
 
 impl CanvasMeasure {
@@ -232,7 +231,7 @@ pub(crate) enum PaintOp {
     Path {
         path: Path,
         stroke: Option<(f32, bool)>,
-        color: Option<Fill>,
+        color: Option<Ink>,
     },
     Text(ShapedRun),
     Region {
@@ -259,12 +258,12 @@ impl Painter {
         self.ops.push(PaintOp::Quad(quad));
     }
 
-    pub fn fill(&mut self, path: &Path, color: Color) {
-        self.path(path, None, Some(Fill::Color(color)));
+    pub fn fill(&mut self, path: &Path, ink: impl Into<Ink>) {
+        self.path(path, None, Some(ink.into()));
     }
 
-    pub fn stroke(&mut self, path: &Path, width: f32, color: Color) {
-        self.path(path, Some((width, false)), Some(Fill::Color(color)));
+    pub fn stroke(&mut self, path: &Path, width: f32, ink: impl Into<Ink>) {
+        self.path(path, Some((width, false)), Some(ink.into()));
     }
 
     pub fn image(&mut self, image: &ImageData, rect: Rect) {
@@ -272,11 +271,11 @@ impl Painter {
             .push(PaintOp::Image(ImageQuad::new(rect, image.clone())));
     }
 
-    pub fn stroke_round(&mut self, path: &Path, width: f32, color: Color) {
-        self.path(path, Some((width, true)), Some(Fill::Color(color)));
+    pub fn stroke_round(&mut self, path: &Path, width: f32, ink: impl Into<Ink>) {
+        self.path(path, Some((width, true)), Some(ink.into()));
     }
 
-    fn path(&mut self, path: &Path, stroke: Option<(f32, bool)>, color: Option<Fill>) {
+    fn path(&mut self, path: &Path, stroke: Option<(f32, bool)>, color: Option<Ink>) {
         self.ops.push(PaintOp::Path {
             path: path.clone(),
             stroke,
@@ -398,7 +397,7 @@ pub struct Icon {
     canvas: Div,
     path: Path,
     view_box: Size,
-    color: Option<Prop<Fill>>,
+    color: Option<Prop<Ink>>,
     stroke: Option<(f32, bool)>,
 }
 
@@ -408,7 +407,7 @@ pub fn icon(path: Path) -> Icon {
         canvas: div(),
         path,
         view_box: Size::new(24.0, 24.0),
-        color: Some(Prop::Static(Fill::Role(Role::Text))),
+        color: Some(Prop::Static(Ink::Text)),
         stroke: None,
     }
 }
@@ -419,7 +418,7 @@ impl Icon {
         self
     }
 
-    pub fn color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
         self.color = Some(color.into_prop());
         self
     }
