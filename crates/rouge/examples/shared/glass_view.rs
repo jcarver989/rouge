@@ -12,8 +12,8 @@ fn blob(x: f32, y: f32, size: f32, color: u32) -> impl View {
 
 fn pill(label: &'static str) -> impl View {
     div()
-        .px(14.0)
-        .py(7.0)
+        .px(16.0)
+        .py(8.0)
         .rounded(Corners::all(16.0))
         .backdrop(Glass::new().blur(2.0).edge_width(8.0))
         .child(
@@ -33,7 +33,7 @@ pub(crate) fn glass(lifted: Signal<bool>) -> impl View {
         .child(blob(150.0, 210.0, 180.0, 0xffc247))
         .child(blob(430.0, 10.0, 120.0, 0x38d39f))
         .child(
-            div().absolute().left(36.0).top(150.0).child(
+            div().absolute().left(36.0).top(152.0).child(
                 text("Behind the glass")
                     .text_size(44.0)
                     .bold()
@@ -43,14 +43,14 @@ pub(crate) fn glass(lifted: Signal<bool>) -> impl View {
         .child(
             div()
                 .absolute()
-                .left(110.0)
-                .top(70.0)
+                .left(112.0)
+                .top(72.0)
                 .w(380.0)
-                .h(230.0)
+                .h(232.0)
                 .flex()
                 .col()
                 .justify_between()
-                .p(22.0)
+                .p(24.0)
                 .rounded(Corners::all(36.0))
                 .backdrop(Glass::new().blur(3.0).edge_width(22.0))
                 .translate_y(lifted.pick(-24.0, 0.0))

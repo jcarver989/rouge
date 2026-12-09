@@ -99,7 +99,7 @@ fn spinner() -> impl View {
         .duration(1.2)
         .repeat();
     div()
-        .size(22.0)
+        .size(24.0)
         .rounded(Corners::all(5.0))
         .bg(ACCENT)
         .animate(spin)

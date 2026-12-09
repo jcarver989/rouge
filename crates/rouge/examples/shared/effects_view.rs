@@ -29,7 +29,7 @@ fn artwork() -> Div {
     let stripe = |color: u32| div().flex_1().bg(color);
     div()
         .w(120.0)
-        .h(90.0)
+        .h(88.0)
         .flex()
         .rounded(Corners::all(10.0))
         .overflow_hidden()
@@ -41,8 +41,8 @@ fn tile(label: &'static str, art: impl View) -> impl View {
         .flex()
         .col()
         .items_center()
-        .gap(10.0)
-        .p(14.0)
+        .gap(12.0)
+        .p(16.0)
         .rounded(Corners::all(14.0))
         .bg(SURFACE)
         .child(art)
@@ -54,7 +54,7 @@ fn blended() -> impl View {
         div()
             .absolute()
             .left(x)
-            .top(15.0)
+            .top(16.0)
             .size(60.0)
             .rounded(Corners::all(30.0))
             .bg(color)
@@ -62,7 +62,7 @@ fn blended() -> impl View {
     div()
         .relative()
         .w(120.0)
-        .h(90.0)
+        .h(88.0)
         .rounded(Corners::all(10.0))
         .bg(0xdfe3f0)
         .child(disc(10.0, 0xf5507a).blend(BlendMode::Multiply))
@@ -90,10 +90,10 @@ fn chip() -> impl View {
     };
     div()
         .absolute()
-        .left(250.0)
-        .top(150.0)
-        .px(22.0)
-        .py(14.0)
+        .left(248.0)
+        .top(152.0)
+        .px(24.0)
+        .py(16.0)
         .rounded(Corners::all(22.0))
         .backdrop(Glass::new().blur(6.0).edge_width(12.0))
         .translate_x(x)
@@ -123,8 +123,8 @@ pub(crate) fn effects_demo(active: Signal<bool>) -> impl View {
     };
     let fade = Mask::linear_gradient(Point::new(0.0, 0.2), Point::new(0.0, 1.0));
     let toggle = div()
-        .px(18.0)
-        .py(10.0)
+        .px(20.0)
+        .py(12.0)
         .bg(active.pick(0x3d7dff, 0x45475a))
         .rounded({
             let radius = active.pick(19.0, 6.0);
@@ -141,7 +141,7 @@ pub(crate) fn effects_demo(active: Signal<bool>) -> impl View {
         );
     let tiles = div()
         .flex()
-        .gap(14.0)
+        .gap(16.0)
         .child(tile("Blur", artwork().effect(blur).transition(EASE)))
         .child(tile(
             "Color matrix",
@@ -159,7 +159,7 @@ pub(crate) fn effects_demo(active: Signal<bool>) -> impl View {
         .flex()
         .col()
         .items_start()
-        .gap(18.0)
+        .gap(20.0)
         .p(24.0)
         .bg(BASE)
         .child(tiles)

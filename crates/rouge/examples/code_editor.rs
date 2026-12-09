@@ -50,12 +50,12 @@ fn playground(editor: Editor, view: ViewId) -> impl View {
 
 fn syntax_theme() -> SyntaxTheme {
     let colors = [
-        ("keyword", 0xcba6f7),
-        ("function", 0x89b4fa),
-        ("type", 0xf9e2af),
-        ("string", 0xa6e3a1),
-        ("number", 0xfab387),
-        ("comment", 0x9399b2),
+        ("keyword", 0x8cc9a0),
+        ("function", 0x6cb4e8),
+        ("type", 0xe5a84b),
+        ("string", 0x7cc65a),
+        ("number", 0xf0766a),
+        ("comment", 0x909090),
     ];
     let captures = colors
         .into_iter()

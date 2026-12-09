@@ -69,7 +69,7 @@ fn ring(todos: Todos, order: Memo<Vec<u64>>, id: u64) -> impl View {
             {..echoes}
             <div absolute inset=0.0 rounded=Radius::Full border=HAIRLINE border_color=Role::TextSecondary
                  opacity={done.pick(0.0, RING_GRAPHITE)} transition=Pace::Layout/>
-            <div absolute inset=0.0 rounded=Radius::Full border=RING_INK border_color=Role::Accent
+            <div absolute inset=0.0 rounded=Radius::Full border=RING_INK border_color=Role::AccentInk
                  opacity={done.pick(1.0, 0.0)} transition=Pace::Layout/>
         </div>
     }
@@ -105,7 +105,7 @@ fn waves(todos: Todos, touch: Stored<Touch>, card: Anchor) -> impl View {
             Wave {
                 origin,
                 paper: palette.canvas,
-                ink: palette.accent,
+                ink: palette.accent_ink,
             }
         };
         view! { <div absolute inset=0.0 pass_through backdrop=bend test_id="wave"/> }

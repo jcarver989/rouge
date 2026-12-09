@@ -29,7 +29,7 @@ pub(crate) fn todo_app() -> impl View {
                 <scroll>
                     <div flex col items_center w_full px=Space::X4 pt=Space::X12 pb=Space::X12>
                         <text w_full max_w=CARD_WIDTH display text_size=TITLE_SIZE line_height=TITLE_LINE_HEIGHT primary>"todos"</text>
-                        <div flex col w_full max_w=CARD_WIDTH mt=Space::X6 material=Material::Clear anchor=card test_id="card">
+                        <div flex col w_full max_w=CARD_WIDTH mt=Space::X6 material=Material::Dew anchor=card test_id="card">
                             <new_todo todos touch/>
                             <show when=has_todos>
                                 <todo_list todos/>
@@ -48,7 +48,7 @@ pub(crate) fn todo_app() -> impl View {
 
 #[component]
 fn new_todo(todos: Todos, touch: Stored<Touch>) -> impl View {
-    let accent = Theme::current().get_untracked().accent;
+    let accent = Theme::current().get_untracked().accent_ink;
     let draft = signal(String::new());
     let add = move |title: &str| {
         touch.set(Touch::Card);

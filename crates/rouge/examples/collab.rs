@@ -124,7 +124,7 @@ fn pane(room: Room, member: Member, kinds: Kinds) -> impl View {
     let document = editable_document((editor, member.view()))
         .flex()
         .col()
-        .gap(10.0)
+        .gap(12.0)
         .flex_1()
         .min_h(0.0)
         .caret_color(member.color())
@@ -206,7 +206,7 @@ fn network_controls(room: Room, member: &Member) -> impl View {
     let mut row = div()
         .flex()
         .items_center()
-        .gap(6.0)
+        .gap(8.0)
         .child(toggle)
         .child(div().flex_1())
         .child(text("latency").text_size(12.0).color(MUTED));
@@ -238,7 +238,7 @@ fn toolbar(member: &Member, kinds: Kinds) -> impl View {
     };
     div()
         .flex()
-        .gap(6.0)
+        .gap(8.0)
         .child(mark_button("B", kinds.bold))
         .child(mark_button("I", kinds.italic))
         .child(mark_button("S", kinds.strike))
