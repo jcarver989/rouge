@@ -5,7 +5,7 @@ use rouge_core::{
     Color, Div, Glass, Inputs, Motion, MotionProp, Point, ShaderEffect, Styled, Theme, Warmup, div,
     dynamic, motion,
 };
-use rouge_reactive::{Signal, signal, spawn};
+use rouge_reactive::{Signal, effect, signal, spawn, stored, untrack};
 
 const RIPPLE_REACH: f32 = 18.0;
 const RIPPLE_SHADE: f32 = 0.5;
@@ -19,6 +19,11 @@ const TIDE_MATERIALIZE: [f32; 2] = [0.56, 1.12];
 const TIDE_DISSOLVE: f32 = 0.35;
 const TIDE_REACH: f32 = 24.0;
 const TIDE_TINT: f32 = 0.018;
+const CAUSTICS_REACH: f32 = 8.0;
+const CAUSTICS_LIGHT: f32 = 1.0;
+const CAUSTICS_LINE: f32 = 0.9;
+const CAUSTICS_DRIFT: f32 = 0.45;
+const CAUSTICS_LONGEST: f32 = 3600.0;
 const BEAD_REFRACTION: f32 = 0.8;
 const BEAD_DISPERSION: f32 = 0.1;
 const BEAD_GLINT: f32 = 0.55;
@@ -407,6 +412,142 @@ impl Tide {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Caustics {
+    reach: f32,
+    light: f32,
+    line: f32,
+    drift: f32,
+    since: f32,
+    leaving: bool,
+    water: Color,
+    secondary: Color,
+}
+
+impl Caustics {
+    pub const fn new() -> Self {
+        Caustics {
+            reach: CAUSTICS_REACH,
+            light: CAUSTICS_LIGHT,
+            line: CAUSTICS_LINE,
+            drift: CAUSTICS_DRIFT,
+            since: 0.0,
+            leaving: false,
+            water: Color::WHITE,
+            secondary: Color::WHITE,
+        }
+    }
+
+    pub const fn reach(mut self, reach: f32) -> Self {
+        self.reach = reach;
+        self
+    }
+
+    pub const fn light(mut self, light: f32) -> Self {
+        self.light = light;
+        self
+    }
+
+    pub const fn line(mut self, line: f32) -> Self {
+        self.line = line;
+        self
+    }
+
+    pub const fn drift(mut self, drift: f32) -> Self {
+        self.drift = drift;
+        self
+    }
+}
+
+impl Default for Caustics {
+    fn default() -> Self {
+        Caustics::new()
+    }
+}
+
+impl ShaderEffect for Caustics {
+    const WGSL: &'static str = include_str!("shaders/caustics.wgsl");
+    const INPUTS: Inputs = Inputs::BACKDROP;
+    const CLOCK: Option<usize> = Some(0);
+
+    fn uniforms(&self, uniforms: &mut [f32; 16]) {
+        uniforms[..4].copy_from_slice(&[0.0, self.reach, self.light, self.line]);
+        uniforms[4..8].copy_from_slice(&self.water.to_array());
+        uniforms[8..12].copy_from_slice(&[
+            self.since,
+            f32::from(u8::from(self.leaving)),
+            self.drift,
+            Pace::Tide.seconds(),
+        ]);
+        let [r, g, b, _] = self.secondary.to_array();
+        uniforms[12..16].copy_from_slice(&[Pace::Ebb.seconds(), r, g, b]);
+    }
+
+    fn margin(&self) -> f32 {
+        self.reach
+    }
+}
+
+pub fn afloat(
+    root: Div,
+    radius: Radius,
+    caustics: impl Fn() -> Caustics + 'static,
+    floating: impl Fn() -> bool + 'static,
+) -> Div {
+    let theme = Theme::current();
+    let still = MotionScale::current() == MotionScale::None;
+    let clock = motion(0.0);
+    let (wet, leaving, since) = (signal(false), signal(false), signal(0.0));
+    let caustics = stored(caustics);
+    effect(move || {
+        if floating() {
+            let drifts = caustics.with(|caustics| caustics().drift) > 0.0;
+            let rise = Pace::Tide.seconds();
+            leaving.set(false);
+            since.set(0.0);
+            wet.set_if_changed(true);
+            if still {
+                clock.set(rise);
+            } else {
+                let length = if drifts { CAUSTICS_LONGEST } else { rise };
+                clock.set(0.0);
+                clock.animate_to(length, Hold::seconds(length));
+            }
+        } else if wet.get_untracked() {
+            if still {
+                wet.set(false);
+                return;
+            }
+            let ebb = Pace::Ebb.seconds();
+            since.set(untrack(|| clock.get()));
+            leaving.set(true);
+            clock.set(0.0);
+            let ebbed = clock.animate_to(ebb, Hold::seconds(ebb));
+            spawn(async move {
+                if ebbed.await {
+                    wet.set(false);
+                }
+            });
+        }
+    });
+    let water = dynamic(move || {
+        wet.get().then(|| {
+            let light = move || {
+                let palette = theme.get();
+                Caustics {
+                    since: since.get(),
+                    leaving: leaving.get(),
+                    water: palette.accent,
+                    secondary: palette.info,
+                    ..caustics.with(|caustics| caustics())
+                }
+            };
+            overlay(radius).backdrop_at(light, clock)
+        })
+    });
+    root.relative().child(water)
+}
+
 pub fn bundled_effects(warmup: Warmup) -> Warmup {
     warmup
         .effect::<Ripple>()
@@ -414,6 +555,7 @@ pub fn bundled_effects(warmup: Warmup) -> Warmup {
         .effect::<Pour>()
         .effect::<Reveal>()
         .effect::<TideWave>()
+        .effect::<Caustics>()
 }
 
 pub fn poured(

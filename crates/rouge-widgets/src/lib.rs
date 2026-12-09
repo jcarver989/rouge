@@ -98,7 +98,7 @@ pub use components::{
 pub use composer::{Composer, ComposerDraft, ComposerMessage, composer};
 pub use data_table::{Column, DataTable, Sort, column, data_table};
 pub use date_picker::{Date, DatePicker, date_picker};
-pub use effects::{Pour, Stream, bundled_effects, drained, poured};
+pub use effects::{Caustics, Pour, Stream, afloat, bundled_effects, drained, poured};
 pub use elevation::{Elevation, ElevationExt};
 pub use emoji::emoji_picker;
 pub use fab::{Fab, fab};

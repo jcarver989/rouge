@@ -5,8 +5,8 @@ use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::{Hold, MotionScale, Radius};
 use rouge_widgets::{
-    ButtonVariant, IconName, SelectionState, Slotted, button, chip, icon_button, list_row, segment,
-    segmented_control, select,
+    ButtonVariant, Caustics, IconName, SelectionState, Slotted, afloat, button, chip, icon_button,
+    list_row, segment, segmented_control, select,
 };
 
 #[rouge_core::test]
@@ -268,6 +268,56 @@ fn chips_segments_and_list_rows_ripple_by_default_and_selected_segment_icons_mat
         saw_ink,
         "selected segment icon renders in accent foreground"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_floating_field_is_lit_by_caustics_just_outside_its_edge_until_it_lands() -> TestResult {
+    for page in [Color::WHITE, Color::BLACK] {
+        let floating = signal(false);
+        let mut ui = component_test()
+            .size(300.0, 100.0)
+            .clear(page)
+            .build(move || {
+                let field = view! { <div w=200.0 h=40.0 bg=page test_id="field"/> };
+                let field = afloat(
+                    field,
+                    Radius::Control,
+                    || Caustics::new().drift(0.0),
+                    move || floating.get(),
+                );
+                view! { <div p=20.0 flex size_full bg=page>{field}</div> }
+            });
+        let at = ui.rect_of("field")?;
+        let ring: Vec<Point> = (1..8)
+            .map(|along| Point::new(at.origin.x + 20.0 * along as f32, at.max().y + 1.0))
+            .collect();
+        let inside = Point::new(at.center().x, at.max().y - 4.0);
+        let beyond = Point::new(at.center().x, at.max().y + 12.0);
+        let read = |ui: &mut TestUi| {
+            ring.iter()
+                .map(|at| sample(ui, *at))
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let dry = read(&mut ui)?;
+        let (within, past) = (sample(&mut ui, inside)?, sample(&mut ui, beyond)?);
+        assert_eq!(ui.compositor_frames(1.0)?, 0, "a dry field draws nothing");
+
+        floating.set(true);
+        ui.run(1.0);
+        assert_ne!(read(&mut ui)?, dry, "the light shows on a {page:?} page");
+        assert_eq!(sample(&mut ui, inside)?, within, "the field itself is dry");
+        assert_eq!(sample(&mut ui, beyond)?, past, "and the light stays close");
+        assert_eq!(
+            ui.compositor_frames(1.0)?,
+            0,
+            "without drift the light is still"
+        );
+
+        floating.set(false);
+        ui.run(1.0);
+        assert_eq!(read(&mut ui)?, dry, "the light ebbs away");
+    }
     Ok(())
 }
 
