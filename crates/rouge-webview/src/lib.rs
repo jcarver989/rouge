@@ -16,4 +16,4 @@ pub use engine::{
 pub use error::WebViewError;
 pub use page::{PageState, WebPage, web_page};
 pub use platform::SystemEngine;
-pub use view::{WebView, web_view};
+pub use view::{ExclusiveGroup, WebView, exclusive_group, web_view};
