@@ -1,7 +1,7 @@
 use crate::support::frame;
 use rouge::core::access::Role as AccessRole;
 use rouge::core::editor::{AutoIndent, Document, Editor, ReplicaId, Selection, ViewId};
-use rouge::core::{Apply, Role, Styled, View, div, dynamic, text, view};
+use rouge::core::{Apply, Ground, Ink, Styled, View, div, dynamic, text, view};
 use rouge::markdown::{MarkdownDocument, MarkdownStream};
 use rouge::reactive::{KeyedList, Signal, effect, keyed_list, signal};
 use rouge::widgets::tokens::{HAIRLINE, MODAL_WIDTH, Radius, Space};
@@ -72,7 +72,7 @@ fn code_editor_playground(controls: Controls) -> impl View {
     });
     let boxed = view! {
         <div flex col flex_1 min_h=0.0 py=Space::X2 overflow_hidden rounded=Radius::Control border=HAIRLINE
-             border_color=Role::BorderSubtle bg=Role::Surface>
+             border_color=Ink::BorderSubtle bg=Ground::Surface>
             {buffer}
         </div>
     };
@@ -234,7 +234,7 @@ fn said((user, words): &(bool, &str)) -> Message {
 #[cfg(feature = "webview")]
 mod webview {
     use crate::support::frame;
-    use rouge::core::{Apply, Role, Styled, View, div, dynamic, text, view};
+    use rouge::core::{Apply, Ground, Styled, View, div, dynamic, text, view};
     use rouge::reactive::memo;
     use rouge::webview::{WebContent, WebPage, web_page};
     use rouge::widgets::tokens::{MODAL_WIDTH, Space};
@@ -289,7 +289,7 @@ mod webview {
                 })
         });
         view! {
-            <div flex col size_full p=Space::X4 bg=Role::Canvas access_hidden=true>
+            <div flex col size_full p=Space::X4 bg=Ground::Canvas access_hidden=true>
                 {board}
             </div>
         }

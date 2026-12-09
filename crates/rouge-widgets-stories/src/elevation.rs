@@ -1,5 +1,5 @@
 use crate::support::page;
-use rouge::core::{Role, Styled, View, div, text, view};
+use rouge::core::{Ground, Styled, View, div, text, view};
 use rouge::widgets::tokens::{Radius, Space};
 use rouge::widgets::{Elevation, ElevationExt, UiStyles};
 use rouge_stories::{Controls, Stories};
@@ -15,7 +15,7 @@ fn steps(_: Controls) -> impl View {
         let id = format!("elevation-{elevation:?}").to_lowercase();
         view! {
             <div flex col justify_end gap=Space::X1 w=TILE.0 h=TILE.1 p=Space::X3 rounded=Radius::Panel
-                 bg=Role::Elevated elevation=elevation test_id=id>
+                 bg=Ground::Elevated elevation=elevation test_id=id>
                 <text label primary>{format!("{elevation:?}")}</text>
                 <text small muted>{used_by(elevation)}</text>
             </div>
@@ -24,9 +24,9 @@ fn steps(_: Controls) -> impl View {
     page(view! {
         <div flex col gap=Space::X6>
             <text small secondary>
-                "Four steps, each two shadows mixed from Role::Deep, the darkest water of the theme. Dark mode keeps the same four and raises their strength."
+                "Four steps, each two shadows mixed from Ground::Deep, the darkest water of the theme. Dark mode keeps the same four and raises their strength."
             </text>
-            <div flex flex_wrap gap=Space::X8 p=Space::X8 rounded=Radius::Panel bg=Role::Canvas>{..tiles}</div>
+            <div flex flex_wrap gap=Space::X8 p=Space::X8 rounded=Radius::Panel bg=Ground::Canvas>{..tiles}</div>
         </div>
     })
 }

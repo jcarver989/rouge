@@ -16,7 +16,7 @@ const BELL: &str = "M12 3 C8 3 6 6 6 10 V14 L4 17 H20 L18 14 V10 C18 6 16 3 12 3
 fn row(label: &'static str, children: impl View) -> impl View {
     view! {
         <div flex items_center justify_between gap=16.0 py=8.0>
-            <text color=Role::Text>{label}</text>
+            <text color=Ink::Text>{label}</text>
             {children}
         </div>
     }
@@ -25,8 +25,8 @@ fn row(label: &'static str, children: impl View) -> impl View {
 #[component]
 fn section(title: &'static str) -> Div {
     view! {
-        <div flex col p=16.0 rounded={Corners::all(12.0)} bg=Role::Elevated border=1.0 border_color=Role::Border>
-            <text color=Role::TextMuted text_size=12.0 bold>{title}</text>
+        <div flex col p=16.0 rounded={Corners::all(12.0)} bg=Ground::Elevated border=1.0 border_color=Ink::Border>
+            <text color=Ink::Muted text_size=12.0 bold>{title}</text>
         </div>
     }
 }
@@ -48,7 +48,7 @@ fn general(name: Signal<String>, notes: Signal<String>, saved: Signal<u32>) -> i
                     <select value=language options w=220.0/>
                 </row>
                 <text_input multiline value=notes access_label="Notes" placeholder="Notes" w_full/>
-                <text color=Role::TextMuted text_size=12.0>"Saved {saved} times (⌘S)"</text>
+                <text color=Ink::Muted text_size=12.0>"Saved {saved} times (⌘S)"</text>
             </section>
             <section title="NOTIFICATIONS">
                 <row label="Allow notifications">
@@ -57,12 +57,12 @@ fn general(name: Signal<String>, notes: Signal<String>, saved: Signal<u32>) -> i
                 <row label="Play sounds">
                     <div flex items_center gap=8.0>
                         <checkbox test_id="sounds" checked=sounds/>
-                        <text color=Role::Text>"Enabled"</text>
+                        <text color=Ink::Text>"Enabled"</text>
                     </div>
                 </row>
                 <row label="Volume">
                     <div flex items_center gap=8.0>
-                        <icon path=Path::svg(BELL) stroke=1.8 color=Role::TextMuted size=20.0/>
+                        <icon path=Path::svg(BELL) stroke=1.8 color=Ink::Muted size=20.0/>
                         <slider value=volume range={(0.0, 100.0)} step=5.0 w=180.0/>
                     </div>
                 </row>
@@ -135,7 +135,7 @@ fn about() -> impl View {
             <context_menu items=actions>
                 <section title="ABOUT">
                     <row label="Version">
-                        <text color=Role::TextMuted>{status}</text>
+                        <text color=Ink::Muted>{status}</text>
                     </row>
                     <div flex items_center gap=8.0 py=8.0>
                         <button test_id="check" label="Check for updates" variant=ButtonVariant::Primary
@@ -144,7 +144,7 @@ fn about() -> impl View {
                         <popover open=details
                                  trigger={view! { <button test_id="details" label="Details"/> }}>
                             <div p=12.0 w=220.0>
-                                <text color=Role::Text text_size=13.0>
+                                <text color=Ink::Text text_size=13.0>
                                     "Rouge is a signal-driven, GPU-composited UI framework."
                                 </text>
                             </div>
@@ -153,7 +153,7 @@ fn about() -> impl View {
                         <button test_id="reset" label="Reset…" on_click={move || confirm.set(true)}/>
                     </div>
                     <separator/>
-                    <text color=Role::TextMuted text_size=12.0 pt=8.0>
+                    <text color=Ink::Muted text_size=12.0 pt=8.0>
                         "Right-click this card for more actions."
                     </text>
                     <modal open=confirm test_id="confirm" title="Reset all settings?"
@@ -183,7 +183,7 @@ pub(crate) fn settings() -> impl View {
         }
     };
     view! {
-        <div size_full bg=Role::Canvas
+        <div size_full bg=Ground::Canvas
              bind_key=(Chord::new(Key::character("s"), Modifiers::COMMAND), Save)
              on_action={move |_: &Save| saved.update(|count| *count += 1)}>
             <tabs selected size_full

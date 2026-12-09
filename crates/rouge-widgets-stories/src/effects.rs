@@ -2,7 +2,8 @@ use crate::fixtures::scenery;
 use crate::support::{noted, page, reduced_motion};
 use rouge::core::access::Role as AccessRole;
 use rouge::core::{
-    Div, Point, Role, Styled, View, anchor, div, dynamic, focus_handle, pct, show, text, view,
+    Div, Ground, Ink, Point, Styled, View, anchor, div, dynamic, focus_handle, pct, show, text,
+    view,
 };
 use rouge::reactive::{signal, untrack};
 use rouge::widgets::tokens::{CARD_WIDTH, FLOATING_INSET, HAIRLINE, MENU_WIDTH, Radius, Space};
@@ -74,8 +75,8 @@ fn aurora(controls: Controls) -> impl View {
         })
     };
     let field = view! {
-        <div flex items_center px=Space::X3 h=Space::X8 rounded=Radius::Control bg=Role::Elevated
-             border=HAIRLINE border_color=Role::Border>
+        <div flex items_center px=Space::X3 h=Space::X8 rounded=Radius::Control bg=Ground::Elevated
+             border=HAIRLINE border_color=Ink::Border>
             <text body primary>"Aptos Creek at the trestle"</text>
         </div>
     };
@@ -88,7 +89,7 @@ fn aurora(controls: Controls) -> impl View {
     let note = "A focused field floats: a sunlit meniscus catches its edge and casts a quiet caustic onto the page. Typing stirs the water briefly before it settles still.";
     page(noted(Space::X6, note).child(view! {
         <div flex col gap=Space::X4 p=Space::X4 w=CARD_WIDTH max_w={pct(100.0)} rounded=Radius::Panel
-             bg=Role::Canvas border=1.0 border_color=Role::BorderSubtle>
+             bg=Ground::Canvas border=1.0 border_color=Ink::BorderSubtle>
             {floated(field, Radius::Control, HAIRLINE, "Field")}
             <div relative flex items_end p=Space::X3 h=SCENERY_HEIGHT>
                 {scenery()}
@@ -166,8 +167,8 @@ fn ripple(controls: Controls) -> impl View {
             }
         });
         let page = view! {
-            <div relative flex col justify_center h=PAD_HEIGHT rounded=Radius::Panel bg=Role::Elevated border=1.0
-                 border_color=Role::BorderSubtle role=AccessRole::Button access_label="Readings"
+            <div relative flex col justify_center h=PAD_HEIGHT rounded=Radius::Panel bg=Ground::Elevated border=1.0
+                 border_color=Ink::BorderSubtle role=AccessRole::Button access_label="Readings"
                  on_click={move |_| pressed.call()} test_id="ripple-page">
                 {..readings}
             </div>
@@ -202,7 +203,7 @@ fn pour(controls: Controls) -> impl View {
     let menu = move || {
         let items = MENU.map(|(icon, label)| {
             list_row()
-                .leading(Icon::new(icon, Role::TextSecondary))
+                .leading(Icon::new(icon, Ink::Secondary))
                 .child(text(label).body().primary())
         });
         let rows = div().flex().col().p(FLOATING_INSET).children(items);
@@ -245,8 +246,8 @@ fn pour(controls: Controls) -> impl View {
     });
     let note = "A menu falls from its trigger as a sheet of clear water that bends what is behind it, then stills and clouds into sea glass. Closing turns it back to water, which lets go of the trigger and falls away. One motion in the compositor runs the water, the glass and the rows.";
     page(noted(Space::X4, note).child(view! {
-        <div relative flex col gap=Space::X3 p=Space::X4 rounded=Radius::Panel bg=Role::Surface border=SCENE_BORDER
-             border_color=Role::BorderSubtle anchor=scene test_id="scene">
+        <div relative flex col gap=Space::X3 p=Space::X4 rounded=Radius::Panel bg=Ground::Surface border=SCENE_BORDER
+             border_color=Ink::BorderSubtle anchor=scene test_id="scene">
             <div flex items_center><div anchor=spot>{trigger}</div></div>
             <div relative h=SCENERY_HEIGHT>{scenery()}</div>
             <div flex col>{..readings}</div>
@@ -271,8 +272,8 @@ fn heading(name: &'static str, detail: &'static str) -> Div {
 
 fn effect(name: &'static str, detail: &'static str, demo: impl View) -> impl View {
     heading(name, detail).child(view! {
-        <div flex items_center p=Space::X4 rounded=Radius::Panel bg=Role::Surface border=1.0
-             border_color=Role::BorderSubtle>
+        <div flex items_center p=Space::X4 rounded=Radius::Panel bg=Ground::Surface border=1.0
+             border_color=Ink::BorderSubtle>
             {demo}
         </div>
     })

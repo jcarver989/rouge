@@ -1,6 +1,6 @@
 use crate::controls::{ControlKind, Store};
 use crate::stories::{Story, slug};
-use rouge::core::{AnyView, Role, Styled, View, div, scroll, text, view};
+use rouge::core::{AnyView, Ink, Styled, View, div, scroll, text, view};
 use rouge::reactive::{Scope, Signal, run_once, untrack};
 use rouge::widgets::tokens::Space;
 use rouge::widgets::{UiStyles, scroll_view};
@@ -152,7 +152,7 @@ pub(crate) fn grid(story: &Story, values: &Values, events: Signal<Vec<String>>) 
         let heading =
             (!heading.is_empty()).then(|| view! { <text small secondary>{heading}</text> });
         view! {
-            <div flex col gap=Space::X3 pb=Space::X4 border_b=1.0 border_color=Role::BorderSubtle>
+            <div flex col gap=Space::X3 pb=Space::X4 border_b=1.0 border_color=Ink::BorderSubtle>
                 {heading}
                 <div flex flex_wrap items_start gap=Space::X6>{..cells}</div>
             </div>

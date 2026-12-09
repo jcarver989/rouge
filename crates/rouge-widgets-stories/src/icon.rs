@@ -1,18 +1,18 @@
 use crate::support::wide_page;
-use rouge::core::{Role, Styled, View, div, dynamic, text, view};
+use rouge::core::{Ground, Ink, Styled, View, div, dynamic, text, view};
 use rouge::widgets::tokens::{ICON_SIZE_LARGE, ICON_SIZE_SMALL, Radius, Space};
 use rouge::widgets::{FontRole, Icon, IconName, UiStyles};
 use rouge_stories::{Controls, Stories};
 
 const PAGE: f32 = 6.0 * TILE + 5.0 * Space::X2.px();
 const TILE: f32 = 80.0;
-const INKS: [Role; 6] = [
-    Role::Text,
-    Role::TextSecondary,
-    Role::TextMuted,
-    Role::AccentInk,
-    Role::Positive,
-    Role::Destructive,
+const INKS: [Ink; 6] = [
+    Ink::Text,
+    Ink::Secondary,
+    Ink::Muted,
+    Ink::Accent,
+    Ink::Positive,
+    Ink::Destructive,
 ];
 
 pub(crate) fn stories(stories: Stories) -> Stories {
@@ -61,9 +61,9 @@ fn tile(name: IconName) -> impl View {
     let label = format!("{name:?}");
     view! {
         <div flex col items_center gap=Space::X2 w=TILE py=Space::X3 px=Space::X1 rounded=Radius::Control
-             bg=Role::Surface border=1.0 border_color=Role::BorderSubtle
+             bg=Ground::Surface border=1.0 border_color=Ink::BorderSubtle
              test_id={format!("icon-{}", label.to_lowercase())}>
-            {Icon::new(name, Role::Text).size(ICON_SIZE_LARGE)}
+            {Icon::new(name, Ink::Text).size(ICON_SIZE_LARGE)}
             <text caption secondary truncate>{label}</text>
         </div>
     }
@@ -72,13 +72,13 @@ fn tile(name: IconName) -> impl View {
 fn playground(controls: Controls) -> impl View {
     let name = controls.choice("icon", IconName::ALL.iter().copied(), IconName::Heart);
     let size = controls.number("size", Space::X8.px(), ICON_SIZE_SMALL..=64.0);
-    let ink = controls.choice("color", INKS, Role::AccentInk);
+    let ink = controls.choice("color", INKS, Ink::Accent);
     let shown = dynamic(move || Icon::new(name.get(), move || ink.get()).size(size.get().round()));
     let caption = move || format!("{:?} · {} px", name.get(), size.get().round());
     view! {
         <div flex col items_center gap=Space::X4 test_id="icon">
             <div flex items_center justify_center size=Space::X24 rounded=Radius::Panel
-                 bg=Role::Surface border=1.0 border_color=Role::BorderSubtle>
+                 bg=Ground::Surface border=1.0 border_color=Ink::BorderSubtle>
                 {shown}
             </div>
             <text small muted font=FontRole::Code>{caption}</text>

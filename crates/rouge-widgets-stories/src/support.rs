@@ -1,4 +1,6 @@
-use rouge::core::{Div, IntoProp, Mask, Role, Styled, View, div, dynamic, scroll, text, view};
+use rouge::core::{
+    Div, Ground, Ink, IntoProp, Mask, Styled, View, div, dynamic, scroll, text, view,
+};
 use rouge::reactive::Signal;
 use rouge::widgets::tokens::{CARD_WIDTH, MotionScale, Radius, Space};
 use rouge::widgets::{
@@ -45,7 +47,7 @@ pub(crate) fn section<T>(gap: Space, title: impl IntoProp<String, T>) -> Div {
 
 pub(crate) fn spec<T, U>(name: impl IntoProp<String, T>, value: impl IntoProp<String, U>) -> Div {
     view! {
-        <div flex col justify_center border_t=1.0 border_color=Role::BorderSubtle>
+        <div flex col justify_center border_t=1.0 border_color=Ink::BorderSubtle>
             <div flex items_center justify_between gap=Space::X3>
                 <text small primary font=FontRole::Code truncate>{name}</text>
                 <text small muted font=FontRole::Code no_wrap>{value}</text>
@@ -113,8 +115,8 @@ pub(crate) fn phone_screen(
     floating: impl View,
 ) -> Div {
     view! {
-        <div relative flex col size_full max_w=SCREEN bg=Role::Surface rounded=Radius::Control overflow_hidden>
-            <div flex items_center justify_between px=Space::X4 py=Space::X3 border_b=1.0 border_color=Role::Border>
+        <div relative flex col size_full max_w=SCREEN bg=Ground::Surface rounded=Radius::Control overflow_hidden>
+            <div flex items_center justify_between px=Space::X4 py=Space::X3 border_b=1.0 border_color=Ink::Border>
                 <text heading primary>{title}</text>
                 {status}
             </div>
@@ -128,7 +130,7 @@ pub(crate) fn window_mock(
     width: f32,
     height: f32,
     radius: Radius,
-    edge: Role,
+    edge: Ink,
     content: impl View,
 ) -> Div {
     view! {

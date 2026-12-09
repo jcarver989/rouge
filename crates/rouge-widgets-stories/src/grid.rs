@@ -1,5 +1,5 @@
 use crate::support::{noted, spec, wide_page};
-use rouge::core::{Role, Styled, View, container_size, div, is_compact, text, view};
+use rouge::core::{Ground, Ink, Styled, View, container_size, div, is_compact, text, view};
 use rouge::widgets::tokens::{GRID_COLUMNS, GRID_GUTTER, GRID_MARGIN, ROW_HEIGHT, Radius, Space};
 use rouge::widgets::{
     FontRole, UiStyles, column_grid, grid_cell, grid_overlay, reading_cell, reading_span,
@@ -50,8 +50,8 @@ fn columns(controls: Controls) -> impl View {
 
 fn block(label: String, id: String) -> impl View {
     view! {
-        <div flex items_center justify_center h=ROW_HEIGHT rounded=Radius::Inner bg=Role::Surface
-             border=1.0 border_color=Role::Border test_id=id>
+        <div flex items_center justify_center h=ROW_HEIGHT rounded=Radius::Inner bg=Ground::Surface
+             border=1.0 border_color=Ink::Border test_id=id>
             <text small secondary font=FontRole::Code no_wrap>{label}</text>
         </div>
     }

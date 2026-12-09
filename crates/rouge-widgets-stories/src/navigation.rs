@@ -1,7 +1,7 @@
 use crate::support::{message_list, window_mock, with_status};
 use rouge::core::{
-    Apply, Chord, Key, Menu, MenuItem, Modifiers, Role, Scrollable, Styled, View, div, dynamic,
-    pct, scroll, scroll_handle, text, view, window_handle,
+    Apply, Chord, Ground, Ink, Key, Menu, MenuItem, Modifiers, Scrollable, Styled, View, div,
+    dynamic, pct, scroll, scroll_handle, text, view, window_handle,
 };
 use rouge::reactive::{Callback, Signal, signal};
 use rouge::widgets::tokens::{Radius, Space};
@@ -59,8 +59,8 @@ fn menu_bar_playground(controls: Controls) -> impl View {
     let last = signal("Nothing chosen yet".to_owned());
     let draft = signal("Select this text, then use the Edit menu.".to_owned());
     let content = view! {
-        <div flex col size_full rounded=Radius::Panel bg=Role::Canvas>
-            {menu_bar(menus(last, chosen)).border_b(1.0).border_color(Role::BorderSubtle)}
+        <div flex col size_full rounded=Radius::Panel bg=Ground::Canvas>
+            {menu_bar(menus(last, chosen)).border_b(1.0).border_color(Ink::BorderSubtle)}
             <div flex col gap=Space::X3 p=Space::X6>
                 <text body secondary test_id="last">{move || last.get()}</text>
                 <text_input value=draft access_label="Draft"/>
@@ -71,7 +71,7 @@ fn menu_bar_playground(controls: Controls) -> impl View {
         WINDOW_WIDTH,
         WINDOW_HEIGHT,
         Radius::Panel,
-        Role::Border,
+        Ink::Border,
         content,
     )
 }
@@ -303,7 +303,7 @@ fn pager_playground(controls: Controls) -> impl View {
 fn highlight((icon, title, detail): Card) -> impl View {
     view! {
         <div flex col justify_between h=CARD_HEIGHT p=Space::X4 rounded=Radius::Control material=Material::Foam
-             border=1.0 border_color=Role::BorderSubtle>
+             border=1.0 border_color=Ink::BorderSubtle>
             {icon_tile(icon)}
             <div flex col gap=Space::X1>
                 <text heading primary>{title}</text>

@@ -65,8 +65,8 @@ fn new_todo(todos: Todos, touch: Stored<Touch>) -> impl View {
                 </show>
             </div>
             <div flex_1 min_w=0.0>
-                <editable value=draft w_full reading color=Role::Text caret_color=accent
-                          placeholder=("What needs to be done?", Role::TextMuted)
+                <editable value=draft w_full reading color=Ink::Text caret_color=accent
+                          placeholder=("What needs to be done?", Ink::Muted)
                           autofocus on_submit=add test_id="new-todo"/>
             </div>
         </div>
@@ -76,7 +76,7 @@ fn new_todo(todos: Todos, touch: Stored<Touch>) -> impl View {
 #[component]
 fn todo_list(todos: Todos) -> impl View {
     view! {
-        <div flex col p=FLOATING_INSET border_t=HAIRLINE border_color=Role::BorderSubtle>
+        <div flex col p=FLOATING_INSET border_t=HAIRLINE border_color=Ink::BorderSubtle>
             <each items=todos.visible key={|id| *id} let:id
                   enter=(ROW_ENTER, Pace::Layout) exit=(ROW_EXIT, Pace::Exit)>
                 <todo_row todos id={id.get_untracked()}/>
@@ -89,7 +89,7 @@ fn todo_list(todos: Todos) -> impl View {
 fn todo_row(todos: Todos, id: u64) -> impl View {
     let done = todos.items.select(id, |todo| todo.done);
     let title = todos.items.select(id, |todo| todo.title.clone());
-    let ink = done.pick(Fill::Role(Role::TextMuted), Fill::Role(Role::Text));
+    let ink = done.pick(Ink::Muted, Ink::Text);
     let delete = row_action("Delete", move || {
         todos.items.remove(&id);
     })
@@ -121,7 +121,7 @@ fn footer(todos: Todos) -> impl View {
         count => format!("{count} items left"),
     };
     view! {
-        <div relative flex justify_center px=Space::X4 pt=edge border_t=HAIRLINE border_color=Role::BorderSubtle
+        <div relative flex justify_center px=Space::X4 pt=edge border_t=HAIRLINE border_color=Ink::BorderSubtle
              pb={move || if compact() { edge + Space::X3.px() + TABS_HEIGHT } else { edge }}>
             <div absolute left=Space::X4 right=Space::X4 bottom=edge h=TABS_HEIGHT flex items_center justify_between>
                 <text small muted test_id="items-left">{items_left}</text>

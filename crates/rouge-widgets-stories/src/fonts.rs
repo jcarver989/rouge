@@ -1,5 +1,5 @@
 use crate::support::page;
-use rouge::core::{Apply, Role, Styled, Text, View, div, dynamic, text, view};
+use rouge::core::{Apply, Ground, Ink, Styled, Text, View, div, dynamic, text, view};
 use rouge::widgets::tokens::{Radius, Space};
 use rouge::widgets::{
     CODE_FONT, DISPLAY_FONT, FontRole, Fonts, UI_FONT, UiStyle, UiStyles, bundled_fonts,
@@ -77,8 +77,8 @@ fn family<const N: usize>(
                 </div>
                 <text small muted font=FontRole::Code>{detail}</text>
             </div>
-            <div flex col gap=Space::X1 p=Space::X4 rounded=Radius::Control bg=Role::Surface
-                 border=1.0 border_color=Role::BorderSubtle>
+            <div flex col gap=Space::X1 p=Space::X4 rounded=Radius::Control bg=Ground::Surface
+                 border=1.0 border_color=Ink::BorderSubtle>
                 {..rows}
             </div>
         </div>

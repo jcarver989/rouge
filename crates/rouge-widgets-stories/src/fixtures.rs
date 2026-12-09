@@ -1,5 +1,5 @@
 use rouge::core::{
-    Canvas, Color, ImageData, ImageSource, Mask, Path, Point, Role, Styled, Theme, canvas,
+    Canvas, Color, ImageData, ImageSource, Ink, Mask, Path, Point, Styled, Theme, canvas,
 };
 use rouge::widgets::tokens::{Radius, Space};
 
@@ -195,10 +195,10 @@ pub(crate) const THREADS: [(&str, &str); 4] = [
     (PEOPLE[3], "Can we move the call?"),
 ];
 
-pub(crate) const INKS: [Role; 5] = [
-    Role::AccentInk,
-    Role::Info,
-    Role::Positive,
-    Role::Warning,
-    Role::Destructive,
+pub(crate) const INKS: [Ink; 5] = [
+    Ink::Accent,
+    Ink::Info,
+    Ink::Positive,
+    Ink::Warning,
+    Ink::Destructive,
 ];

@@ -1,5 +1,5 @@
 use crate::support::{noted, page, section};
-use rouge::core::{Color, Fill, Rgba, Role, Styled, Theme, UiPalette, View, div, text, view};
+use rouge::core::{Color, Fill, Ink, Rgba, Role, Styled, Theme, UiPalette, View, div, text, view};
 use rouge::widgets::tokens::{BAR_HEIGHT, ROW_HEIGHT, Radius, Space};
 use rouge::widgets::{
     ButtonVariant, ControlState, FontRole, InteractionState, NoticeTone, SelectionState, UiStyles,
@@ -41,18 +41,20 @@ fn role_row(role: Role) -> impl View {
     let against = (group != SURFACES).then(|| paired.unwrap_or(Role::Canvas));
     let name = format!("{role:?}");
     let slug = name.to_lowercase();
+    let color = move |role: Role| move || *theme.get().get(role);
     let swatch = match paired {
         Some(behind) => view! {
-            <div flex items_center justify_center size=SWATCH flex_none rounded=Radius::Control bg=behind>
-                <text label text_color=role>"Aa"</text>
+            <div flex items_center justify_center size=SWATCH flex_none rounded=Radius::Control bg={color(behind)}>
+                <text label text_color={color(role)}>"Aa"</text>
             </div>
         },
         None => view! {
-            <div size=SWATCH flex_none rounded=Radius::Control bg=role border=1.0 border_color=Role::BorderSubtle/>
+            <div size=SWATCH flex_none rounded=Radius::Control bg={color(role)} border=1.0
+                 border_color=Ink::BorderSubtle/>
         },
     };
     view! {
-        <div flex items_center gap=Space::X3 py=Space::X2 border_t=1.0 border_color=Role::BorderSubtle
+        <div flex items_center gap=Space::X3 py=Space::X2 border_t=1.0 border_color=Ink::BorderSubtle
              test_id={format!("role-{slug}")}>
             {swatch}
             <div flex col flex_1 min_w=0.0>
@@ -60,7 +62,7 @@ fn role_row(role: Role) -> impl View {
                 <text small muted>{usage}</text>
             </div>
             <div flex col items_end flex_none>
-                <text small secondary font=FontRole::Code no_wrap>{move || hex(theme.resolve(Fill::Role(role)))}</text>
+                <text small secondary font=FontRole::Code no_wrap>{move || hex(*theme.get().get(role))}</text>
                 <text caption muted no_wrap>
                     {move || against.map_or_default(|against| contrast(theme, role, against))}
                 </text>
@@ -111,7 +113,7 @@ fn semantic_styles(_: Controls) -> impl View {
         view! {
             <div flex items_center gap=Space::X2 h=ROW_HEIGHT>
                 <text body weight=weight text_color=style.foreground>{format!("{tone:?}")}</text>
-                <text caption muted>{fill_name(style.foreground)}</text>
+                <text caption muted>{ink_name(style.foreground)}</text>
             </div>
         }
     });
@@ -125,7 +127,7 @@ fn semantic_styles(_: Controls) -> impl View {
     )
 }
 
-fn chip(name: String, foreground: Fill, background: Option<Fill>, emphasized: bool) -> impl View {
+fn chip(name: String, foreground: Ink, background: Option<Fill>, emphasized: bool) -> impl View {
     let weight = if emphasized { 600.0 } else { 500.0 };
     let behind = background.map_or_else(
         || "no fill".to_owned(),
@@ -134,11 +136,11 @@ fn chip(name: String, foreground: Fill, background: Option<Fill>, emphasized: bo
     view! {
         <div flex col gap=Space::X1 w=CHIP>
             <div flex items_center h=ROW_HEIGHT px=Space::X3 rounded=Radius::Control border=1.0
-                 border_color=Role::BorderSubtle bg=background.unwrap_or_default()>
+                 border_color=Ink::BorderSubtle bg=background.unwrap_or_default()>
                 <text label weight=weight text_color=foreground no_wrap>{name}</text>
             </div>
             <div flex col>
-                <text caption muted truncate>{fill_name(foreground)}</text>
+                <text caption muted truncate>{ink_name(foreground)}</text>
                 <text caption muted truncate>{behind}</text>
             </div>
         </div>
@@ -185,9 +187,9 @@ fn described(role: Role) -> (&'static str, &'static str, Option<Role>) {
 }
 
 fn contrast(theme: Theme, role: Role, against: Role) -> String {
-    let canvas = theme.resolve(Fill::Role(Role::Canvas));
-    let behind = theme.resolve(Fill::Role(against)).over(canvas);
-    let ink = theme.resolve(Fill::Role(role)).over(behind);
+    let palette = theme.get();
+    let behind = palette.get(against).over(palette.canvas);
+    let ink = palette.get(role).over(behind);
     let ratio = Rgba::from(ink).contrast(behind.into());
     format!("{ratio:.1}:1")
 }
@@ -203,8 +205,16 @@ fn hex(color: Color) -> String {
 
 fn fill_name(fill: Fill) -> String {
     match fill {
-        Fill::Role(role) => format!("{role:?}"),
-        Fill::Color(color) => hex(color),
+        Fill::Ground(ground) => format!("{ground:?}"),
+        Fill::Ink(ink) => ink_name(ink),
+        Fill::Inherit => "Inherit".to_owned(),
         Fill::Over(top, under) => format!("{top:?} over {under:?}"),
+    }
+}
+
+fn ink_name(ink: Ink) -> String {
+    match ink {
+        Ink::Color(color) => hex(color),
+        named => format!("{named:?}"),
     }
 }

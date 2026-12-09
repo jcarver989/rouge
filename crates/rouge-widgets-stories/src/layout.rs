@@ -1,8 +1,8 @@
 use crate::fixtures::{INKS, PEOPLE};
 use crate::support::{message_list, window_mock};
 use rouge::core::{
-    AnyView, Apply, Div, Fill, Role, Scrollable, Styled, View, div, dynamic, scroll, scroll_handle,
-    text, view,
+    AnyView, Apply, Div, Ground, Ink, Scrollable, Styled, View, div, dynamic, scroll,
+    scroll_handle, text, view,
 };
 use rouge::reactive::{Signal, effect, signal, sleep, spawn};
 use rouge::widgets::tokens::{CARD_WIDTH, CONTROL_HEIGHT_LARGE, Radius, Space};
@@ -122,10 +122,10 @@ fn separator_playground(controls: Controls) -> impl View {
 }
 
 fn rail_playground(controls: Controls) -> impl View {
-    let ink = controls.choice("color", INKS, Role::AccentInk);
+    let ink = controls.choice("color", INKS, Ink::Accent);
     view! {
         <div flex gap=Space::X3 w=CARD_WIDTH>
-            {rail(move || Fill::Role(ink.get()))}
+            {rail(move || ink.get())}
             <div flex col gap=Space::X1 py=Space::X1>
                 <text label primary>{PEOPLE[0]}</text>
                 <muted_text>"Slow records about fast cities. The rail stretches to the height of its row."</muted_text>
@@ -143,7 +143,7 @@ fn resizable_panel_playground(controls: Controls) -> impl View {
     let min = controls.number("min", 160.0, 0.0..=320.0);
     let max = controls.number("max", 320.0, 160.0..=480.0);
     let open = controls.bool("open", true);
-    let divider = controls.choice("divider", [Role::Border, Role::AccentInk], Role::Border);
+    let divider = controls.choice("divider", [Ink::Border, Ink::Accent], Ink::Border);
     let resized = controls.action("resize");
     let reset = controls.action("reset");
     dynamic(move || {
@@ -156,7 +156,7 @@ fn resizable_panel_playground(controls: Controls) -> impl View {
             .divider_color(move || divider.get())
             .on_resize(move |_| resized.call())
             .on_reset(move || reset.call())
-            .bg(Role::Chrome)
+            .bg(Ground::Chrome)
             .child(files(side));
         arrange(side, panel, editor(side, extent, open))
     })
@@ -180,7 +180,7 @@ fn editor(side: Side, extent: Signal<f32>, open: Signal<bool>) -> Div {
     view! {
         <div flex col>
             <div flex items_center gap=Space::X2 min_h=CONTROL_HEIGHT_LARGE px=Space::X2 py=Space::X1 border_b=1.0
-                 border_color=Role::BorderSubtle>
+                 border_color=Ink::BorderSubtle>
                 {panel_toggle(side, open, "files").test_id("toggle-files")}
                 <text label primary>"Editor"</text>
             </div>
@@ -202,7 +202,7 @@ fn editor(side: Side, extent: Signal<f32>, open: Signal<bool>) -> Div {
 fn files(side: Side) -> Div {
     let rows = SOURCES.map(|name| {
         view! {
-            <list_row leading={Icon::new(IconName::FileText, Role::TextMuted)}>
+            <list_row leading={Icon::new(IconName::FileText, Ink::Muted)}>
                 <text label primary truncate>{name}</text>
             </list_row>
         }
@@ -247,7 +247,7 @@ fn scroll_view_playground(controls: Controls) -> impl View {
         LIST_WIDTH,
         LIST_HEIGHT,
         Radius::Control,
-        Role::BorderSubtle,
+        Ink::BorderSubtle,
         body,
     )
 }
@@ -282,7 +282,7 @@ fn edge_fade_playground(controls: Controls) -> impl View {
         LIST_WIDTH,
         LIST_HEIGHT,
         Radius::Control,
-        Role::BorderSubtle,
+        Ink::BorderSubtle,
         body,
     )
 }
@@ -328,7 +328,7 @@ fn chat(width: Signal<f32>, docked: Signal<bool>, thread: Signal<bool>) -> Split
             }
         });
         view! {
-            <div size_full flex col bg=Role::Chrome>
+            <div size_full flex col bg=Ground::Chrome>
                 <nav_bar title="Channels" test_id="channels-bar"/>
                 <div flex col flex_1 p=Space::X2>{..rows}</div>
                 {place("channels-place")}
@@ -357,7 +357,7 @@ fn chat(width: Signal<f32>, docked: Signal<bool>, thread: Signal<bool>) -> Split
             .test_id("close-thread")
             .on_click(move || thread.set(false));
         view! {
-            <div size_full flex col bg=Role::Chrome>
+            <div size_full flex col bg=Ground::Chrome>
                 <nav_bar title="Thread" trailing=close test_id="thread-bar"/>
                 <div flex col flex_1 gap=Space::X2 p=Space::X4>
                     <text body primary>{format!("Two replies in # {channel}")}</text>
@@ -393,7 +393,7 @@ fn place(id: &'static str) -> impl View {
         None => "Primary",
     };
     view! {
-        <div flex items_center gap=Space::X2 px=Space::X4 py=Space::X3 border_t=1.0 border_color=Role::BorderSubtle>
+        <div flex items_center gap=Space::X2 px=Space::X4 py=Space::X3 border_t=1.0 border_color=Ink::BorderSubtle>
             <text caption muted>"Placed as"</text>
             <text caption_strong secondary flex_1 test_id=id>{shown}</text>
             {pane_nav(Some(format!("{id}-nav")))}
@@ -413,8 +413,8 @@ fn window_chrome_playground(controls: Controls) -> impl View {
         }
     });
     let content = view! {
-        <div flex size_full bg=Role::Canvas>
-            <div flex col w=180.0 p=Space::X2 bg=Role::Chrome border_r=1.0 border_color=Role::BorderSubtle>
+        <div flex size_full bg=Ground::Canvas>
+            <div flex col w=180.0 p=Space::X2 bg=Ground::Chrome border_r=1.0 border_color=Ink::BorderSubtle>
                 {..rows}
             </div>
             <div flex col flex_1 gap=Space::X2 p=Space::X6>
@@ -427,7 +427,7 @@ fn window_chrome_playground(controls: Controls) -> impl View {
         WINDOW_WIDTH,
         WINDOW_HEIGHT,
         Radius::Panel,
-        Role::Border,
+        Ink::Border,
         window_chrome(title, content),
     )
     .rounded(Radius::Panel)

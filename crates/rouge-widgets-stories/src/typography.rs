@@ -1,5 +1,5 @@
 use crate::support::{noted, page, spec};
-use rouge::core::{Role, Styled, Text, Typography, View, div, dynamic, text, view};
+use rouge::core::{Ink, Styled, Text, Typography, View, div, dynamic, text, view};
 use rouge::widgets::tokens::{Space, UNIT};
 use rouge::widgets::typography::{
     BODY, BODY_STRONG, CAPTION, CAPTION_STRONG, CODE, DISPLAY, HEADING, LABEL, READING, SMALL,
@@ -22,12 +22,7 @@ const STYLES: [Style; 11] = [
     Style::CaptionStrong,
     Style::Caption,
 ];
-const INKS: [Role; 4] = [
-    Role::Text,
-    Role::TextSecondary,
-    Role::TextMuted,
-    Role::AccentInk,
-];
+const INKS: [Ink; 4] = [Ink::Text, Ink::Secondary, Ink::Muted, Ink::Accent];
 
 type Preset = fn(&TypeScale) -> Typography;
 
@@ -73,7 +68,7 @@ fn playground(controls: Controls) -> impl View {
         "Type sits on a 4 px grid, so a block of text ends on the unit however it wraps.",
     );
     let style = controls.choice("style", STYLES, Style::Body);
-    let ink = controls.choice("ink", INKS, Role::Text);
+    let ink = controls.choice("ink", INKS, Ink::Text);
     let factor = controls.number("scale", 1.0, 0.75..=1.5);
     let specimen = dynamic(move || {
         scaled(factor.get()).provide();
