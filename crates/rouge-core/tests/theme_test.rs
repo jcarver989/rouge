@@ -346,6 +346,44 @@ fn every_fill_is_a_ground_that_stands_out_and_inks_its_own_content() -> TestResu
 }
 
 #[rouge_core::test]
+fn an_app_hue_keeps_its_colour_until_it_would_vanish_into_its_ground() -> TestResult {
+    let selected = signal(false);
+    let light = UiPalette::light().map(Color::from);
+    let (blue, yellow) = (light.accent, Color::rgb(0xff_ff_66));
+    let mut ui = TestUiBuilder::default().size(200.0, 100.0).build(move || {
+        div()
+            .size_full()
+            .bg(Ground::Surface)
+            .selected(|style| style.bg(Ground::Accent))
+            .is_selected(move || selected.get())
+            .child(ink_swatch(10.0, Ink::Hue(blue)))
+            .child(ink_swatch(40.0, Ink::Hue(yellow)))
+            .child(ink_swatch(70.0, Ink::Color(blue)))
+    });
+    assert_near(ui.pixel(15, 20)?, blue.to_rgba8(), "a hue at rest");
+    assert_near(ui.pixel(45, 20)?, yellow.to_rgba8(), "another hue at rest");
+
+    selected.set(true);
+    ui.advance(0.0);
+    assert_near(
+        ui.pixel(15, 20)?,
+        light.accent_foreground.to_rgba8(),
+        "a hue that would vanish takes the ground's ink",
+    );
+    assert_near(
+        ui.pixel(45, 20)?,
+        yellow.to_rgba8(),
+        "a hue that stands out keeps its colour",
+    );
+    assert_near(
+        ui.pixel(75, 20)?,
+        blue.to_rgba8(),
+        "a plain colour never changes",
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_declared_ground_inks_content_that_sits_over_a_fill_it_is_not_inside() -> TestResult {
     let over = signal(false);
     let mut ui = TestUiBuilder::default().size(200.0, 100.0).build(move || {

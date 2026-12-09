@@ -79,6 +79,7 @@ impl Ground {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Ink {
     Color(Color),
+    Hue(Color),
     #[default]
     Text,
     Secondary,
@@ -94,7 +95,7 @@ pub enum Ink {
 
 impl Ink {
     pub(crate) fn is_visible(self) -> bool {
-        !matches!(self, Ink::Color(color) if color.a <= 0.0)
+        !matches!(self, Ink::Color(color) | Ink::Hue(color) if color.a <= 0.0)
     }
 
     pub(crate) fn follows_ground(self) -> bool {
@@ -190,6 +191,7 @@ impl Backdrop {
         let tone = |own: Color, amount: f32| if self.plain { own } else { self.mix(amount) };
         match ink {
             Ink::Color(color) => color,
+            Ink::Hue(color) => hue(color),
             Ink::Text => self.ink,
             Ink::Secondary => tone(theme.text_secondary, SECONDARY),
             Ink::Muted => tone(theme.text_muted, MUTED),
