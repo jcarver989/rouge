@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1](https://github.com/jcarver989/rouge/compare/rouge-core-v0.20.0...rouge-core-v0.20.1) - 2026-12-09
+
+### Fixed
+
+- *(core)* Let autofocus wait for a hidden ancestor to show ([#74](https://github.com/jcarver989/rouge/pull/74))
+
+### Other
+
+- Shorten CI with optimised test dependencies and merged jobs ([#71](https://github.com/jcarver989/rouge/pull/71))
+
 ## [0.20.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.19.0...rouge-core-v0.20.0) - 2026-12-09
 
 ### Other
