@@ -1,5 +1,6 @@
 use rouge_theme::{
-    ButtonVariant, ControlState, InteractionState, NoticeTone, Rgba, SelectionState, UiPalette,
+    Appearance, ButtonVariant, ControlState, InteractionState, NoticeTone, Rgba, Scheme,
+    SelectionState, UiPalette,
 };
 
 #[test]
@@ -21,13 +22,12 @@ fn semantic_states_resolve_before_renderer_conversion() {
         ButtonVariant::Primary,
         ControlState::new(InteractionState::Rest),
     );
-    assert_eq!(
-        primary,
-        ui.control_style(
-            ButtonVariant::Primary,
-            ControlState::new(InteractionState::Hovered)
-        )
+    let hovered = ui.control_style(
+        ButtonVariant::Primary,
+        ControlState::new(InteractionState::Hovered),
     );
+    assert_eq!(hovered.background, Some(ui.accent_hover));
+    assert_eq!(hovered.foreground, primary.foreground);
     assert_eq!(primary.background, Some(ui.accent));
     assert_eq!(primary.foreground, ui.accent_foreground);
 
@@ -35,8 +35,8 @@ fn semantic_states_resolve_before_renderer_conversion() {
         ButtonVariant::Ghost,
         ControlState::new(InteractionState::Hovered).selected(true),
     );
-    assert_eq!(selected_hover.background, Some(ui.surface_selected));
-    assert_eq!(selected_hover.foreground, ui.accent);
+    assert_eq!(selected_hover.background, Some(ui.accent));
+    assert_eq!(selected_hover.foreground, ui.accent_foreground);
 
     let focused = ui.selection_style(SelectionState::Focused);
     assert_eq!(focused.background, Some(ui.accent));
@@ -93,4 +93,68 @@ fn the_dark_palette_layers_chrome_canvas_and_elevated_surfaces() {
     assert!(lightness(ui.chrome) < lightness(ui.canvas));
     assert!(lightness(ui.canvas) < lightness(ui.elevated));
     assert!(lightness(ui.border_subtle) < lightness(ui.border));
+}
+
+#[test]
+fn every_scheme_keeps_its_text_readable_on_its_surfaces() {
+    for scheme in Scheme::ALL {
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let ui = scheme.palette(appearance);
+            let pairs = [
+                ("text on canvas", ui.text, ui.canvas, 7.0),
+                ("secondary on canvas", ui.text_secondary, ui.canvas, 4.5),
+                ("muted on canvas", ui.text_muted, ui.canvas, 4.5),
+                ("muted on chrome", ui.text_muted, ui.chrome, 4.5),
+                ("text on foam", ui.text, ui.elevated, 7.0),
+                ("text on sea glass", ui.text, ui.glass, 7.0),
+                ("accent ink on canvas", ui.accent_ink, ui.canvas, 4.5),
+                ("accent foreground", ui.accent_foreground, ui.accent, 4.5),
+                (
+                    "accent foreground, hovered",
+                    ui.accent_foreground,
+                    ui.accent_hover,
+                    4.5,
+                ),
+                ("destructive on canvas", ui.destructive, ui.canvas, 4.5),
+                (
+                    "destructive foreground",
+                    ui.destructive_foreground,
+                    ui.destructive,
+                    4.5,
+                ),
+                ("warning on canvas", ui.warning, ui.canvas, 4.5),
+                ("positive on canvas", ui.positive, ui.canvas, 4.5),
+                ("info on canvas", ui.info, ui.canvas, 4.5),
+            ];
+            for (name, foreground, background, least) in pairs {
+                let ratio = foreground.contrast(background);
+                assert!(
+                    ratio >= least,
+                    "{scheme:?} {appearance:?}: {name} is {ratio}, below {least}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_scheme_tints_its_neutrals_and_shadows_toward_its_own_water() {
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let (nisene, rio) = (
+            Scheme::Nisene.palette(appearance),
+            Scheme::Rio.palette(appearance),
+        );
+        assert_ne!(nisene.canvas, rio.canvas);
+        assert_ne!(nisene.accent, rio.accent);
+        assert!(
+            nisene.deep.g >= nisene.deep.b,
+            "Nisene's deep water is green"
+        );
+        assert!(rio.deep.b >= rio.deep.g, "Rio's is blue");
+        assert_eq!(
+            (nisene.scrim.r, nisene.scrim.g, nisene.scrim.b),
+            (nisene.deep.r, nisene.deep.g, nisene.deep.b),
+            "the scrim is deep water"
+        );
+    }
 }

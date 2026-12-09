@@ -35,6 +35,13 @@ impl Placed {
 }
 
 impl Placement {
+    pub const ALL: [Placement; 4] = [
+        Placement::Below,
+        Placement::Above,
+        Placement::Right,
+        Placement::Left,
+    ];
+
     pub fn solve(
         self,
         target: Rect,

@@ -32,7 +32,7 @@ use rouge_reactive::{
     take_stale_reads, take_trace, untrack,
 };
 use rouge_render::{Color, Edges, Point, Rect, Size};
-use rouge_theme::UiPalette;
+use rouge_theme::Scheme;
 use std::any::Any;
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -112,6 +112,7 @@ struct ScrollDrag {
 pub struct Ui {
     window_handle: WindowHandle,
     system_appearance: Appearance,
+    worn: (Scheme, Appearance),
     theme: Theme,
     pub(crate) tree: Tree,
     size: Signal<Size>,
@@ -222,6 +223,7 @@ impl Ui {
                     route: signal(String::new()),
                     appearance: signal(appearance),
                     appearance_mode: signal(AppearanceMode::System),
+                    scheme: signal(Scheme::default()),
                     focused: signal(true),
                     size: size.read_only(),
                     scope,
@@ -252,7 +254,7 @@ impl Ui {
                 let keymap = Keymap(signal(Vec::new()));
                 provide_context(keymap);
                 tree.observe_keymap(keymap);
-                let theme = Theme::provide(system_palette(appearance));
+                let theme = Theme::provide(Scheme::default().palette(appearance));
                 tree.set_theme(theme);
                 let parent = tree.content();
                 let mut cx = BuildCx {
@@ -278,6 +280,7 @@ impl Ui {
         Ui {
             window_handle,
             system_appearance: appearance,
+            worn: (Scheme::default(), appearance),
             theme,
             tree,
             size,
@@ -557,12 +560,15 @@ impl Ui {
     fn apply_appearance(&mut self) {
         let mode = self.window_handle.appearance_mode.get_untracked();
         let appearance = mode.resolve(self.system_appearance);
-        let before = self.window_handle.appearance.get_untracked();
-        if !self.window_handle.appearance.set_if_changed(appearance) {
+        let scheme = self.window_handle.scheme.get_untracked();
+        let (before, worn) = (self.worn, (scheme, appearance));
+        if before == worn {
             return;
         }
-        if self.theme.get_untracked() == system_palette(before).map(Color::from) {
-            self.theme.set(system_palette(appearance));
+        self.worn = worn;
+        self.window_handle.appearance.set_if_changed(appearance);
+        if self.theme.get_untracked() == before.0.palette(before.1).map(Color::from) {
+            self.theme.set(scheme.palette(appearance));
         }
     }
 
@@ -1677,8 +1683,4 @@ impl Drop for Ui {
     fn drop(&mut self) {
         self.scope.dispose();
     }
-}
-
-fn system_palette(appearance: Appearance) -> UiPalette {
-    UiPalette::for_dark(appearance == Appearance::Dark)
 }

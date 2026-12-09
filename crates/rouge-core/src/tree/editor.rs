@@ -16,6 +16,17 @@ pub enum ContentType {
     Search,
 }
 
+impl ContentType {
+    pub const ALL: [ContentType; 6] = [
+        ContentType::Text,
+        ContentType::Email,
+        ContentType::Url,
+        ContentType::Number,
+        ContentType::Phone,
+        ContentType::Search,
+    ];
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum EnterKey {
     #[default]

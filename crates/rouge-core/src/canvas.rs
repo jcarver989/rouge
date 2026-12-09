@@ -4,7 +4,7 @@ use crate::path::Path;
 use crate::prop::{IntoProp, Prop};
 use crate::style::{DelegateStyle, Styled};
 use crate::text::{TextLayout, TextStyle, TextSystem, TextWrap};
-use crate::theme::{Fill, Theme};
+use crate::theme::Fill;
 use crate::tree::Kind;
 use crate::view::{BuildCx, Div, Patch, View, div};
 use rouge_macros::component;
@@ -232,7 +232,7 @@ pub(crate) enum PaintOp {
     Path {
         path: Path,
         stroke: Option<(f32, bool)>,
-        color: Option<Color>,
+        color: Option<Fill>,
     },
     Text(ShapedRun),
     Region {
@@ -260,11 +260,11 @@ impl Painter {
     }
 
     pub fn fill(&mut self, path: &Path, color: Color) {
-        self.path(path, None, Some(color));
+        self.path(path, None, Some(Fill::Color(color)));
     }
 
     pub fn stroke(&mut self, path: &Path, width: f32, color: Color) {
-        self.path(path, Some((width, false)), Some(color));
+        self.path(path, Some((width, false)), Some(Fill::Color(color)));
     }
 
     pub fn image(&mut self, image: &ImageData, rect: Rect) {
@@ -273,10 +273,10 @@ impl Painter {
     }
 
     pub fn stroke_round(&mut self, path: &Path, width: f32, color: Color) {
-        self.path(path, Some((width, true)), Some(color));
+        self.path(path, Some((width, true)), Some(Fill::Color(color)));
     }
 
-    fn path(&mut self, path: &Path, stroke: Option<(f32, bool)>, color: Option<Color>) {
+    fn path(&mut self, path: &Path, stroke: Option<(f32, bool)>, color: Option<Fill>) {
         self.ops.push(PaintOp::Path {
             path: path.clone(),
             stroke,
@@ -455,7 +455,6 @@ impl View for Icon {
             color,
             stroke,
         } = self;
-        let theme = use_context::<Theme>();
         let draw = move |painter: &mut Painter| {
             let size = painter.size();
             if size.width <= 0.0 || size.height <= 0.0 {
@@ -469,9 +468,7 @@ impl View for Icon {
                 },
             );
             let scale = (size.width / view_box.width).min(size.height / view_box.height);
-            let color = color
-                .as_ref()
-                .map(|fill| theme.map_or(Color::BLACK, |theme| theme.resolve(fill.get())));
+            let color = color.as_ref().map(Prop::get);
             let stroke = stroke.map(|(width, round)| (width * scale, round));
             painter.path(&fitted, stroke, color);
         };

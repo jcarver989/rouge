@@ -27,7 +27,51 @@ impl Fill {
     pub(crate) fn is_visible(self) -> bool {
         !matches!(self, Fill::Color(color) if color.a <= 0.0)
     }
+
+    pub(crate) fn ink(self) -> Option<Role> {
+        match self {
+            Fill::Role(role @ (Role::Accent | Role::AccentHover | Role::Destructive)) => Some(role),
+            _ => None,
+        }
+    }
 }
+
+pub(crate) fn ink_on(palette: &Palette, role: Role) -> Palette {
+    let base = *palette.get(role);
+    let ink = match role {
+        Role::Destructive => palette.destructive_foreground,
+        _ => palette.accent_foreground,
+    };
+    let mix = |amount: f32| ink.with_alpha(ink.a * amount).over(base);
+    UiPalette::ROLES.map(|part| match part {
+        Role::Canvas => base,
+        Role::Surface | Role::Chrome | Role::Input | Role::Sunken => mix(SURFACE),
+        Role::SurfaceHover => mix(SURFACE_HOVER),
+        Role::SurfaceSelected | Role::Elevated | Role::AccentTint => mix(SURFACE_SELECTED),
+        Role::TextSecondary | Role::AccentHover => mix(SECONDARY),
+        Role::TextMuted => mix(MUTED),
+        Role::Border => mix(BORDER),
+        Role::BorderSubtle => mix(BORDER_SUBTLE),
+        Role::Scrim | Role::Glass | Role::Deep => *palette.get(part),
+        Role::Text
+        | Role::Accent
+        | Role::AccentForeground
+        | Role::AccentInk
+        | Role::Info
+        | Role::Positive
+        | Role::Warning
+        | Role::Destructive
+        | Role::DestructiveForeground => ink,
+    })
+}
+
+const SECONDARY: f32 = 0.84;
+const MUTED: f32 = 0.7;
+const BORDER: f32 = 0.36;
+const BORDER_SUBTLE: f32 = 0.2;
+const SURFACE: f32 = 0.12;
+const SURFACE_HOVER: f32 = 0.18;
+const SURFACE_SELECTED: f32 = 0.24;
 
 impl Default for Fill {
     fn default() -> Self {

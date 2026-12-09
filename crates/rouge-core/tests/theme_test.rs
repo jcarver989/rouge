@@ -2,10 +2,12 @@ use rouge_core::Corners;
 use rouge_core::testing::{TestResult, TestUi, TestUiBuilder, assert_near};
 use rouge_core::{
     Appearance, AppearanceMode, Color, Fill, Palette, Role, Styled, Theme, appearance,
-    appearance_mode, div, text,
+    appearance_mode, div, scheme, text,
 };
+use rouge_reactive::signal;
 use rouge_theme::{
-    ButtonVariant, ControlState, InteractionState, NoticeTone, Rgba, SelectionState, UiPalette,
+    ButtonVariant, ControlState, InteractionState, NoticeTone, Rgba, Scheme, SelectionState,
+    UiPalette,
 };
 
 #[rouge_core::test]
@@ -19,7 +21,8 @@ fn a_default_theme_is_provided_and_switching_it_repaints_bound_props_only() -> T
         (root, theme)
     });
     assert_eq!(theme.get_untracked(), UiPalette::light().map(Color::from));
-    assert_near(ui.pixel(100, 50)?, [255, 255, 255, 255], "light surface");
+    let elevated = Color::from(UiPalette::light().elevated).to_rgba8();
+    assert_near(ui.pixel(100, 50)?, elevated, "light surface");
     let (layouts, _) = ui.passes();
     theme.set(Palette {
         elevated: Color::RED,
@@ -178,6 +181,38 @@ fn a_chosen_appearance_mode_holds_until_the_app_returns_to_the_system() {
 }
 
 #[rouge_core::test]
+fn a_chosen_scheme_is_worn_in_each_appearance_until_the_app_sets_its_own_palette() {
+    let (mut ui, (scheme, theme)) =
+        TestUiBuilder::default().build_with(|| (div(), (scheme(), Theme::current())));
+    let rio = |appearance| Scheme::Rio.palette(appearance).map(Color::from);
+    scheme.set(Scheme::Rio);
+    ui.advance(0.0);
+    assert_eq!(theme.get_untracked(), rio(Appearance::Light));
+    ui.set_appearance(Appearance::Dark);
+    assert_eq!(
+        theme.get_untracked(),
+        rio(Appearance::Dark),
+        "the scheme follows the system"
+    );
+    scheme.set(Scheme::Nisene);
+    ui.advance(0.0);
+    assert_eq!(theme.get_untracked(), UiPalette::dark().map(Color::from));
+
+    let custom = UiPalette {
+        accent: Rgba::new(220, 140, 100, 255),
+        ..UiPalette::dark()
+    };
+    theme.set(custom);
+    scheme.set(Scheme::Rio);
+    ui.advance(0.0);
+    assert_eq!(
+        theme.get_untracked(),
+        custom.map(Color::from),
+        "a palette of the app's own is kept"
+    );
+}
+
+#[rouge_core::test]
 fn a_custom_root_palette_is_kept_when_the_system_appearance_changes() {
     let custom = UiPalette {
         accent: Rgba::new(220, 140, 100, 255),
@@ -188,4 +223,65 @@ fn a_custom_root_palette_is_kept_when_the_system_appearance_changes() {
         .build_with(|| (div(), Theme::current()));
     ui.set_appearance(Appearance::Dark);
     assert_eq!(theme.get_untracked(), custom.map(Color::from));
+}
+
+#[rouge_core::test]
+fn content_on_an_accent_fill_takes_the_accent_foreground_and_returns_when_it_leaves() -> TestResult
+{
+    let selected = signal(false);
+    let mut ui = TestUiBuilder::default().size(200.0, 100.0).build(move || {
+        let swatch =
+            |left: f32, role: Role| div().absolute().left(left).top(10.0).size(20.0).bg(role);
+        div()
+            .size_full()
+            .bg(Role::Surface)
+            .selected(|style| style.bg(Role::Accent))
+            .is_selected(move || selected.get())
+            .child(swatch(10.0, Role::Text))
+            .child(swatch(40.0, Role::Positive))
+            .child(swatch(70.0, Role::Surface))
+            .child(swatch(100.0, Role::Border).layer())
+    });
+    let light = UiPalette::light().map(Color::from);
+    let at = |ui: &mut TestUi, x: u32| ui.pixel(x, 20);
+    let swatches = |ui: &mut TestUi| {
+        [15, 45, 75, 105]
+            .into_iter()
+            .map(|x| ui.pixel(x, 20))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let rest = swatches(&mut ui)?;
+    assert_near(rest[0], light.text.to_rgba8(), "text at rest");
+    assert_near(rest[1], light.positive.to_rgba8(), "a tone at rest");
+
+    selected.set(true);
+    ui.advance(0.0);
+    let ink = light.accent_foreground.to_rgba8();
+    assert_near(
+        at(&mut ui, 150)?,
+        light.accent.to_rgba8(),
+        "the fill is the accent",
+    );
+    assert_near(
+        at(&mut ui, 15)?,
+        ink,
+        "text reads in the accent's foreground",
+    );
+    assert_near(at(&mut ui, 45)?, ink, "and so do tones");
+    let well = at(&mut ui, 75)?;
+    assert_ne!(
+        well, rest[2],
+        "a surface inside becomes a tint of the foreground"
+    );
+    assert_ne!(well, light.accent.to_rgba8());
+    assert_ne!(at(&mut ui, 105)?, rest[3], "a layered child follows too");
+
+    selected.set(false);
+    ui.advance(0.0);
+    assert_eq!(
+        swatches(&mut ui)?,
+        rest,
+        "leaving the fill restores every colour"
+    );
+    Ok(())
 }
