@@ -5,8 +5,8 @@ use crate::typography::TITLE;
 use crate::typography::UiStyles;
 use crate::util::{focus_ring, hit_box};
 use rouge_core::{
-    BuildCx, Color, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, View, component,
-    div, scroll, show, text, view,
+    BuildCx, Color, DelegateStyle, Div, Ground, Ink, IntoProp, Prop, StyleDelta, Styled, View,
+    component, div, scroll, show, text, view,
 };
 use rouge_reactive::Callback;
 
@@ -111,7 +111,7 @@ impl View for Chip {
             .then(|| view! { <text label no_wrap>{self.label.clone()}</text> });
         let face = view! {
             <div flex flex_none items_center gap=Space::X1 h=height px=inset rounded=Radius::Control border=1.0
-                 border_color=Role::Border text_color=Role::TextSecondary>
+                 border_color=Ink::Border text_color=Ink::Secondary>
                 {self.icon.map(Icon::inherit)}
                 {glyph}
                 {label}
@@ -119,15 +119,15 @@ impl View for Chip {
             </div>
         }
         .touch(|style| style.h(HEIGHT_TOUCH))
-        .hover(|style| style.bg(Role::SurfaceHover));
+        .hover(|style| style.bg(Ground::SurfaceHover));
         let face = if matches!(self.selected, Prop::Static(false)) {
             face
         } else {
             face.selected(move |style| {
                 style
-                    .bg(Role::Accent)
+                    .bg(Ground::Accent)
                     .border_color(Color::TRANSPARENT)
-                    .text_color(Role::AccentForeground)
+                    .text_color(Ink::Text)
             })
             .is_selected(self.selected)
         }

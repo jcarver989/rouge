@@ -3,8 +3,8 @@ use crate::tokens::{Pace, Radius, Space};
 use crate::util::{Slotted, TestId};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, LayoutTransition, Role, StyleDelta,
-    Styled, View, anchor, component, div, view,
+    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, Ground, Ink, LayoutTransition,
+    StyleDelta, Styled, View, anchor, component, div, view,
 };
 use rouge_reactive::{Signal, selector};
 
@@ -93,7 +93,7 @@ pub fn page_dots(page: Signal<usize>, count: usize) -> Div {
         let on = active.is(index);
         let dot = view! {
             <div flex_none h=DOT rounded=Radius::Full w={move || if on.get() { DOT_ON } else { DOT }}
-                 bg={move || Fill::Role(if on.get() { Role::AccentInk } else { Role::SurfaceSelected })}
+                 bg={move || if on.get() { Fill::Ink(Ink::Accent) } else { Fill::Ground(Ground::SurfaceSelected) }}
                  layout_transition=LayoutTransition::new(Pace::Move).size()/>
         };
         view! {

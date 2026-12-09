@@ -6,8 +6,8 @@ use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, PRESS_SCALE, Pace, Radius,
 use crate::typography::UiStyles;
 use crate::util::{Slotted, focus_ring};
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Role, StyleDelta, Styled, View,
-    anchor, component, div, dynamic, keyboard_inset, safe_area, show, text, view,
+    AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Ground, Ink, StyleDelta, Styled,
+    View, anchor, component, div, dynamic, keyboard_inset, safe_area, show, text, view,
 };
 use rouge_theme::ButtonVariant;
 
@@ -61,9 +61,9 @@ fn labelled(action: RowAction) -> AnyView {
 
 fn cell(action: RowAction) -> AnyView {
     let ink = if action.destructive {
-        Role::Destructive
+        Ink::Destructive
     } else {
-        Role::TextSecondary
+        Ink::Secondary
     };
     let on_select = action.on_select;
     let cell = view! {
@@ -108,7 +108,7 @@ impl View for ActionBar {
         });
         let root = view! {
             <div flex items_center justify_end gap=Space::X2 min_h=BAR_HEIGHT px=Space::X3
-                 bg=Role::Chrome anchor=size>
+                 bg=Ground::Chrome anchor=size>
                 <show when=docked>
                     {
                         if covers {

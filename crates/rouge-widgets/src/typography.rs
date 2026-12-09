@@ -1,5 +1,5 @@
 use crate::fonts::{CODE_FONT, DISPLAY_FONT, FontRole, UI_FONT};
-use rouge_core::{Role, Styled, Typography};
+use rouge_core::{Ink, Styled, Typography};
 use rouge_reactive::{provide_context, use_context};
 
 pub const CAPTION: Typography = preset(UI_FONT, 11.0, 16.0, 500.0);
@@ -129,22 +129,22 @@ pub trait UiStyles: Styled {
 
     #[track_caller]
     fn primary(self) -> Self {
-        self.text_color(Role::Text)
+        self.text_color(Ink::Text)
     }
 
     #[track_caller]
     fn secondary(self) -> Self {
-        self.text_color(Role::TextSecondary)
+        self.text_color(Ink::Secondary)
     }
 
     #[track_caller]
     fn muted(self) -> Self {
-        self.text_color(Role::TextMuted)
+        self.text_color(Ink::Muted)
     }
 
     #[track_caller]
     fn accent(self) -> Self {
-        self.text_color(Role::AccentInk)
+        self.text_color(Ink::Accent)
     }
 }
 

@@ -4,8 +4,8 @@ use crate::tokens::{ICON_BUTTON_SIZE, ICON_SIZE_SMALL, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
 use rouge_core::{
-    Apply, BuildCx, Color, DelegateStyle, Div, Role, StyleDelta, Styled, View, component, div,
-    text, view,
+    Apply, BuildCx, Color, DelegateStyle, Div, Ground, Ink, StyleDelta, Styled, View, component,
+    div, text, view,
 };
 use rouge_reactive::Callback;
 
@@ -51,7 +51,7 @@ impl View for Breadcrumb {
                      border_color=Color::TRANSPARENT/>
             }
         };
-        let arrow = || Icon::new(IconName::ChevronRight, Role::TextMuted).size(ICON_SIZE_SMALL);
+        let arrow = || Icon::new(IconName::ChevronRight, Ink::Muted).size(ICON_SIZE_SMALL);
         let mut parts = Vec::new();
         for (index, (label, on_click)) in self.links.into_iter().enumerate() {
             if index > 0 {
@@ -60,8 +60,8 @@ impl View for Breadcrumb {
             let link_id = test_id.part(format_args!("{index}"));
             let link = rippling(
                 focus_ring(crumb())
-                    .text_color(Role::TextMuted)
-                    .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
+                    .text_color(Ink::Muted)
+                    .hover(|style| style.bg(Ground::SurfaceHover).text_color(Ink::Text))
                     .on_activate(move || on_click.call())
                     .when_some(link_id, Div::test_id)
                     .child(view! { <text body no_wrap>{label}</text> }),
@@ -76,7 +76,7 @@ impl View for Breadcrumb {
             let here = crumb()
                 .min_w(0.0)
                 .overflow_hidden()
-                .text_color(Role::Text)
+                .text_color(Ink::Text)
                 .when_some(test_id.part("current"), Div::test_id)
                 .child(view! { <text body weight=500.0 no_wrap>{current}</text> });
             parts.push(here.into_any());

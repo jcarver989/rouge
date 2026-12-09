@@ -4,7 +4,7 @@ use crate::material::{Material, MaterialExt};
 use crate::sheet::Presenter;
 use crate::tokens::{POP_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
-use rouge_core::Role;
+use rouge_core::Ink;
 use rouge_core::component;
 use rouge_core::view;
 use rouge_core::{
@@ -378,7 +378,7 @@ impl View for Tooltip {
                         .rounded(Radius::Control)
                         .bg(move || theme.get().text.with_alpha(INVERTED_ALPHA))
                         .child(view! {
-                            <text label color=Role::Canvas no_wrap>{label.clone()}</text>
+                            <text label color=Ink::Text no_wrap>{label.clone()}</text>
                         })
                 }
                 .child(keys);

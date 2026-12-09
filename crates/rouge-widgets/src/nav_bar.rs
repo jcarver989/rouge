@@ -6,8 +6,8 @@ use crate::tokens::{CONTROL_HEIGHT_LARGE, Pace, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, Apply, BuildCx, DelegateStyle, Fill, IntoProp, LayoutTransition, Prop, RectFence,
-    Role, ScrollHandle, SpanFence, StyleDelta, Styled, View, auto, component, div, text, view,
+    AnyView, Apply, BuildCx, Color, DelegateStyle, Ground, Ink, IntoProp, LayoutTransition, Prop,
+    RectFence, ScrollHandle, SpanFence, StyleDelta, Styled, View, auto, component, div, text, view,
 };
 use rouge_reactive::use_context;
 use std::cell::Cell;
@@ -81,7 +81,7 @@ impl View for NavBar {
         let folded = move || !large || scrolled();
         let back = use_context::<NavBack>().map(|back| {
             icon_button(IconName::ChevronLeft, "Back".to_owned())
-                .color(Role::AccentInk)
+                .color(Ink::Accent)
                 .on_click(back.0)
                 .when_some(id.part("back"), IconButton::test_id)
                 .into_any()
@@ -105,14 +105,14 @@ impl View for NavBar {
             }
         });
         let edge = move || {
-            Fill::Role(if scrolled() {
-                Role::BorderSubtle
+            if scrolled() {
+                Ink::BorderSubtle
             } else {
-                Role::Canvas
-            })
+                Ink::Color(Color::TRANSPARENT)
+            }
         };
         let root = view! {
-            <div flex col flex_none bg=Role::Canvas border_b=1.0 border_color=edge
+            <div flex col flex_none bg=Ground::Canvas border_b=1.0 border_color=edge
                  layout_transition=LayoutTransition::new(Pace::Layout).size()>
                 <div relative flex flex_none items_center gap=Space::X1 h=CONTROL_HEIGHT_LARGE px=Space::X1>
                     {self.leading.or(back)}

@@ -13,7 +13,6 @@ use crate::{
     typography::UiStyles,
     util::{Slotted, Spot, TestId, focus_ring, hit_box, is_touch, tone_icon},
 };
-use rouge_core::Role;
 use rouge_core::access::{Role as AccessRole, Toggled};
 use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Chord, Color, Container, Corners, Cursor, DelegateStyle, Div,
@@ -22,9 +21,10 @@ use rouge_core::{
     Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, motion, pct, px, show,
     summon, text, view,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, Signal, signal, spawn, use_context};
 use rouge_theme::{
-    ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState, UiPalette,
+    ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState,
 };
 use std::rc::Rc;
 
@@ -213,22 +213,24 @@ impl View for Button {
         let fill = move |interaction, selected| variant_fill(variant, interaction, selected);
         let ink = move |interaction, selected| look(interaction, selected).foreground;
         let edge = match variant {
-            ButtonVariant::Secondary => Prop::Static(Fill::Role(Role::Border)),
+            ButtonVariant::Secondary => Prop::Static(Ink::Border),
             ButtonVariant::Destructive => {
                 let theme = Theme::current();
                 let outline = move || theme.get().destructive.with_alpha(OUTLINE_ALPHA);
-                Prop::Dynamic(Rc::new(move || Fill::Color(outline())))
+                Prop::Dynamic(Rc::new(move || Ink::Color(outline())))
             }
-            ButtonVariant::Primary | ButtonVariant::Ghost => Prop::Static(Fill::default()),
+            ButtonVariant::Primary | ButtonVariant::Ghost => {
+                Prop::Static(Ink::Color(Color::TRANSPARENT))
+            }
         };
         let loading = self.content.loading.clone();
         let idle = matches!(loading, Prop::Static(false));
         let spinner_id = self.style.test_id.part("spinner");
         let spinner = (!idle).then(|| {
-            let ring_arc = match variant {
-                ButtonVariant::Primary => Fill::Role(Role::AccentForeground),
-                ButtonVariant::Destructive => Fill::Role(Role::Destructive),
-                ButtonVariant::Secondary | ButtonVariant::Ghost => Fill::Role(Role::AccentInk),
+            let ring_arc = if variant == ButtonVariant::Destructive {
+                Ink::Destructive
+            } else {
+                Ink::Accent
             };
             let busy = loading.clone();
             view! {
@@ -389,7 +391,7 @@ pub struct IconContent {
     icon: IconName,
     label: String,
     icon_size: Option<f32>,
-    color: Option<Prop<Fill>>,
+    color: Option<Prop<Ink>>,
     shortcut: Option<Chord>,
 }
 
@@ -410,7 +412,7 @@ impl IconButton {
         self
     }
 
-    pub fn color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
         self.content.color = Some(color.into_prop());
         self
     }
@@ -464,9 +466,9 @@ impl View for IconButton {
                     .selected(move |style| style.text_color(lit.foreground))
             }
             None => root
-                .text_color(Role::TextMuted)
-                .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
-                .selected(|style| style.bg(Role::Accent).text_color(Role::AccentForeground))
+                .text_color(Ink::Muted)
+                .hover(|style| style.bg(Ground::SurfaceHover).text_color(Ink::Text))
+                .selected(|style| style.bg(Ground::Accent).text_color(Ink::Text))
                 .disabled(|style| style.bg(Color::TRANSPARENT)),
         };
         let label = self.content.label.clone();
@@ -557,7 +559,6 @@ impl<T> DelegateStyle for Checkbox<T> {
 
 impl<T: CheckModel> View for Checkbox<T> {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let theme = Theme::current();
         let (model, mark_color) = (self.model, self.mark_color);
         let mark = canvas(move |painter| {
             let size = painter.size();
@@ -578,8 +579,8 @@ impl<T: CheckModel> View for Checkbox<T> {
                     Path::builder().move_to(ax, ay).line_to(bx, by).build()
                 }
             };
-            let color = mark_color.unwrap_or_else(|| theme.get().accent_foreground);
-            painter.stroke_round(&path, (size.width / 6.0).min(2.0), color);
+            let ink = mark_color.map_or(Ink::Text, Ink::Color);
+            painter.stroke_round(&path, (size.width / 6.0).min(2.0), ink);
         })
         .size_full();
         let drawn = move |shown: f32, hidden: f32| {
@@ -596,23 +597,16 @@ impl<T: CheckModel> View for Checkbox<T> {
                 {mark}
             </div>
         };
-        let marked = move |on: Role, off: Role| {
-            move || {
-                Fill::Role(if model.state() == CheckState::Unchecked {
-                    off
-                } else {
-                    on
-                })
-            }
-        };
+        let marked = move || model.state() != CheckState::Unchecked;
         let root = view! {
             <div flex_none size=tokens::CHECKBOX_SIZE rounded=tokens::Radius::Inner border=1.0
-                 bg={marked(Role::Accent, Role::Elevated)} border_color={marked(Role::Accent, Role::Border)}>
+                 bg={move || if marked() { Ground::Accent } else { Ground::Elevated }}
+                 border_color={move || if marked() { Ink::Color(Color::TRANSPARENT) } else { Ink::Border }}>
                 {mark}
             </div>
         }
         .touch(|style| style.size(tokens::CHECKBOX_SIZE_LARGE))
-        .hover(|style| style.border_color(Role::AccentInk));
+        .hover(|style| style.border_color(Ink::Accent));
         let root = focus_ring(hit_box(root))
             .disabled(|style| style.opacity(tokens::DISABLED_OPACITY))
             .enabled(self.disabled.map(|off| !off))
@@ -645,7 +639,7 @@ pub fn segmented_control() -> SegmentedControl {
     SegmentedControl {
         indicator: StyleDelta::default()
             .rounded(tokens::Radius::Inner)
-            .bg(Role::Accent),
+            .bg(Ground::Accent),
         children: Vec::new(),
         style: StyleDelta::default(),
     }
@@ -678,7 +672,7 @@ impl View for SegmentedControl {
             .apply(spot.follower(|| false))
             .when_some(self.style.test_id.part("indicator"), Div::test_id);
         let root = view! {
-            <div relative flex items_center gap=Space::X1 p=Space::X1 rounded=tokens::Radius::Control bg=Role::Sunken
+            <div relative flex items_center gap=Space::X1 p=Space::X1 rounded=tokens::Radius::Control bg=Ground::Sunken
                  role=AccessRole::RadioGroup>
                 {indicator}
                 {..self.children}
@@ -797,7 +791,7 @@ impl View for Segment {
         });
         let root = view! {
             <div relative h=24.0 flex items_center justify_center gap=Space::X1 px=padding rounded=tokens::Radius::Inner
-                 text_color=Role::TextSecondary>
+                 text_color=Ink::Secondary>
                 {icon}
                 {caption.map(|caption| view! { <text small>{caption}</text> })}
                 {detail}
@@ -805,14 +799,15 @@ impl View for Segment {
             </div>
         }
         .touch(|style| style.h(SEGMENT_TOUCH))
-        .hover(|style| style.text_color(Role::Text))
-        .selected(|style| style.text_color(Role::AccentForeground));
+        .hover(|style| style.text_color(Ink::Text))
+        .selected(|style| style.text_color(Ink::Text));
         let root = match use_context::<SegmentIndicator>() {
             Some(SegmentIndicator(spot)) => {
                 let on = selected.clone();
+                let root = root.selected(|style| style.ground(Ground::Accent));
                 spot.track(root, move || on.get())
             }
-            None => root.selected(|style| style.bg(Role::Accent)),
+            None => root.selected(|style| style.bg(Ground::Accent)),
         }
         .is_selected(selected.clone())
         .role(AccessRole::RadioButton)
@@ -933,7 +928,7 @@ pub(crate) fn chevron<T>(expanded: impl IntoProp<bool, T>) -> Div {
         .map(|open| MotionProp::Value(if open { 90.0 } else { 0.0 }));
     view! {
         <div flex_none rotate=rotate transition=Pace::Move>
-            {Icon::new(IconName::ChevronRight, Role::TextMuted).size(tokens::ICON_SIZE_SMALL)}
+            {Icon::new(IconName::ChevronRight, Ink::Muted).size(tokens::ICON_SIZE_SMALL)}
         </div>
     }
 }
@@ -1028,7 +1023,7 @@ impl View for SectionHeader {
         let toggle = self.style.test_id.part("toggle");
         let heading = view! {
             <div flex items_center gap=Space::X2>
-                {self.icon.map(|icon| Icon::new(icon, Role::TextMuted))}
+                {self.icon.map(|icon| Icon::new(icon, Ink::Muted))}
                 <text title primary>{self.title}</text>
                 {self.detail.map(|detail| view! { <muted_text>{detail}</muted_text> })}
                 {self.badge}
@@ -1039,7 +1034,7 @@ impl View for SectionHeader {
             .when_some(toggle, Disclosure::test_id)
             .child(heading);
         let root = view! {
-            <div flex items_center justify_between px=Space::X2 h=tokens::GROUP_HEIGHT bg=Role::Chrome>
+            <div flex items_center justify_between px=Space::X2 h=tokens::GROUP_HEIGHT bg=Ground::Chrome>
                 {disclosure}
                 {action}
             </div>
@@ -1093,9 +1088,9 @@ impl RowAction {
 
     pub fn into_icon_button(self) -> IconButton {
         let ink = if self.destructive {
-            Role::Destructive
+            Ink::Destructive
         } else {
-            Role::TextSecondary
+            Ink::Secondary
         };
         icon_button(self.icon.unwrap_or(IconName::Ellipsis), self.label)
             .control_size(ControlSize::Small)
@@ -1106,7 +1101,7 @@ impl RowAction {
 
     fn cell(
         self,
-        ink: Role,
+        ink: Ink,
         labelled: bool,
         chosen: impl Fn() + 'static,
         focused: impl Fn(bool) + Clone + 'static,
@@ -1134,9 +1129,9 @@ impl RowAction {
 
     fn chip(self, focused: impl Fn(bool) + Clone + 'static) -> AnyView {
         let ink = if self.destructive {
-            Role::Destructive
+            Ink::Destructive
         } else {
-            Role::Text
+            Ink::Text
         };
         let square = self.icon_only && self.icon.is_some();
         let label = self.label.clone();
@@ -1144,7 +1139,7 @@ impl RowAction {
             .cell(ink, !square, || {}, focused)
             .h(tokens::ICON_BUTTON_SIZE)
             .rounded(tokens::Radius::Inner)
-            .hover(|style| style.bg(Role::SurfaceHover));
+            .hover(|style| style.bg(Ground::SurfaceHover));
         if square {
             chip.w(tokens::ICON_BUTTON_SIZE).tooltip(label).into_any()
         } else {
@@ -1153,12 +1148,14 @@ impl RowAction {
     }
 
     fn block(self, chosen: impl Fn() + 'static, focused: impl Fn(bool) + Clone + 'static) -> Div {
-        let (fill, ink) = if self.destructive {
-            (Role::Destructive, Role::DestructiveForeground)
+        let fill = if self.destructive {
+            Ground::Destructive
         } else {
-            (Role::Accent, Role::AccentForeground)
+            Ground::Accent
         };
-        self.cell(ink, true, chosen, focused).px(Space::X4).bg(fill)
+        self.cell(Ink::Text, true, chosen, focused)
+            .px(Space::X4)
+            .bg(fill)
     }
 }
 
@@ -1294,7 +1291,7 @@ impl View for ListRow {
             None => self.children,
         };
         let pointer = self.chevron.then(|| {
-            Icon::new(IconName::ChevronRight, Role::TextMuted)
+            Icon::new(IconName::ChevronRight, Ink::Muted)
                 .size(tokens::ICON_SIZE_SMALL)
                 .into_any()
         });
@@ -1312,7 +1309,7 @@ impl View for ListRow {
             </div>
         }
         .touch(move |style| style.min_h(tall))
-        .hover(|style| style.bg(Role::SurfaceHover))
+        .hover(|style| style.bg(Ground::SurfaceHover))
         .selected(|style| style.bg(background.clone()))
         .is_selected(shown.clone())
         .enabled(enabled)
@@ -1334,14 +1331,7 @@ impl View for ListRow {
                 self.on_click,
             )
         } else {
-            let fill = move || {
-                if shown.get() {
-                    background.get()
-                } else {
-                    Fill::Role(Role::SurfaceHover)
-                }
-            };
-            hovered(root, trailing, fill, self.actions, self.on_click)
+            hovered(root, trailing, self.actions, self.on_click)
         };
         self.style.apply(root).build(cx);
     }
@@ -1350,7 +1340,6 @@ impl View for ListRow {
 fn hovered(
     root: Div,
     trailing: Option<AnyView>,
-    fill: impl Fn() -> Fill + 'static,
     actions: Vec<RowAction>,
     on_click: Callback,
 ) -> Div {
@@ -1372,7 +1361,7 @@ fn hovered(
                 <div flex items_center opacity={move || if revealed() { 0.0 } else { 1.0 }} transition=Pace::Move>
                     {trailing}
                 </div>
-                {tray.absolute().right(0.0).top(0.0).bottom(0.0).pl(Space::X1).bg(fill)}
+                {tray.absolute().right(0.0).top(0.0).bottom(0.0).pl(Space::X1).bg(Fill::Inherit)}
             </div>
         },
         None => tray.ml(auto()),
@@ -1698,7 +1687,7 @@ pub fn empty_state(
     view! {
         <div flex col items_center justify_center p=Space::X4 gap=Space::X2>
             <div flex flex_none items_center justify_center size=tokens::BAR_HEIGHT material=Material::Mist>
-                {Icon::new(icon, Role::TextSecondary)}
+                {Icon::new(icon, Ink::Secondary)}
             </div>
             <text title primary>{title}</text>
             <muted_text>{detail}</muted_text>
@@ -1760,14 +1749,14 @@ pub(crate) fn variant_fill(
 ) -> Fill {
     let look = |interaction, selected| {
         let state = ControlState::new(interaction).selected(selected);
-        UiPalette::ROLES.control_style(variant, state).background
+        Theme::control_style(variant, state).background
     };
     match (
         look(interaction, selected),
         look(InteractionState::Rest, false),
     ) {
-        (Some(top), Some(base)) if top != base => Fill::Over(top, base),
-        (Some(fill), _) | (None, Some(fill)) => Fill::Role(fill),
+        (Some(Fill::Ground(top)), Some(Fill::Ground(base))) if top != base => Fill::Over(top, base),
+        (Some(fill), _) | (None, Some(fill)) => fill,
         (None, None) => Fill::default(),
     }
 }

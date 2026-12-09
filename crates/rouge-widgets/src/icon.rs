@@ -1,7 +1,7 @@
 use crate::tokens::ICON_SIZE;
 use kurbo::{BezPath, Circle, Ellipse, Line, PathEl, Point, RoundedRect, Shape};
 use lucide_static_svg::Icon as Lucide;
-use rouge_core::{BuildCx, Fill, IntoProp, Path, Prop, Styled, View, div, icon, view};
+use rouge_core::{BuildCx, Ink, IntoProp, Path, Prop, Styled, View, div, icon, view};
 use roxmltree::{Document, Node};
 use std::cell::OnceCell;
 
@@ -149,11 +149,11 @@ impl From<IconName> for Path {
 pub struct Icon {
     path: Path,
     size: f32,
-    color: Option<Prop<Fill>>,
+    color: Option<Prop<Ink>>,
 }
 
 impl Icon {
-    pub fn new<T>(icon: impl Into<Path>, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn new<T>(icon: impl Into<Path>, color: impl IntoProp<Ink, T>) -> Self {
         Self {
             path: icon.into(),
             size: ICON_SIZE,

@@ -21,7 +21,7 @@ use rouge_core::editor::{
 };
 use rouge_core::{
     AnyView, Apply, BackgroundShape, BuildCx, Cursor, DelegateStyle, Div, Ease, Editable,
-    EditableDocument, Fill, FocusHandle, FocusPolicy, IntoProp, Key, KeyEvent, Keyframes,
+    EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, IntoProp, Key, KeyEvent, Keyframes,
     Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween, Underline,
     View, component, div, dynamic, editable, editable_document, focus_handle, motion, pct, scroll,
     show, switch, text, view,
@@ -392,7 +392,7 @@ impl View for Composer {
             let root = view! {
                 <div flex items_center gap=Space::X2 min_h=COMPOSER_MIN_HEIGHT px=Space::X4
                      material=self.material>
-                    {Icon::new(IconName::Lock, Role::TextMuted)}
+                    {Icon::new(IconName::Lock, Ink::Muted)}
                     <text body muted>{reason}</text>
                 </div>
             };
@@ -576,7 +576,7 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
         draft.rich.with(|rich| shape_of(rich, &doc, id))
     });
     dynamic(move || {
-        let field = view! { <editable value=id w_full body color=Role::Text/> }.when_some(
+        let field = view! { <editable value=id w_full body color=Ink::Text/> }.when_some(
             hint.clone(),
             |field, hint| {
                 let shown = move || {
@@ -586,7 +586,7 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
                         String::new()
                     }
                 };
-                field.placeholder(shown, Role::TextMuted)
+                field.placeholder(shown, Ink::Muted)
             },
         );
         match shape.get() {
@@ -599,7 +599,7 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
             }
             .into_any(),
             Shape::Quote => view! {
-                <div w_full border_l=2.0 border_color=Role::Border pl=Space::X2>{field}</div>
+                <div w_full border_l=2.0 border_color=Ink::Border pl=Space::X2>{field}</div>
             }
             .into_any(),
             Shape::Code => {
@@ -760,7 +760,7 @@ fn glyph(action: Action, filled: Memo<bool>, size: f32) -> impl View {
     let ink = Theme::control_style(ButtonVariant::Primary, ControlState::default()).foreground;
     view! {
         <div absolute inset=0.0 flex items_center justify_center pass_through>
-            {Icon::new(action.icon, Fill::Role(Role::TextMuted)).size(size)}
+            {Icon::new(action.icon, Ink::Muted).size(size)}
             <div absolute inset=0.0 flex items_center justify_center pass_through
                  opacity={move || if filled.get() { 1.0 } else { 0.0 }} transition=Pace::Press>
                 {Icon::new(action.icon, ink).size(size)}
@@ -1019,7 +1019,7 @@ fn toolbar(
                     .h(ICON_SIZE)
                     .self_center()
                     .mx(Space::X1)
-                    .border_color(Role::BorderSubtle)
+                    .border_color(Ink::BorderSubtle)
                     .into_any()
             });
             rule.into_iter().chain([button.into_any()])
@@ -1046,7 +1046,7 @@ fn link_field(
     };
     let input = entry(prompt.url, prompt.focus, None, Some("Link"))
         .autofocus()
-        .placeholder("Paste a link and press Enter", Role::TextMuted)
+        .placeholder("Paste a link and press Enter", Ink::Muted)
         .on_submit(move |typed| {
             let href = typed.trim();
             if !href.is_empty() {
@@ -1063,7 +1063,7 @@ fn link_field(
         .when_some(id, Editable::test_id);
     view! {
         <div flex items_center gap=Space::X2 px=Space::X1>
-            {Icon::new(IconName::Link, Role::TextMuted)}
+            {Icon::new(IconName::Link, Ink::Muted)}
             <div flex_1 min_w=0.0>{input}</div>
         </div>
     }

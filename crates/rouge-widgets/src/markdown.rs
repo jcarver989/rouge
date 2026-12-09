@@ -4,12 +4,12 @@ use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
 use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
 use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, preset};
 use crate::{IconName, UiStyle, UiStyles, icon_button};
-use rouge_core::Role;
 use rouge_core::{
     BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, SpanStyle,
     StyleDelta, Styled, Text, TextAlign, TextBreak, Theme, Typography, Underline, View, component,
     div, each, rich_text, text, view, window_handle,
 };
+use rouge_core::{Ground, Ink, Role};
 use rouge_markdown::{
     MarkdownBlock, MarkdownBlockKind as Block, MarkdownCodeBlock, MarkdownDocument,
     MarkdownLinkRange, MarkdownListItem, MarkdownMarks as Marks, MarkdownStream,
@@ -491,11 +491,15 @@ impl MarkdownRow {
                 ..
             } => {
                 let row = table_row(fragments, alignments, *header, *first, *last);
-                if *header { row.bg(Role::Surface) } else { row }
+                if *header {
+                    row.bg(Ground::Surface)
+                } else {
+                    row
+                }
             }
             Kind::Rule => view! {
                 <div pt=Space::X3 pb={Space::X3.px() - HAIRLINE}>
-                    <div w_full border_t=HAIRLINE border_color=Role::Border/>
+                    <div w_full border_t=HAIRLINE border_color=Ink::Border/>
                 </div>
             },
             Kind::Html { .. } => paint
@@ -626,7 +630,7 @@ fn corners(top: bool, bottom: bool) -> Corners {
 fn code_cap(code: &MarkdownCodeBlock) -> Div {
     let empty = code.lines().is_empty();
     let cap = view! {
-        <div h=8.0 border_t=1.0 border_l=1.0 border_r=1.0 border_color=Role::Border
+        <div h=8.0 border_t=1.0 border_l=1.0 border_r=1.0 border_color=Ink::Border
              rounded=corners(true, empty)/>
     };
     if empty { cap.border_b(1.0) } else { cap }
@@ -637,7 +641,7 @@ fn code_header(code: &Arc<MarkdownCodeBlock>) -> Div {
     let (code, window) = (Arc::clone(code), window_handle());
     let header = view! {
         <div h=CODE_HEADER_HEIGHT pl=Space::X4 pr=Space::X1 flex row items_center justify_between border_t=1.0
-             border_l=1.0 border_r=1.0 border_color=Role::Border rounded=corners(true, empty)
+             border_l=1.0 border_r=1.0 border_color=Ink::Border rounded=corners(true, empty)
              unselectable>
             <text caption muted>{code.language().unwrap_or("code").to_owned()}</text>
             <icon_button test_id="markdown-copy-code" icon=IconName::Copy label="Copy code"
@@ -660,7 +664,7 @@ fn code_header(code: &Arc<MarkdownCodeBlock>) -> Div {
 fn code_line(source: Option<Text>, last: bool) -> Div {
     let line = view! {
         <div px=Space::X4 min_h=line_height(CODE) overflow_hidden border_l=1.0 border_r=1.0
-             border_color=Role::Border rounded=corners(false, last)>
+             border_color=Ink::Border rounded=corners(false, last)>
             {source}
         </div>
     };
@@ -691,14 +695,14 @@ fn table_row(
             </div>
         };
         if column > 0 {
-            cell.border_l(1.0).border_color(Role::Border)
+            cell.border_l(1.0).border_color(Ink::Border)
         } else {
             cell
         }
     });
     let row = apply_preset(
         view! {
-            <div flex row border_l=1.0 border_r=1.0 border_b=1.0 border_color=Role::Border
+            <div flex row border_l=1.0 border_r=1.0 border_b=1.0 border_color=Ink::Border
                  rounded=corners(first, last)>
                 {..cells}
             </div>

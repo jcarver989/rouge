@@ -7,8 +7,8 @@ use crate::{
 };
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, Apply, BuildCx, DelegateStyle, Div, Fill, FocusPolicy, IntoProp, Prop, Role,
-    StyleDelta, Styled, View, component, div, text, view,
+    AnyView, Apply, BuildCx, DelegateStyle, Div, FocusPolicy, Ink, IntoProp, Prop, StyleDelta,
+    Styled, View, component, div, text, view,
 };
 use rouge_reactive::Callback;
 use rouge_theme::SelectionState;
@@ -23,8 +23,8 @@ pub struct TreeRow {
     depth: usize,
     expanded: Option<Prop<bool>>,
     icon: Option<IconName>,
-    icon_color: Prop<Fill>,
-    label_color: Prop<Fill>,
+    icon_color: Prop<Ink>,
+    label_color: Prop<Ink>,
     leading: Option<AnyView>,
     children: Vec<AnyView>,
     selection: Prop<SelectionState>,
@@ -40,8 +40,8 @@ pub fn tree_row(#[prop(into)] label: String) -> TreeRow {
         depth: 0,
         expanded: None,
         icon: None,
-        icon_color: Prop::Static(Fill::Role(Role::TextMuted)),
-        label_color: Prop::Static(Fill::Role(Role::Text)),
+        icon_color: Prop::Static(Ink::Muted),
+        label_color: Prop::Static(Ink::Text),
         leading: None,
         children: Vec::new(),
         selection: Prop::Static(SelectionState::None),
@@ -67,12 +67,12 @@ impl TreeRow {
         self
     }
 
-    pub fn icon_color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn icon_color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
         self.icon_color = color.into_prop();
         self
     }
 
-    pub fn label_color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn label_color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
         self.label_color = color.into_prop();
         self
     }

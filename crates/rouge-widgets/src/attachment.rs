@@ -10,8 +10,8 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, Color, Cursor, Div, Fit, FocusPolicy, ImageSource, IntoProp, Prop, Role, Styled, View,
-    component, div, dynamic, image, pct, text, view,
+    Apply, Color, Cursor, Div, Fit, FocusPolicy, Ground, ImageSource, Ink, IntoProp, Prop, Styled,
+    View, component, div, dynamic, image, pct, text, view,
 };
 use rouge_reactive::{Callback, Signal};
 use std::cell::RefCell;
@@ -34,9 +34,9 @@ pub fn file_chip(
     });
     let root = view! {
         <div flex flex_none items_center gap=Space::X1 min_w=0.0 h=ICON_BUTTON_SIZE px=Space::X2
-             rounded=Radius::Inner bg=Role::SurfaceSelected border=HAIRLINE border_color=Color::TRANSPARENT
+             rounded=Radius::Inner bg=Ground::SurfaceSelected border=HAIRLINE border_color=Color::TRANSPARENT
              unselectable test_id?=test_id>
-            {Icon::new(icon, Role::TextMuted).size(ICON_SIZE_SMALL)}
+            {Icon::new(icon, Ink::Muted).size(ICON_SIZE_SMALL)}
             <div min_w=0.0 overflow_hidden><text small secondary no_wrap>{name}</text></div>
             {remove}
         </div>
@@ -73,7 +73,7 @@ pub fn file_card(
         </div>
     };
     let root = if clickable {
-        root.hover(|style| style.bg(Role::SurfaceHover))
+        root.hover(|style| style.bg(Ground::SurfaceHover))
     } else {
         root
     };
@@ -90,14 +90,14 @@ pub fn thumbnail<T>(
 ) -> Div {
     let more = (more > 0).then(|| {
         view! {
-            <div absolute inset=0.0 flex items_center justify_center bg=Role::Scrim pass_through>
+            <div absolute inset=0.0 flex items_center justify_center bg=Ground::Scrim pass_through>
                 <text heading no_wrap color=Color::WHITE>{format!("+{more}")}</text>
             </div>
         }
     });
     let root = view! {
         <div relative flex_none size={side.unwrap_or(THUMBNAIL_SIZE)} rounded=Radius::Control overflow_hidden
-             border=HAIRLINE border_color=Role::Border when:cursor=(on_click.is_set(), Cursor::Pointer)
+             border=HAIRLINE border_color=Ink::Border when:cursor=(on_click.is_set(), Cursor::Pointer)
              role=AccessRole::Image access_label={name.unwrap_or_else(|| "Image".to_owned())}>
             <image source=source fit=Fit::Cover size_full/>
             {more}

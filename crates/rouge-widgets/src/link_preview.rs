@@ -5,7 +5,7 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Color, Cursor, Div, Fit, FocusPolicy, ImageSource, Prop, Role, Styled, component, div, image,
+    Color, Cursor, Div, Fit, FocusPolicy, ImageSource, Ink, Prop, Styled, component, div, image,
     text, view,
 };
 use rouge_reactive::Callback;
@@ -23,7 +23,7 @@ pub fn link_preview(
     let picture = picture.map(|source| {
         view! {
             <div flex_none size=THUMBNAIL_SIZE_SMALL rounded=Radius::Control overflow_hidden border=HAIRLINE
-                 border_color=Role::Border test_id?={test_id.part("image")}>
+                 border_color=Ink::Border test_id?={test_id.part("image")}>
                 <image source=source fit=Fit::Cover size_full/>
             </div>
         }
@@ -32,7 +32,7 @@ pub fn link_preview(
         <div flex gap=Space::X3 max_w=PREVIEW_WIDTH rounded=Radius::Inner border=HAIRLINE
              border_color=Color::TRANSPARENT when:cursor=(on_click.is_set(), Cursor::Pointer)
              role=AccessRole::Link access_label={title.clone()} test_id?=test_id>
-            {rail(Role::Border)}
+            {rail(Ink::Border)}
             <div flex col flex_1 min_w=0.0>
                 <text caption muted no_wrap>{site}</text>
                 <div overflow_hidden><text body_strong accent no_wrap>{title}</text></div>

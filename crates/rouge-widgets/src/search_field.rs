@@ -7,7 +7,7 @@ use crate::popover::POPPED;
 use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, Pace, Space};
 use crate::util::{Slotted, TestId, entry, entry_frame, is_touch};
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Editable, KeyEvent, Role, StyleDelta, Styled, View, component,
+    Apply, BuildCx, DelegateStyle, Editable, Ink, KeyEvent, StyleDelta, Styled, View, component,
     div, focus_handle, show, view,
 };
 use rouge_reactive::{Callback, Signal, memo};
@@ -94,7 +94,7 @@ impl View for SearchField {
                 field.on_key_down(move |event| keys(event))
             })
             .when_some(self.placeholder, |field, hint| {
-                field.placeholder(hint, Role::TextMuted)
+                field.placeholder(hint, Ink::Muted)
             })
             .when(self.autofocus, Editable::autofocus)
             .when_some(id.part("input"), Editable::test_id);
@@ -113,7 +113,7 @@ impl View for SearchField {
         let frame = view! {
             <div test_id?=id.part("frame") flex flex_1 min_w=0.0 items_center gap=Space::X2 h=GROUP_HEIGHT pl=Space::X3
                  pr=Space::X2>
-                {Icon::new(IconName::Search, Role::TextMuted)}
+                {Icon::new(IconName::Search, Ink::Muted)}
                 <div flex_1 min_w=0.0>{field}</div>
                 {clear}
             </div>

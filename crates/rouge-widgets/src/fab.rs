@@ -8,7 +8,7 @@ use crate::tokens::{ICON_SIZE_LARGE, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Div, Link, Prop, Role, StyleDelta, Styled, View, anchor,
+    Apply, BuildCx, DelegateStyle, Div, Ground, Ink, Link, Prop, StyleDelta, Styled, View, anchor,
     component, div, text, view,
 };
 use rouge_reactive::{Callback, Signal, signal};
@@ -62,9 +62,9 @@ fn row(action: RowAction, open: Signal<bool>) -> Div {
             <div flex flex_none items_center h=32.0 px=Space::X3 material=Material::Mist>
                 <text label primary no_wrap>{action.label}</text>
             </div>
-            <div flex flex_none items_center justify_center size=MINI rounded=Radius::Full bg=Role::Elevated
+            <div flex flex_none items_center justify_center size=MINI rounded=Radius::Full bg=Ground::Elevated
                  elevation=Elevation::Raised>
-                {action.icon.map(|icon| Icon::new(icon, Role::Text).size(ICON_SIZE_LARGE))}
+                {action.icon.map(|icon| Icon::new(icon, Ink::Text).size(ICON_SIZE_LARGE))}
             </div>
         </div>
     }
@@ -74,7 +74,7 @@ fn disc(icon: IconName, id: Option<Prop<String>>, action: impl Fn() + 'static) -
     let disc = view! {
         <div test_id?=id flex flex_none items_center justify_center size=SIZE rounded=Radius::Full
              material=Material::Pigment elevation=Elevation::Floating>
-            {Icon::new(icon, Role::AccentForeground).size(GLYPH)}
+            {Icon::new(icon, Ink::Text).size(GLYPH)}
         </div>
     };
     let disc = disc

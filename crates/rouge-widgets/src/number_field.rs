@@ -4,8 +4,8 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, entry, entry_frame, is_touch};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Editable, Key, PointerEvent, Prop, Role,
-    StyleDelta, Styled, View, component, div, focus_handle, text, view,
+    Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Editable, Ground, Ink, Key,
+    PointerEvent, Prop, StyleDelta, Styled, View, component, div, focus_handle, text, view,
 };
 use rouge_reactive::{Signal, Task, effect, on_cleanup, signal, sleep, spawn};
 use std::cell::Cell;
@@ -91,7 +91,7 @@ impl View for NumberField {
         let label = self.label.map(|label| {
             if touch {
                 view! {
-                    <div test_id?=label_id flex flex_none items_center h_full pl=Space::X3 text_color=Role::TextMuted>
+                    <div test_id?=label_id flex flex_none items_center h_full pl=Space::X3 text_color=Ink::Muted>
                         <text label no_wrap>{label}</text>
                     </div>
                 }
@@ -133,7 +133,7 @@ impl View for NumberField {
                     {label}
                     <div flex_1 min_w=0.0 px=Space::X2>{field}</div>
                     {suffix}
-                    {steppers.map(|steppers| view! { <div flex flex_none h_full border_l=1.0 border_color=Role::BorderSubtle>{..steppers}</div> })}
+                    {steppers.map(|steppers| view! { <div flex flex_none h_full border_l=1.0 border_color=Ink::BorderSubtle>{..steppers}</div> })}
                 </div>
             </div>
         }
@@ -151,7 +151,7 @@ fn scrubber(
 ) -> Div {
     let origin = signal(0.0);
     view! {
-        <div test_id?=id flex flex_none items_center h_full px=Space::X2 text_color=Role::TextMuted
+        <div test_id?=id flex flex_none items_center h_full px=Space::X2 text_color=Ink::Muted
              cursor=Cursor::ResizeHorizontal
              on_drag={move |event| match event.phase {
                  DragPhase::Start => origin.set(value.get_untracked()),
@@ -164,7 +164,7 @@ fn scrubber(
             <text label no_wrap>{label}</text>
         </div>
     }
-    .hover(|style| style.bg(Role::SurfaceHover).text_color(Role::Text))
+    .hover(|style| style.bg(Ground::SurfaceHover).text_color(Ink::Text))
 }
 
 fn stepper(
@@ -209,7 +209,7 @@ fn stepper(
                      nudge();
                  }
              }}>
-            {Icon::new(icon, Role::TextSecondary)}
+            {Icon::new(icon, Ink::Secondary)}
         </div>
     }
     .active(|style| style.scale(PRESS_SCALE))

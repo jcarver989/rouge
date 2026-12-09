@@ -8,7 +8,7 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, IntoProp, Prop, Role,
+    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, Ink, IntoProp, Prop,
     StyleDelta, Styled, View, VirtualItems, component, div, dynamic, pct, show, text, view,
     virtual_list, virtual_list_handle, window_focused,
 };
@@ -209,7 +209,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
                      border_color=Color::TRANSPARENT role=AccessRole::Button access_label=label
                      test_id?={jump_id.clone()}>
                     <div flex items_center justify_center size=ICON_BUTTON_SIZE>
-                        {Icon::new(IconName::ArrowDown, Role::TextSecondary)}
+                        {Icon::new(IconName::ArrowDown, Ink::Secondary)}
                     </div>
                     {count}
                 </div>

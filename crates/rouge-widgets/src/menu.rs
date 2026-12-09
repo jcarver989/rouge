@@ -9,12 +9,12 @@ use crate::tokens::{
 };
 use crate::typography::UiStyles;
 use crate::util::{Slotted, field_name, focus_ring, is_touch, long_press};
-use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Placement, Point, PointerButton,
     StyleDelta, Styled, View, anchor, component, div, key_convention, text, view,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal};
 use std::rc::Rc;
 
@@ -49,7 +49,7 @@ fn trigger(
     parent_close: Option<Rc<dyn Fn()>>,
 ) -> (Div, Signal<bool>) {
     let (open, spot) = (signal(false), anchor());
-    let hover = Role::SurfaceHover;
+    let hover = Ground::SurfaceHover;
     let close: Rc<dyn Fn()> = Rc::new(move || {
         open.set(false);
         if let Some(close) = &parent_close {
@@ -95,7 +95,7 @@ fn render_items(
         match item {
             MenuItem::Separator => {
                 return view! {
-                    <div mx=Space::X2 my=Space::X1 border_t=1.0 border_color=Role::BorderSubtle/>
+                    <div mx=Space::X2 my=Space::X1 border_t=1.0 border_color=Ink::BorderSubtle/>
                 };
             }
             MenuItem::Label(title) => {
@@ -126,9 +126,9 @@ fn render_items(
                 });
                 let clicked = activate.clone();
                 let fg = if destructive {
-                    Role::Destructive
+                    Ink::Destructive
                 } else {
-                    Role::Text
+                    Ink::Text
                 };
                 let id = id.clone().unwrap_or_else(|| format!("menu-item-{title}"));
                 let icon = icon.clone().map(|icon| Icon::new(icon, fg));
@@ -151,10 +151,10 @@ fn render_items(
             let handle = handles.handle(current);
             row = row
                 .track_focus(handle)
-                .focus_visible(|style| style.bg(Role::SurfaceHover))
+                .focus_visible(|style| style.bg(Ground::SurfaceHover))
                 .when(
                     move || keyed.get() && handle.is_focused(),
-                    |style| style.bg(Role::SurfaceHover),
+                    |style| style.bg(Ground::SurfaceHover),
                 )
                 .on_key_down(move |event| {
                     match event.key {
@@ -312,7 +312,7 @@ pub fn select<T: Clone + PartialEq + 'static>(
     let label = view! {
         <div flex flex_1 items_center justify_between gap=Space::X2>
             <text body primary no_wrap>{current}</text>
-            {Icon::new(IconName::ChevronDown, Role::TextMuted).size(ICON_SIZE_SMALL)}
+            {Icon::new(IconName::ChevronDown, Ink::Muted).size(ICON_SIZE_SMALL)}
         </div>
     };
     let mut menu = context_menu(label, items).dropdown();
@@ -326,9 +326,9 @@ pub fn select<T: Clone + PartialEq + 'static>(
         .touch(|style| style.h(CONTROL_HEIGHT_LARGE))
         .min_w(120.0)
         .border(1.0)
-        .border_color(Role::Border)
+        .border_color(Ink::Border)
         .rounded(Radius::Control)
-        .bg(Role::Elevated)
-        .hover(|style| style.bg(Role::SurfaceHover));
+        .bg(Ground::Elevated)
+        .hover(|style| style.bg(Ground::SurfaceHover));
     menu
 }

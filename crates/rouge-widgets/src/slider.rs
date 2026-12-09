@@ -5,12 +5,12 @@ use crate::popover::POPPED;
 use crate::tokens::{GRAB_SCALE, MotionScale, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch, field_name, focus_ring, step_actions};
-use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Apply, BuildCx, Color, Cursor, DelegateStyle, Div, Key, PointerButton, Prop, StyleDelta,
     Styled, View, component, div, pct, show, text, view,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -109,12 +109,12 @@ fn slider_root(
     let origin = pressed.clone();
     let nudge = step.unwrap_or((max - min) / 20.0);
     let track = view! {
-        <div absolute left=0.0 right=0.0 h=4.0 rounded=Radius::Full bg=Role::SurfaceSelected/>
+        <div absolute left=0.0 right=0.0 h=4.0 rounded=Radius::Full bg=Ground::SurfaceSelected/>
     };
     let fill = div()
         .h_full()
         .rounded(Radius::Full)
-        .bg(Role::AccentInk)
+        .bg(Ink::Accent)
         .w(move || pct(fraction() * 100.0));
     let wet = {
         let flows = MotionScale::current() == MotionScale::Full;
@@ -128,7 +128,7 @@ fn slider_root(
     let thumb = view! {
         <div absolute size=thumb_size left={move || pct(fraction() * 100.0)}
              scale={move || if grabbed.get() { GRAB_SCALE } else { 1.0 }} transition=Pace::Pop>
-            <div absolute inset=0.0 rounded=Radius::Full bg=Color::WHITE border=1.0 border_color=Role::Border
+            <div absolute inset=0.0 rounded=Radius::Full bg=Color::WHITE border=1.0 border_color=Ink::Border
                  opacity={move || if wet() { 0.0 } else { 1.0 }} transition=Pace::Press test_id?=thumb_id/>
             {drop}
         </div>
