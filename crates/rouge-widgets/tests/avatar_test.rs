@@ -131,7 +131,7 @@ fn presence_sits_on_the_edge_of_the_circle_in_a_gap_cut_from_the_avatar() -> Tes
     });
     ui.run(0.3);
     let (at, dot) = (ui.rect_of("sana")?, ui.rect_of("sana-presence")?);
-    assert_eq!(dot.size.width, 10.0, "a large avatar wears a 10 px dot");
+    assert_eq!(dot.size.width, 12.0, "a large avatar wears a 12 px dot");
     let radius = at.size.width / 2.0;
     let edge = at.origin.x + radius + radius * std::f32::consts::FRAC_1_SQRT_2;
     assert!(

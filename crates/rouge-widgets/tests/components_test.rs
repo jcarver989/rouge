@@ -66,7 +66,7 @@ fn idle_controls_cost_no_reactive_nodes_and_no_layers() -> TestResult {
                 "the press eases in over several frames: {widths:?}"
             );
             assert!((widths[29] - pressed).abs() < 0.1, "{widths:?}");
-            press.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
+            press.at_most(&[("layouts", 2), ("reactive.effects_run", 0)])?;
             assert_eq!(ui.stats().layers, 1);
             assert_eq!(ui.rect_of("many-7")?, rest);
         }
@@ -169,6 +169,7 @@ fn a_loading_button_keeps_its_width_and_fill_and_ignores_input_while_a_disabled_
     assert_eq!(ui.stats().layers, layers, "the spinner left nothing behind");
     ui.click_on("save")?;
     assert_eq!(clicks.get(), 1);
+    ui.pointer_moved(Point::new(1.0, 1.0));
 
     disabled.set(true);
     ui.wait_for_idle()?;
@@ -259,7 +260,7 @@ fn full_width_buttons_rows_and_segments_activate_only_enabled_choices() -> TestR
     let (mut ui, calls) = component_test().size(440.0, 320.0).build_with(|| {
         let calls = signal(Vec::new());
         let view = view! {
-            <div flex col p=12.0 w=340.0 material=Material::Glass>
+            <div flex col p=12.0 w=340.0 material=Material::SeaGlass>
                 <button test_id="primary" label="Primary" variant=ButtonVariant::Primary w_full
                         on_click={move || calls.update(|v| v.push(1))}/>
                 <list_row test_id="row" depth=2 selection=SelectionState::Selected
@@ -349,7 +350,7 @@ fn icon_buttons_share_the_control_heights_and_a_variant_fills_them() -> TestResu
     assert_eq!(ui.rect_of("small")?.size.height, ICON_BUTTON_SIZE);
     assert_eq!(
         ui.rect_of("medium")?.size.height,
-        7.0 * UNIT,
+        8.0 * UNIT,
         "medium matches a button"
     );
     let send = ui.rect_of("send")?;
@@ -379,7 +380,7 @@ fn an_icon_button_paints_its_icon_in_the_given_color() -> TestResult {
 }
 
 #[rouge_core::test]
-fn the_segment_indicator_is_an_elevated_fill_on_the_chrome_track() -> TestResult {
+fn the_selected_segment_is_an_accent_chip_on_the_sunken_track() -> TestResult {
     let mut ui = component_test().size(320.0, 120.0).build(move || {
         view! {
             <segmented_control test_id="segments">
@@ -394,13 +395,13 @@ fn the_segment_indicator_is_an_elevated_fill_on_the_chrome_track() -> TestResult
     let y = first.center().y as u32;
     assert_near(
         ui.pixel(first.origin.x as u32 + 6, y)?,
-        light.elevated.to_rgba8(),
-        "the selected segment sits on an elevated fill",
+        light.accent.to_rgba8(),
+        "the selected segment sits on a solid accent chip",
     );
     assert_near(
         ui.pixel(second.origin.x as u32 + 6, y)?,
-        light.chrome.to_rgba8(),
-        "the other segments show the track",
+        light.sunken.to_rgba8(),
+        "the other segments show the sunken track",
     );
     Ok(())
 }
@@ -475,6 +476,48 @@ fn the_segment_indicator_hides_without_a_selection_and_returns_with_one() -> Tes
     ui.run(1.0);
     assert_eq!(ui.rect_of("segments-indicator")?, ui.rect_of("second")?);
     assert!(!is_red(ui.pixel(x, y)?));
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_selection_stretches_across_the_gap_like_a_drop_and_then_lets_go() -> TestResult {
+    let selected = signal(0);
+    let mut ui = component_test().size(480.0, 120.0).build(move || {
+        view! {
+            <segmented_control test_id="segments" indicator:bg=Color::RED>
+                <segment test_id="first" label="First" w=80.0 selected={move || selected.get() == 0}/>
+                <segment test_id="second" label="Second" w=80.0 selected={move || selected.get() == 1}/>
+                <segment test_id="third" label="Third" w=80.0 selected={move || selected.get() == 2}/>
+            </segmented_control>
+        }
+    });
+    ui.run(0.5);
+    let (first, third) = (ui.rect_of("first")?, ui.rect_of("third")?);
+    let y = first.origin.y as u32 + 3;
+    let between = ui.rect_of("second")?.origin.x as u32 + 6;
+    let reds = |ui: &mut TestUi| -> Result<usize, TestError> {
+        let image = ui.render()?;
+        Ok((0..image.width)
+            .filter(|x| is_red(image.pixel(*x, y)))
+            .count())
+    };
+    let rest = reds(&mut ui)?;
+
+    selected.set(2);
+    let ((), work) = ui.measure(|ui| ui.run(0.1))?;
+    work.at_most(&[("paints", 1)])?;
+    assert!(
+        reds(&mut ui)? > rest + 40,
+        "the leading edge runs ahead while the trailing edge holds"
+    );
+    assert!(
+        is_red(ui.pixel(between, y)?),
+        "so it spans the segment between"
+    );
+    ui.run(1.0);
+    assert_eq!(ui.rect_of("segments-indicator")?, third);
+    assert!(reds(&mut ui)?.abs_diff(rest) <= 2, "then it is whole again");
+    assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
 }
 
@@ -833,15 +876,15 @@ fn disabled_buttons_ignore_input_and_cannot_be_focused() -> TestResult {
         assert_eq!(clicks.get(), 0);
         disabled.set(false);
         ui.advance(0.0);
+        assert_eq!(
+            ui.stats().elements_created,
+            created,
+            "a disabled button does not ripple, and enabling does not remount"
+        );
         ui.press("tab");
         ui.press("enter");
         ui.click_on("save")?;
         assert_eq!(clicks.get(), 2);
-        assert_eq!(
-            ui.stats().elements_created,
-            created,
-            "enabling does not remount"
-        );
     }
     Ok(())
 }
@@ -923,25 +966,25 @@ fn both_confirm_buttons_require_a_hold_by_pointer_or_key() -> TestResult {
                 div().p(20.0).flex().child(control)
             });
         let at = ui.rect_of("confirm")?;
-        let (left, right, y) = (
+        let (x, low, high) = (
             at.origin.x as u32 + 20,
-            at.max().x as u32 - 20,
+            at.max().y as u32 - 4,
             at.origin.y as u32 + 4,
         );
         ui.pointer_moved(at.center());
         ui.run(0.5);
-        let rest = ui.pixel(left, y)?;
+        let rest = ui.pixel(x, low)?;
         ui.click_on("confirm")?;
         ui.run(if icon { 1.5 } else { 0.5 });
         assert_eq!(clicks.get(), 0, "a click is not enough (icon={icon})");
         if !icon {
-            assert_eq!(ui.pixel(left, y)?, rest, "the button fill springs back");
+            assert_eq!(ui.pixel(x, low)?, rest, "the water drains away");
         }
         ui.pointer_down(PointerButton::Primary);
         ui.run(0.5);
         if !icon {
-            assert_ne!(ui.pixel(left, y)?, rest, "the fill grows from the left");
-            assert_eq!(ui.pixel(right, y)?, rest, "it has not reached the far side");
+            assert_ne!(ui.pixel(x, low)?, rest, "water rises from the bottom");
+            assert_eq!(ui.pixel(x, high)?, rest, "it has not reached the top");
         }
         assert_eq!(clicks.get(), 0);
         ui.run(0.7);
@@ -949,7 +992,7 @@ fn both_confirm_buttons_require_a_hold_by_pointer_or_key() -> TestResult {
         ui.pointer_up(PointerButton::Primary);
         ui.run(0.5);
         if !icon {
-            assert_eq!(ui.pixel(left, y)?, rest, "the button fill springs back");
+            assert_eq!(ui.pixel(x, low)?, rest, "the water drains away");
         }
         assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
         if !icon {
@@ -980,7 +1023,7 @@ fn a_button_takes_the_touch_size_from_the_presentation_unless_sized_explicitly()
         }
     });
     let created = ui.stats().elements_created;
-    assert_eq!(ui.rect_of("save")?.size.height, 28.0, "with a pointer");
+    assert_eq!(ui.rect_of("save")?.size.height, 32.0, "with a pointer");
     assert_eq!(ui.rect_of("play")?.size.height, 44.0, "a touch target");
     ui.set_input(InputKind::Touch);
     ui.advance(0.0);
@@ -995,6 +1038,40 @@ fn a_button_takes_the_touch_size_from_the_presentation_unless_sized_explicitly()
         created,
         "the size follows the presentation without a remount"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_dialog_pours_from_its_top_edge_and_clouds_into_foam() -> TestResult {
+    let open = signal(false);
+    let mut ui = component_test()
+        .size(800.0, 400.0)
+        .clear(Color::WHITE)
+        .build(move || {
+            view! {
+                <div size_full bg=Color::RED>
+                    <modal open=open test_id="dialog" title="Confirm"><div h=120.0/></modal>
+                </div>
+            }
+        });
+    open.set(true);
+    ui.advance(0.0);
+    let dialog = ui.rect_of("dialog")?;
+    let (x, top, bottom) = (
+        dialog.center().x as u32,
+        dialog.origin.y as u32 + 30,
+        dialog.max().y as u32 - 10,
+    );
+    let ((), work) = ui.measure(|ui| ui.run(0.1))?;
+    work.at_most(&[("layouts", 0), ("paints", 0)])?;
+    let foam = Color::from(UiPalette::light().elevated).to_rgba8();
+    assert_ne!(ui.pixel(x, top)?, foam, "clear water first, not foam");
+    let below = ui.pixel(x, bottom)?;
+    ui.run(1.0);
+    assert_near(ui.pixel(x, top)?, foam, "then it clouds into foam");
+    assert_ne!(below, foam, "and the front had not reached the bottom");
+    assert_near(ui.pixel(x, bottom)?, foam, "which it has now");
+    assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
 }
 
@@ -1241,7 +1318,7 @@ fn inked(ui: &mut TestUi, rect: Rect, page: [u8; 4]) -> Result<bool, TestError> 
 }
 
 fn edge_row(at: Rect) -> u32 {
-    (at.origin.y + 8.0) as u32
+    at.center().y as u32
 }
 
 struct ModalFixture {

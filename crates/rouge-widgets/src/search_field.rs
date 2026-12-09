@@ -152,7 +152,7 @@ impl View for SearchField {
         let root = view! {
             <div flex col gap=Space::X2>
                 <div flex items_center gap=Space::X1>
-                    {entry_frame(frame, focus)}
+                    {entry_frame(frame, focus, value)}
                     {cancel}
                 </div>
                 {scopes}

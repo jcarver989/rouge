@@ -7,7 +7,7 @@ use rouge_widgets::menu_bar;
 #[rouge_core::test]
 fn application_menu_preserves_editor_focus_and_dispatches_the_shared_action() -> TestResult {
     let value = signal("original".to_owned());
-    let (mut ui, focus) = builder().build_with(|| {
+    let (mut ui, focus) = builder().size(600.0, 400.0).build_with(|| {
         let focus = focus_handle();
         (
             desktop()
@@ -52,8 +52,12 @@ fn application_submenus_share_callbacks_and_close_the_parent() -> TestResult {
     ui.click_on("menu-More")?;
     ui.run(0.2);
     ui.click_on("menu-item-Run")?;
-    ui.run(0.2);
+    ui.run(0.4);
     assert!(called.get());
-    assert_eq!(ui.stats().elements, closed);
+    assert_eq!(
+        ui.stats().elements,
+        closed,
+        "nothing is left once the water has fallen away"
+    );
     Ok(())
 }

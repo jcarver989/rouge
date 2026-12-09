@@ -113,13 +113,38 @@ fn a_formatted_slider_shows_a_value_tip_while_hovered_or_dragged() -> TestResult
     Ok(())
 }
 
+#[rouge_core::test]
+fn a_dragged_thumb_is_a_clear_drop_that_shows_the_track_through_it() -> TestResult {
+    let (mut ui, _) = stepped_slider(50.0);
+    ui.run(0.3);
+    let thumb = ui.rect_of("volume-thumb")?;
+    let centre = thumb.center();
+    let at = |ui: &mut TestUi| ui.pixel(centre.x as u32, centre.y as u32);
+    assert_eq!(at(&mut ui)?, [255; 4], "at rest the thumb is a white bead");
+
+    ui.pointer_moved(centre);
+    ui.pointer_down(PointerButton::Primary);
+    ui.run(1.5);
+    assert_ne!(
+        at(&mut ui)?,
+        [255; 4],
+        "held, it clears and bends the track"
+    );
+    assert_eq!(ui.compositor_frames(1.0)?, 0, "a held drop is still");
+
+    ui.pointer_up(PointerButton::Primary);
+    ui.run(0.8);
+    assert_eq!(at(&mut ui)?, [255; 4], "let go, it is a bead again");
+    Ok(())
+}
+
 fn stepped_slider(initial: f32) -> (TestUi, Signal<f32>) {
     let value = signal(initial);
     let ui = builder().build(move || {
         view! {
             <div p=10.0>
                 <slider value=value range={(0.0, 100.0)} step=10.0 w=216.0 access_label="Volume"
-                     format={|v| format!("{v:.0}%")}/>
+                     format={|v| format!("{v:.0}%")} test_id="volume"/>
             </div>
         }
     });

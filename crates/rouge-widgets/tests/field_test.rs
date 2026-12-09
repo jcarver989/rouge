@@ -1,7 +1,7 @@
 use rouge_core::access::{Action, ActionData, Role};
-use rouge_core::testing::{TestResult, assert_near};
+use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
 use rouge_core::view;
-use rouge_core::{Color, Styled, UiPalette, div};
+use rouge_core::{Color, Rect, Styled, UiPalette, div};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{field, text_input};
@@ -85,10 +85,56 @@ fn an_error_replaces_the_hint_and_turns_the_control_border_destructive() -> Test
     assert!(ui.text_bounds("Shown on your profile").is_some());
     ui.press("tab");
     ui.run(0.3);
-    assert_near(
-        ui.pixel(edge.0, edge.1)?,
-        palette.accent.to_rgba8(),
-        "focus border",
+    let (lit, accent) = (ui.pixel(edge.0, edge.1)?, palette.accent.to_rgba8());
+    assert!(
+        lit.iter()
+            .zip(accent)
+            .all(|(lit, flat)| lit.abs_diff(flat) <= 8),
+        "the focus border is the accent {accent:?} under the aurora, got {lit:?}"
     );
     Ok(())
+}
+
+#[rouge_core::test]
+fn a_control_with_an_error_keeps_only_its_destructive_border_when_focused() -> TestResult {
+    let error = signal(Some(String::from("A playlist needs a name")));
+    let mut ui = component_test()
+        .size(300.0, 120.0)
+        .clear(Color::WHITE)
+        .build(move || {
+            let name = signal(String::new());
+            view! {
+                <div p=10.0 size_full bg=Color::WHITE>
+                    <field label="Playlist name".to_owned() error=error>
+                        <div test_id="input"><text_input value=name w=200.0/></div>
+                    </field>
+                </div>
+            }
+        });
+    let input = ui.rect_of("input")?;
+    let dry = around(&mut ui, input)?;
+    ui.press("tab");
+    ui.run(1.0);
+    assert_eq!(
+        around(&mut ui, input)?,
+        dry,
+        "no light around an invalid control"
+    );
+    error.set(None);
+    ui.run(1.0);
+    assert_ne!(
+        around(&mut ui, input)?,
+        dry,
+        "the light returns once it is valid"
+    );
+    Ok(())
+}
+
+fn around(ui: &mut TestUi, at: Rect) -> Result<Vec<[u8; 4]>, TestError> {
+    (1..8)
+        .map(|along| {
+            let x = at.origin.x + 20.0 * along as f32;
+            ui.pixel(x as u32, (at.max().y + 1.0) as u32)
+        })
+        .collect()
 }

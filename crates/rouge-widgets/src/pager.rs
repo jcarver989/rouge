@@ -93,7 +93,7 @@ pub fn page_dots(page: Signal<usize>, count: usize) -> Div {
         let on = active.is(index);
         let dot = view! {
             <div flex_none h=DOT rounded=Radius::Full w={move || if on.get() { DOT_ON } else { DOT }}
-                 bg={move || Fill::Role(if on.get() { Role::Accent } else { Role::SurfaceSelected })}
+                 bg={move || Fill::Role(if on.get() { Role::AccentInk } else { Role::SurfaceSelected })}
                  layout_transition=LayoutTransition::new(Pace::Move).size()/>
         };
         view! {

@@ -1,3 +1,4 @@
+use rouge_core::access::Role;
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
 use rouge_core::{Color, Length, Point, Styled, UiPalette, View, div, pct, px, text, view};
 use rouge_reactive::{Signal, signal};
@@ -193,6 +194,35 @@ fn search_filters_details_and_skips_disabled_rows() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_passive_picker_filters_by_a_query_typed_elsewhere_and_leaves_that_field_focused() -> TestResult
+{
+    let mut ui = component_test().size(400.0, 360.0).build(|| {
+        let handle = SearchPickerHandle::new(
+            vec![
+                PickerItem::new("ada", "Ada Lindqvist"),
+                PickerItem::new("mira", "Mira Sato"),
+            ],
+            |_| {},
+        );
+        view! {
+            <div flex col>
+                <text_input value={handle.query()} access_label="Mention" test_id="mention"/>
+                <search_picker handle passive test_id="picker"/>
+            </div>
+        }
+    });
+    ui.click_on("mention")?;
+    ui.type_text("ad");
+    assert!(ui.bounds_of("ada").is_some() && ui.bounds_of("mira").is_none());
+    let mention = ui.access_node(Role::TextInput, "Mention")?;
+    assert!(
+        mention.focused,
+        "the picker does not take focus from the field"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
 fn keyboard_highlight_reveals_the_entire_variable_height_row() -> TestResult {
     let mut ui = component_test().size(600.0, 460.0).build(|| {
         let items = (0..24)
@@ -310,7 +340,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
             .collect();
         let handle = SearchPickerHandle::new(items, |_| {});
         let picker =
-            view! { <search_picker handle test_id="picker" max_list_height=Length::Px(112.0)/> };
+            view! { <search_picker handle test_id="picker" max_list_height=Length::Px(128.0)/> };
         (picker, handle)
     });
     ui.run(0.5);
@@ -318,7 +348,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     let row = ui.rect_of("option-0")?;
     assert_near(
-        ui.pixel(row.origin.x as u32 + 2, row.center().y as u32)?,
+        ui.pixel(row.origin.x as u32 + 3, row.center().y as u32)?,
         accent,
         "the highlight is a flat accent fill",
     );
@@ -358,8 +388,8 @@ fn the_highlight_snaps_to_a_hovered_row_and_slides_for_the_keyboard() -> TestRes
         ui.advance(0.0);
         assert!(covers(&mut ui, row)?);
         let (x, top, bottom) = (
-            at.origin.x as u32 + 2,
-            at.origin.y as u32 + 2,
+            at.origin.x as u32 + 12,
+            at.origin.y as u32 + 1,
             at.max().y as u32 - 2,
         );
         assert_near(ui.pixel(x, top)?, accent, "the fill is already at the top");

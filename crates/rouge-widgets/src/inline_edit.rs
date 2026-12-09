@@ -31,7 +31,7 @@ pub fn inline_edit(#[prop(reactive)] value: Prop<String>) -> InlineEdit {
             .px(Space::X1)
             .rounded(Radius::Inner)
             .border(1.0)
-            .border_color(Role::Accent)
+            .border_color(Role::AccentInk)
             .bg(Role::Canvas)
             .text_color(Role::Text)
             .strikethrough(false),

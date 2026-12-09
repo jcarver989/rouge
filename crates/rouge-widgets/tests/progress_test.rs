@@ -116,39 +116,40 @@ fn spinner_animates_in_the_compositor_without_layout_or_paint() -> TestResult {
     );
     let second = ui.render()?;
     let moved = (10..30).any(|y| (10..30).any(|x| first.pixel(x, y) != second.pixel(x, y)));
-    assert!(moved, "the arc rotated");
+    assert!(moved, "the rings spread");
     Ok(())
 }
 
 #[rouge_core::test]
-fn a_spinner_is_a_ring_as_large_as_its_box_in_the_colours_it_is_given() -> TestResult {
+fn without_motion_a_spinner_is_two_still_rings_in_the_colour_it_is_given() -> TestResult {
     let mut ui = builder().scale(2.0).build(|| {
         MotionScale::None.provide();
         div().size_full().p(10.0).child(
             spinner()
                 .size(40.0)
-                .track(Role::Warning)
-                .arc(Role::Destructive)
+                .color(Role::Destructive)
                 .test_id("busy"),
         )
     });
     let palette = UiPalette::light().map(Color::from);
     assert_eq!(ui.rect_of("busy")?, Rect::new(10.0, 10.0, 40.0, 40.0));
+    assert!(!ui.is_animating());
     let img = ui.render()?;
+    let ring = palette.destructive.to_rgba8();
     assert_near(
-        img.pixel(87, 32),
-        palette.destructive.to_rgba8(),
-        "the arc runs clockwise from the top",
+        img.pixel(60, 22),
+        ring,
+        "the outer ring is as large as its box",
+    );
+    assert_ne!(
+        img.pixel(60, 41),
+        Color::WHITE.to_rgba8(),
+        "the inner ring is half its size"
     );
     assert_eq!(
         img.pixel(60, 60),
         Color::WHITE.to_rgba8(),
-        "the middle is left clear for a glyph"
-    );
-    assert_ne!(
-        img.pixel(60, 98),
-        Color::WHITE.to_rgba8(),
-        "a faint track closes the ring"
+        "the middle is left clear"
     );
     Ok(())
 }

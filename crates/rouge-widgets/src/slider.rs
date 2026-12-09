@@ -1,6 +1,8 @@
+use crate::effects;
 use crate::material::{Material, MaterialExt};
+use crate::popover::FADED;
 use crate::popover::POPPED;
-use crate::tokens::{GRAB_SCALE, Pace, Radius, Space};
+use crate::tokens::{GRAB_SCALE, MotionScale, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch, field_name, focus_ring, step_actions};
 use rouge_core::Role;
@@ -71,6 +73,7 @@ impl View for Slider {
             self.step,
             self.format,
             self.style.test_id.part("tip"),
+            self.style.test_id.part("thumb"),
         );
         let root = root.when_some(
             field_name(self.style.access_label.take(), None),
@@ -86,6 +89,7 @@ fn slider_root(
     step: Option<f32>,
     format: Option<Format>,
     tip_id: Option<Prop<String>>,
+    thumb_id: Option<Prop<String>>,
 ) -> Div {
     let (hovered, grabbed) = (signal(false), signal(false));
     let (thumb_size, height) = by_touch((THUMB_TOUCH, HEIGHT_TOUCH), (THUMB, THUMB));
@@ -110,12 +114,24 @@ fn slider_root(
     let fill = div()
         .h_full()
         .rounded(Radius::Full)
-        .bg(Role::Accent)
+        .bg(Role::AccentInk)
         .w(move || pct(fraction() * 100.0));
+    let wet = {
+        let flows = MotionScale::current() == MotionScale::Full;
+        move || flows && grabbed.get()
+    };
+    let drop = view! {
+        <show when=wet enter=(FADED, Pace::Press) exit=(FADED, Pace::Press)>
+            <div absolute inset=0.0 pass_through rounded=Radius::Full backdrop={effects::bead(thumb_size / 2.0)}/>
+        </show>
+    };
     let thumb = view! {
-        <div absolute size=thumb_size rounded=Radius::Full bg=Color::WHITE border=1.0
-             border_color=Role::Border left={move || pct(fraction() * 100.0)}
-             scale={move || if grabbed.get() { GRAB_SCALE } else { 1.0 }} transition=Pace::Press/>
+        <div absolute size=thumb_size left={move || pct(fraction() * 100.0)}
+             scale={move || if grabbed.get() { GRAB_SCALE } else { 1.0 }} transition=Pace::Pop>
+            <div absolute inset=0.0 rounded=Radius::Full bg=Color::WHITE border=1.0 border_color=Role::Border
+                 opacity={move || if wet() { 0.0 } else { 1.0 }} transition=Pace::Press test_id?=thumb_id/>
+            {drop}
+        </div>
     };
     let spoken = format.clone();
     let tip = format.map(|format| {
@@ -125,7 +141,7 @@ fn slider_root(
                 {
                     let format = format.clone();
                     view! {
-                        <div test_id?={tip_id.clone()} flex_none px=Space::X2 py=Space::X1 material=Material::GlassControl>
+                        <div test_id?={tip_id.clone()} flex_none px=Space::X2 py=Space::X1 material=Material::Mist>
                             <text caption primary no_wrap>{move || format(value.get())}</text>
                         </div>
                     }

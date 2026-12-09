@@ -1,5 +1,5 @@
 use crate::icon::{Icon, IconName};
-use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, PRESS_SCALE, Pace, Space};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, entry, entry_frame, is_touch};
 use rouge_core::access::Role as AccessRole;
@@ -128,15 +128,17 @@ impl View for NumberField {
             .suffix
             .map(|suffix| view! { <div flex_none pr=Space::X2><text small muted no_wrap>{suffix}</text></div> });
         let root = view! {
-            <div flex flex_none items_center h=GROUP_HEIGHT min_w=120.0 overflow_hidden>
-                {label}
-                <div flex_1 min_w=0.0 px=Space::X2>{field}</div>
-                {suffix}
-                {steppers.map(|steppers| view! { <div flex flex_none h_full border_l=1.0 border_color=Role::BorderSubtle>{..steppers}</div> })}
+            <div flex flex_none h=GROUP_HEIGHT min_w=120.0>
+                <div flex flex_1 min_w=0.0 items_center rounded=Radius::Control overflow_hidden>
+                    {label}
+                    <div flex_1 min_w=0.0 px=Space::X2>{field}</div>
+                    {suffix}
+                    {steppers.map(|steppers| view! { <div flex flex_none h_full border_l=1.0 border_color=Role::BorderSubtle>{..steppers}</div> })}
+                </div>
             </div>
         }
         .touch(|style| style.h(CONTROL_HEIGHT_LARGE));
-        self.style.apply(entry_frame(root, focus)).build(cx);
+        self.style.apply(entry_frame(root, focus, draft)).build(cx);
     }
 }
 

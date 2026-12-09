@@ -81,7 +81,7 @@ impl View for NavBar {
         let folded = move || !large || scrolled();
         let back = use_context::<NavBack>().map(|back| {
             icon_button(IconName::ChevronLeft, "Back".to_owned())
-                .color(Role::Accent)
+                .color(Role::AccentInk)
                 .on_click(back.0)
                 .when_some(id.part("back"), IconButton::test_id)
                 .into_any()

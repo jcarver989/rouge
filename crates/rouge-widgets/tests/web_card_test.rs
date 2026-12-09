@@ -40,8 +40,8 @@ fn the_page_fills_the_card_below_its_header_scaled_to_the_card_width() -> TestRe
         Corners {
             top_left: 0.0,
             top_right: 0.0,
-            bottom_right: 11.0,
-            bottom_left: 11.0,
+            bottom_right: 15.0,
+            bottom_left: 15.0,
         }
     );
     assert_eq!(engine.content(0), Some(WebContent::html(PRICING_HTML)));

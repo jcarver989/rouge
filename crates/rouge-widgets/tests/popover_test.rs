@@ -10,6 +10,7 @@ use rouge_reactive::{Runtime, Signal, signal};
 use rouge_render::headless::Image;
 use rouge_theme::UiPalette;
 use rouge_widgets::testing::component_test;
+use rouge_widgets::tokens::MotionScale;
 use rouge_widgets::{Hint, Material, hover_card, popover, tooltip};
 use std::thread::sleep;
 use std::time::Duration;
@@ -415,10 +416,10 @@ fn a_glass_popover_lets_what_is_behind_it_show_through_its_panel() -> TestResult
         let point = ui.center_of("panel")?;
         ui.pixel(point.x as u32, point.y as u32)
     };
-    let [red, green, ..] = panel(Material::Surface)?;
-    assert_eq!(red, green, "a solid surface hides the page");
-    let [red, green, ..] = panel(Material::Glass)?;
-    assert!(red > green, "glass shows the page through its tint");
+    let foam = Color::from(UiPalette::light().elevated).to_rgba8();
+    assert_eq!(panel(Material::Foam)?, foam, "foam hides the page");
+    let [red, green, ..] = panel(Material::SeaGlass)?;
+    assert!(red > green, "sea glass shows the page through its tint");
     Ok(())
 }
 
@@ -532,7 +533,7 @@ fn a_tooltip_or_popover_allowed_to_shrink_truncates_its_target() -> TestResult {
 }
 
 #[rouge_core::test]
-fn tooltip_takes_the_surface_of_a_dark_theme() -> TestResult {
+fn a_tooltip_is_the_one_inverted_surface() -> TestResult {
     let mut ui = builder().build(|| {
         Theme::provide(UiPalette::dark());
         viewport()
@@ -557,8 +558,8 @@ fn tooltip_takes_the_surface_of_a_dark_theme() -> TestResult {
     };
     let palette = UiPalette::dark().map(Color::from);
     assert!(
-        distance(palette.elevated) < distance(palette.text),
-        "the bubble is dark glass behind light text, not inverted: {bubble:?}"
+        distance(palette.text) < distance(palette.elevated),
+        "in a dark theme the bubble is pale behind dark text: {bubble:?}"
     );
     Ok(())
 }
@@ -729,6 +730,8 @@ fn a_popover_rides_a_fling_on_the_compositor_where_the_ui_finds_it_flipping_and_
             }
             checked += 1;
             let pinned = panel.origin.y == 0.0 && trigger.max().y < 0.0;
+            let held =
+                panel.max().y == FLING_WINDOW.height && trigger.origin.y > FLING_WINDOW.height;
             above |= panel.max().y < trigger.origin.y;
             below |= panel.origin.y == trigger.max().y + 4.0;
             clamped |= pinned;
@@ -743,7 +746,7 @@ fn a_popover_rides_a_fling_on_the_compositor_where_the_ui_finds_it_flipping_and_
                     "the compositor drew rows {top}..={bottom} for {panel:?}"
                 );
                 assert!(
-                    pinned || last != Some(panel.origin),
+                    pinned || held || last != Some(panel.origin),
                     "the panel moves with the fling"
                 );
                 drawn += 1;
@@ -909,6 +912,7 @@ fn popover_in_a_scroller(initial: bool, height: f32) -> (TestUi, ScrollHandle, S
     let ui = builder()
         .size(FLING_WINDOW.width, FLING_WINDOW.height)
         .build(move || {
+            MotionScale::None.provide();
             let content = div()
                 .relative()
                 .h(4000.0)

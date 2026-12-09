@@ -1,5 +1,6 @@
+use crate::effects::{Aurora, afloat};
 use crate::icon::IconName;
-use crate::tokens::{CONTROL_HEIGHT_LARGE, HAIRLINE, Hold, Pace, Radius};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, HAIRLINE, Hold, Radius, tension};
 use crate::typography::UiStyles;
 use rouge_core::access::{Decrement, Increment};
 use rouge_core::view;
@@ -102,28 +103,39 @@ pub(crate) fn entry(
 ) -> Editable {
     view! {
         <editable value=value w_full body color=Role::Text access_label?={field_name(name, fallback)}
-             caret_color=Theme::current().get_untracked().accent track_focus=focus/>
+             caret_color=Theme::current().get_untracked().accent_ink track_focus=focus/>
     }
 }
 
-pub(crate) fn entry_frame(root: Div, focus: FocusHandle) -> Div {
-    root.border(HAIRLINE)
+pub(crate) fn entry_frame(root: Div, focus: FocusHandle, typed: Signal<String>) -> Div {
+    let root = root
+        .border(HAIRLINE)
         .rounded(Radius::Control)
         .bg(Role::Elevated)
         .cursor(Cursor::Text)
         .border_color(control_edge(move || focus.is_focused()))
-        .on_pointer_down(move |_| focus.focus())
+        .on_pointer_down(move |_| focus.focus());
+    let invalid = use_context::<Invalid>();
+    afloat(
+        root,
+        Radius::Control,
+        || Aurora::new().border(HAIRLINE),
+        move || {
+            typed.with(|_| ());
+            focus.is_focused() && !invalid.is_some_and(|invalid| invalid.0.get())
+        },
+    )
 }
 
 pub fn focus_ring(root: Div) -> Div {
-    root.focus_visible(|style| style.border_color(Role::Accent))
+    root.focus_visible(|style| style.border_color(Role::AccentInk))
 }
 
 pub(crate) fn focus_frame(root: Div) -> Div {
     let shown = signal(false);
     let edge = move || {
         if shown.get() {
-            Fill::Role(Role::Accent)
+            Fill::Role(Role::AccentInk)
         } else {
             Fill::Color(Color::TRANSPARENT)
         }
@@ -142,7 +154,7 @@ pub(crate) fn follower(
     align: Link,
     snap: impl Fn() -> bool + 'static,
 ) -> Div {
-    let glide = LayoutTransition::new(Pace::Move).size();
+    let glide = tension();
     let still = LayoutTransition::new(Tween::new(0.0)).size();
     let leader = memo(target);
     let size = memo(move || {
@@ -208,7 +220,7 @@ pub(crate) fn control_edge(focused: impl Fn() -> bool + 'static) -> impl Fn() ->
         if invalid.is_some_and(|invalid| invalid.0.get()) {
             palette.destructive
         } else if focused() {
-            palette.accent
+            palette.accent_ink
         } else {
             palette.border
         }

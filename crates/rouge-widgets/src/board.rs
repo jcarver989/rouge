@@ -288,12 +288,12 @@ fn card(
     view! {
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
              w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=anchor>
-            <div absolute left=0.0 right=0.0 top=-22.0 h=22.0
+            <div absolute left=0.0 right=0.0 top=-24.0 h=24.0
                  on_activate={move || { fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>
             </div>
             <div absolute inset=0.0 overflow_hidden flex items_center justify_center bg=Role::Surface
-                 border=HAIRLINE border_color={move || if selected() || focus.is_focused() { Role::Accent } else { Role::BorderSubtle }}
+                 border=HAIRLINE border_color={move || if selected() || focus.is_focused() { Role::AccentInk } else { Role::BorderSubtle }}
                  access_label=name is_selected=selected track_focus=focus on_activate={move || focus.focus()}
                  on_key_down={move |e| if e.key == Key::Escape { e.stop_propagation(); focus.blur(); }}>
                 {body}

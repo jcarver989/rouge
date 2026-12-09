@@ -1,24 +1,64 @@
 use crate::common::builder;
 use rouge_core::testing::{TestError, TestResult};
 use rouge_core::view;
-use rouge_core::{Color, Styled, div};
+use rouge_core::{Color, Styled, UiPalette, div};
 use rouge_reactive::Runtime;
-use rouge_widgets::{Material, MaterialExt};
+use rouge_widgets::{Material, MaterialExt, Materials, UiStyle};
 
 #[test]
-fn each_glass_lets_through_more_of_the_page_than_the_one_before() -> TestResult {
-    let [frosted, lens, clear] = [Material::Glass, Material::Lens, Material::Clear].map(centre);
-    let (frosted, lens, clear) = (frosted?, lens?, clear?);
-    assert!(
-        frosted[1] > lens[1] && lens[1] > clear[1],
-        "tint fades from {frosted:?} through {lens:?} to {clear:?}"
+fn each_water_lets_through_more_of_the_page_than_the_one_before() -> TestResult {
+    let [foam, sea_glass, mist, dew] = [
+        Material::Foam,
+        Material::SeaGlass,
+        Material::Mist,
+        Material::Dew,
+    ]
+    .map(|material| centre(material, Materials::Water));
+    let (foam, sea_glass, mist, dew) = (foam?, sea_glass?, mist?, dew?);
+    assert_eq!(
+        foam,
+        Color::from(UiPalette::light().elevated).to_rgba8(),
+        "foam is opaque"
     );
-    assert!(clear[0] > 240 && clear[1] < 16, "clear glass adds no tint");
+    assert!(
+        sea_glass[1] > mist[1] && mist[1] > dew[1],
+        "tint fades from {sea_glass:?} through {mist:?} to {dew:?}"
+    );
+    assert!(dew[0] > 220 && dew[1] < 40, "dew is almost clear");
+    Ok(())
+}
+
+#[test]
+fn deep_drains_the_colour_of_the_page_instead_of_going_black() -> TestResult {
+    let [red, green, blue, _] = centre(Material::Deep, Materials::Water)?;
+    assert!(red < 230, "the page sinks: {red}");
+    assert!(
+        green > 16 && blue > 16,
+        "and loses saturation: {green} {blue}"
+    );
+    assert!(red > green, "but keeps its hue");
+    Ok(())
+}
+
+#[test]
+fn without_transparency_every_water_is_an_opaque_stand_in() -> TestResult {
+    let light = UiPalette::light();
+    for (material, role) in [
+        (Material::SeaGlass, light.elevated),
+        (Material::Mist, light.chrome),
+        (Material::Dew, light.elevated),
+    ] {
+        assert_eq!(
+            centre(material, Materials::Solid)?,
+            Color::from(role).to_rgba8(),
+            "{material:?}"
+        );
+    }
     Ok(())
 }
 
 #[rouge_core::test]
-fn a_lens_bends_the_page_at_its_edge_and_clear_glass_keeps_its_middle_sharp() -> TestResult {
+fn dew_bends_the_page_at_its_edge_and_keeps_its_middle_sharp() -> TestResult {
     let striped = |material: Material| {
         let mut ui = builder().build(move || {
             view! {
@@ -29,19 +69,29 @@ fn a_lens_bends_the_page_at_its_edge_and_clear_glass_keeps_its_middle_sharp() ->
                 </div>
             }
         });
-        Ok::<_, TestError>((ui.pixel(46, 80)?, ui.pixel(80, 80)?))
+        Ok::<_, TestError>((ui.pixel(96, 80)?, ui.pixel(60, 80)?))
     };
-    let (edge, middle) = striped(Material::Clear)?;
-    assert!(middle[0] > 240 && middle[2] < 16, "the middle is untouched");
-    let (lens_edge, _) = striped(Material::Lens)?;
-    assert_ne!(edge, [255, 0, 0, 255], "the edge of clear glass is lit");
-    assert_ne!(lens_edge, edge, "a lens bends its edge further");
+    let (seam, middle) = striped(Material::Dew)?;
+    assert!(
+        middle[0] > 220 && middle[2] < 40,
+        "away from the seam the page is sharp"
+    );
+    let (frosted, _) = striped(Material::SeaGlass)?;
+    assert!(
+        seam[2] < frosted[2],
+        "dew keeps the seam crisp where sea glass smears it: {seam:?} and {frosted:?}"
+    );
     Ok(())
 }
 
-fn centre(material: Material) -> Result<[u8; 4], TestError> {
+fn centre(material: Material, materials: Materials) -> Result<[u8; 4], TestError> {
     let _entered = Runtime::new().enter();
     let mut ui = builder().build(move || {
+        UiStyle {
+            materials,
+            ..UiStyle::current()
+        }
+        .provide();
         view! {
             <div size_full bg=Color::RED>
                 <div absolute left=40.0 top=40.0 w=120.0 h=80.0 material=material/>

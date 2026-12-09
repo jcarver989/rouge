@@ -127,10 +127,10 @@ impl View for TextInput {
         .when_some(max_rows, Editable::max_rows);
         let fixed = min_rows.is_some() || max_rows.is_some();
         let root = view! {
-            <div flex px=Space::X2 py={Space::X1.px() - HAIRLINE} overflow_hidden
+            <div flex px=Space::X2 py={Space::X1.px() - HAIRLINE}
                  when:items_start=multiline when:items_center={!multiline}
                  when:min_h=(multiline && !fixed, 72.0) when:min_h=(!multiline, GROUP_HEIGHT)>
-                {div().flex_1().min_w(0.0).child(field)}
+                {div().flex_1().min_w(0.0).overflow_hidden().child(field)}
             </div>
         }
         .touch(move |style| {
@@ -141,6 +141,6 @@ impl View for TextInput {
                 style.min_h(CONTROL_HEIGHT_LARGE)
             }
         });
-        style.apply(entry_frame(root, focus)).build(cx);
+        style.apply(entry_frame(root, focus, value)).build(cx);
     }
 }

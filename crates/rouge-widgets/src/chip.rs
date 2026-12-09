@@ -1,12 +1,12 @@
-use crate::components::ControlSize;
+use crate::components::{ControlSize, rippled_on};
 use crate::icon::{Icon, IconName};
-use crate::tokens::{DISABLED_OPACITY, ICON_SIZE, Pace, Radius, Space, TINT_ALPHA};
+use crate::tokens::{DISABLED_OPACITY, ICON_SIZE, Pace, Radius, Space};
 use crate::typography::TITLE;
 use crate::typography::UiStyles;
 use crate::util::{focus_ring, hit_box};
 use rouge_core::{
-    BuildCx, Color, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, Theme, View,
-    component, div, scroll, show, text, view,
+    BuildCx, Color, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, View, component,
+    div, scroll, show, text, view,
 };
 use rouge_reactive::Callback;
 
@@ -18,6 +18,7 @@ pub struct Chip {
     size: ControlSize,
     selected: Prop<bool>,
     disabled: Prop<bool>,
+    ripple: bool,
     on_click: Callback,
     style: StyleDelta,
 }
@@ -32,6 +33,7 @@ pub fn chip(#[prop(into)] label: String) -> Chip {
         size: ControlSize::Medium,
         selected: Prop::Static(false),
         disabled: Prop::Static(false),
+        ripple: true,
         on_click: Callback::default(),
         style: StyleDelta::default(),
     }
@@ -72,6 +74,11 @@ impl Chip {
         self.on_click = on_click.into();
         self
     }
+
+    pub fn ripple(mut self, ripple: bool) -> Self {
+        self.ripple = ripple;
+        self
+    }
 }
 
 impl DelegateStyle for Chip {
@@ -82,7 +89,7 @@ impl DelegateStyle for Chip {
 
 impl View for Chip {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (theme, on_click, count) = (Theme::current(), self.on_click, self.count);
+        let (on_click, count) = (self.on_click, self.count);
         let count = (!matches!(count, Prop::Static(0))).then(|| {
             let shown = count.clone();
             show(
@@ -118,13 +125,18 @@ impl View for Chip {
         } else {
             face.selected(move |style| {
                 style
-                    .bg(move || theme.get().accent.with_alpha(TINT_ALPHA))
+                    .bg(Role::Accent)
                     .border_color(Color::TRANSPARENT)
-                    .text_color(Role::Accent)
+                    .text_color(Role::AccentForeground)
             })
             .is_selected(self.selected)
         }
         .transition(Pace::Press);
+        let face = if self.ripple {
+            rippled_on(face, &self.style, Radius::Control)
+        } else {
+            face
+        };
         let root = focus_ring(hit_box(face))
             .disabled(|style| style.opacity(DISABLED_OPACITY))
             .enabled(self.disabled.map(|off| !off))

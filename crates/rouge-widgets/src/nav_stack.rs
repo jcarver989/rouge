@@ -1,10 +1,11 @@
+use crate::elevation::{Elevation, ElevationExt};
 use crate::snap::PROJECTION;
 use crate::tokens::Pace;
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, BoxShadow, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Key, Motion, MotionProp,
-    Pose, Prop, Role, StyleDelta, Styled, Timing, View, component, container_size, div, each,
-    motion, route, view, window_handle,
+    AnyView, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Key, Motion, MotionProp, Pose, Prop,
+    Role, StyleDelta, Styled, Timing, View, component, container_size, div, each, motion, route,
+    view, window_handle,
 };
 use rouge_reactive::{Callback, Memo, Signal, memo, on_cleanup, signal, untrack};
 use std::rc::Rc;
@@ -204,7 +205,7 @@ impl Deck {
         let leave = back.clone();
         screen
             .provide(NavBack(Callback::from(back)))
-            .shadow(BoxShadow::lg())
+            .elevation(Elevation::Overlay)
             .drag_axis(DragAxis::Horizontal)
             .on_drag(move |event| match event.phase {
                 DragPhase::Start => {

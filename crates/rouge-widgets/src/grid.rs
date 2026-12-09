@@ -59,7 +59,7 @@ pub fn grid_overlay(visible: impl Fn() -> bool + 'static) -> Show {
         <show when=visible>
             {
                 let theme = Theme::current();
-                let tint = move || theme.get().accent.with_alpha(TINT_ALPHA);
+                let tint = move || theme.get().accent_ink.with_alpha(TINT_ALPHA);
                 let columns = (0..GRID_COLUMNS).map(move |_| {
                     view! {
                         <div min_w=0.0 px=GRID_MARGIN h_full pass_through>

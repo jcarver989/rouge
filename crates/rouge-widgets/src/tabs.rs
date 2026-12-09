@@ -1,16 +1,17 @@
 use crate::badge::{CountBadge, count_badge, unread_dot};
+use crate::components::rippled;
 use crate::dock::{BAR_INSET, Dock, Tier};
 use crate::icon::{Icon, IconName};
 use crate::material::{Material, MaterialExt};
-use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, Pace, Radius, Space, TINT_ALPHA};
+use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{COVER, TestId, focus_ring, follower};
 use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Anchor, AnyView, Apply, BuildCx, Color, Cursor, DelegateStyle, Div, IntoProp, Key, Link, Pose,
-    Prop, Size, StyleDelta, Styled, Text, Theme, View, anchor, auto, component, div, each, input,
-    is_compact, keyboard_inset, pct, safe_area, show, text, view,
+    Anchor, AnyView, Apply, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, Key,
+    Link, Pose, Prop, Size, StyleDelta, Styled, Text, View, anchor, auto, component, div, each,
+    input, is_compact, keyboard_inset, pct, safe_area, show, text, view,
 };
 use rouge_reactive::{Selector, Signal, memo, selector};
 use std::rc::Rc;
@@ -164,7 +165,16 @@ impl Rail {
                 .child(label.icon.map(Icon::inherit))
                 .child(caption)
                 .child(self.marker(index, label, floating));
-            focus_ring(header)
+            let radius = if floating {
+                Radius::Control
+            } else {
+                Radius::Inner
+            };
+            rippled(
+                focus_ring(header),
+                Prop::Static(Corners::from(radius)),
+                self.test_id.part(format_args!("tab-{index}-ripple")),
+            )
         })
     }
 
@@ -179,7 +189,7 @@ impl Rail {
             Link::Align { x: 0.0, y: 1.0 },
             || false,
         )
-        .bg(Role::Accent)
+        .bg(Role::AccentInk)
         .rounded(Radius::Full)
         .when_some(self.test_id.part("indicator"), Div::test_id);
         let headers = self.headers(
@@ -218,10 +228,9 @@ impl Rail {
         view! {
             <div test_id?=self.test_id.part("bar") absolute left=BAR_INSET right=BAR_INSET
                  bottom={move || BAR_INSET + safe.get().bottom} flex col gap=Space::X1 p=Space::X1
-                 material=Material::Glass anchor=bar>
+                 material=Material::SeaGlass rounded=Radius::Window anchor=bar>
                 {accessory}
-                <div flex items_center gap=Space::X1>{headers}</div>
-                {pill}
+                <div relative flex items_center gap=Space::X1>{pill}{headers}</div>
             </div>
         }
     }
@@ -255,7 +264,7 @@ impl Rail {
     }
 
     fn pill(&self, spots: &Rc<[Anchor]>) -> Div {
-        let (theme, selected, spots) = (Theme::current(), self.selected, spots.clone());
+        let (selected, spots) = (self.selected, spots.clone());
         follower(
             move || spots.get(selected.get()).copied(),
             |tab| tab,
@@ -263,7 +272,7 @@ impl Rail {
             || false,
         )
         .pass_through()
-        .bg(move || theme.get().accent.with_alpha(TINT_ALPHA))
+        .bg(Role::Accent)
         .rounded(Radius::Control)
         .when_some(self.test_id.part("indicator"), Div::test_id)
     }
@@ -275,8 +284,8 @@ impl Rail {
             <div test_id?=self.test_id.part("rail") relative flex col flex_none gap=Space::X1 p=Space::X1
                  w=RAIL_WIDTH border_r=1.0
                  border_color=Role::BorderSubtle bg=Role::Chrome>
-                {headers}
                 {pill}
+                {headers}
             </div>
         }
     }
@@ -297,7 +306,7 @@ impl Rail {
     fn stacked(&self, spots: &Rc<[Anchor]>, size: fn(Div) -> Div) -> (Vec<Div>, impl View + use<>) {
         let headers = self.headers(
             spots,
-            Role::Accent,
+            Role::AccentForeground,
             true,
             |header| {
                 header

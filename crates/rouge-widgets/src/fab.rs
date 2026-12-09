@@ -1,5 +1,6 @@
-use crate::components::RowAction;
+use crate::components::{RowAction, rippling};
 use crate::dock::Dock;
+use crate::elevation::{Elevation, ElevationExt};
 use crate::icon::{Icon, IconName};
 use crate::material::{Material, MaterialExt};
 use crate::popover::{FADED, Hint, dismissable, floating};
@@ -7,8 +8,8 @@ use crate::tokens::{ICON_SIZE_LARGE, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::{
-    Apply, BoxShadow, BuildCx, DelegateStyle, Div, Link, Prop, Role, StyleDelta, Styled, View,
-    anchor, component, div, text, view,
+    Apply, BuildCx, DelegateStyle, Div, Link, Prop, Role, StyleDelta, Styled, View, anchor,
+    component, div, text, view,
 };
 use rouge_reactive::{Callback, Signal, signal};
 use std::rc::Rc;
@@ -58,11 +59,11 @@ fn row(action: RowAction, open: Signal<bool>) -> Div {
                  open.set(false);
                  on_select.call();
              }}>
-            <div flex flex_none items_center h=32.0 px=Space::X3 material=Material::GlassControl>
+            <div flex flex_none items_center h=32.0 px=Space::X3 material=Material::Mist>
                 <text label primary no_wrap>{action.label}</text>
             </div>
             <div flex flex_none items_center justify_center size=MINI rounded=Radius::Full bg=Role::Elevated
-                 shadow=BoxShadow::md()>
+                 elevation=Elevation::Raised>
                 {action.icon.map(|icon| Icon::new(icon, Role::Text).size(ICON_SIZE_LARGE))}
             </div>
         </div>
@@ -72,13 +73,15 @@ fn row(action: RowAction, open: Signal<bool>) -> Div {
 fn disc(icon: IconName, id: Option<Prop<String>>, action: impl Fn() + 'static) -> Div {
     let disc = view! {
         <div test_id?=id flex flex_none items_center justify_center size=SIZE rounded=Radius::Full
-             material=Material::Pigment shadow=BoxShadow::md()>
+             material=Material::Pigment elevation=Elevation::Floating>
             {Icon::new(icon, Role::AccentForeground).size(GLYPH)}
         </div>
     };
-    disc.active(|style| style.scale(PRESS_SCALE))
+    let disc = disc
+        .active(|style| style.scale(PRESS_SCALE))
         .transition(Pace::Press)
-        .on_activate(action)
+        .on_activate(action);
+    rippling(disc, Radius::Full)
 }
 
 impl View for Fab {
@@ -112,7 +115,9 @@ impl View for Fab {
                 </div>
             };
             let stack = stack.linked(placed, Link::Align { x: 1.0, y: 1.0 });
-            dismissable(div().bg(Role::Scrim), stack, move || open.set(false))
+            dismissable(div().material(Material::Deep), stack, move || {
+                open.set(false);
+            })
         };
         let dial = dials.then(|| floating(move || open.get(), FADED, dial));
         let root = view! {

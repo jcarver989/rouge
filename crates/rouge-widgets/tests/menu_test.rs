@@ -1,6 +1,6 @@
 use crate::common::{builder, click_over, handheld_test, on_desktop, viewport};
 use rouge_core::access::{Action, Role};
-use rouge_core::testing::{TestResult, TestUi};
+use rouge_core::testing::{TestError, TestResult, TestUi};
 use rouge_core::{
     Chord, Div, EditAction, Key, Menu, MenuItem, Modifiers, Point, Styled, Theme, TouchPhase,
     WindowCommand, div, editable, focus_handle, view,
@@ -287,14 +287,7 @@ fn menu_items_can_be_given_their_own_test_id() -> TestResult {
 
 #[rouge_core::test]
 fn hovering_a_dropdown_item_highlights_its_row() -> TestResult {
-    let mut ui = component_test().size(320.0, 220.0).build(|| {
-        Theme::provide(UiPalette::dark());
-        let items = [
-            MenuItem::callback("First", || {}).id("first"),
-            MenuItem::callback("Second", || {}).id("second"),
-        ];
-        dropdown(items)
-    });
+    let mut ui = two_rows();
     ui.click_on("trigger")?;
     ui.run(0.3);
     let row = ui.rect_of("second")?;
@@ -304,6 +297,40 @@ fn hovering_a_dropdown_item_highlights_its_row() -> TestResult {
     ui.run(0.3);
     let hovered = ui.pixel(x, y)?;
     assert_ne!(resting, hovered, "the hovered row is highlighted");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_dropdown_opened_by_the_pointer_highlights_no_row_until_the_keyboard_moves() -> TestResult {
+    let mut ui = two_rows();
+    ui.click_on("trigger")?;
+    ui.run(0.3);
+    assert_eq!(
+        row_shade(&mut ui, "first")?,
+        row_shade(&mut ui, "second")?,
+        "no row is highlighted after a click"
+    );
+    ui.press("down");
+    ui.run(0.3);
+    assert_ne!(
+        row_shade(&mut ui, "first")?,
+        row_shade(&mut ui, "second")?,
+        "the arrow keys highlight the row they reach"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_dropdown_opened_by_the_keyboard_highlights_its_first_row() -> TestResult {
+    let mut ui = two_rows();
+    ui.press("tab");
+    ui.press("down");
+    ui.run(0.3);
+    assert_ne!(
+        row_shade(&mut ui, "first")?,
+        row_shade(&mut ui, "second")?,
+        "the first row is highlighted"
+    );
     Ok(())
 }
 
@@ -467,4 +494,20 @@ fn select_target(value: Signal<u32>, options: impl IntoIterator<Item = (u32, Str
         .test_id("select")
         .w(140.0)
         .child(select(value, options).access_label("Quality").w_full())
+}
+
+fn row_shade(ui: &mut TestUi, id: &str) -> Result<[u8; 4], TestError> {
+    let row = ui.rect_of(id)?;
+    ui.pixel((row.max().x - 4.0) as u32, row.center().y as u32)
+}
+
+fn two_rows() -> TestUi {
+    component_test().size(320.0, 220.0).build(|| {
+        Theme::provide(UiPalette::dark());
+        let items = [
+            MenuItem::callback("First", || {}).id("first"),
+            MenuItem::callback("Second", || {}).id("second"),
+        ];
+        dropdown(items)
+    })
 }

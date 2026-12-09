@@ -23,7 +23,7 @@ pub fn badge(#[prop(into)] children: String, tone: NoticeTone) -> Div {
 #[component]
 pub fn unread_dot() -> Div {
     view! {
-        <div flex_none size=UNREAD_DOT_SIZE rounded=Radius::Full bg=Role::Accent
+        <div flex_none size=UNREAD_DOT_SIZE rounded=Radius::Full bg=Role::AccentInk
              role=AccessRole::Image access_label="Unread"/>
     }
 }

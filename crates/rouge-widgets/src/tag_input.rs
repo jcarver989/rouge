@@ -64,13 +64,13 @@ impl View for TagInput {
                             event.stop_propagation();
                             tags.remove(&removed);
                         }}>
-                            {Icon::new(IconName::X, Role::Accent).size(ICON_SIZE_SMALL)}
+                            {Icon::new(IconName::X, Role::AccentInk).size(ICON_SIZE_SMALL)}
                         </div>
                     };
                     view! {
                         <div test_id?={part("tag")} flex flex_none items_center gap=Space::X1 h=20.0 pl=Space::X2 pr=Space::X1 rounded=Radius::Inner
-                             text_color=Role::Accent layout_transition=Pace::Layout
-                             bg={move || theme.get().accent.with_alpha(TINT_ALPHA)}>
+                             text_color=Role::AccentInk layout_transition=Pace::Layout
+                             bg={move || theme.get().accent_ink.with_alpha(TINT_ALPHA)}>
                             <text caption no_wrap weight=500.0>{name.clone()}</text>
                             {remove}
                         </div>
@@ -100,6 +100,6 @@ impl View for TagInput {
                 <div flex_1 min_w=80.0 layout_transition=Pace::Layout>{field}</div>
             </div>
         };
-        self.style.apply(entry_frame(root, focus)).build(cx);
+        self.style.apply(entry_frame(root, focus, draft)).build(cx);
     }
 }

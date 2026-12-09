@@ -296,7 +296,7 @@ fn a_docked_composer_keeps_its_extras_in_the_bar_and_a_read_only_one_explains_it
     let mut ui = component_test().size(400.0, 300.0).build(move || {
         view! {
             <div p=10.0 flex col gap=12.0>
-                {composer(draft).material(Material::Surface).placeholder("Reply…").test_id("docked")
+                {composer(draft).material(Material::Foam).placeholder("Reply…").test_id("docked")
                     .leading(view! { <div test_id="attach" size=24.0/> })
                     .leading(view! { <div test_id="also" h=20.0 w=120.0/> })}
                 <composer draft=draft read_only="Only admins can post in #releases" test_id="locked"/>

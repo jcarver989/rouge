@@ -79,8 +79,8 @@ pub fn icon_tile(icon: IconName) -> Div {
     let theme = Theme::current();
     view! {
         <div flex flex_none items_center justify_center size=28.0 rounded=Radius::Inner
-             bg={move || theme.get().accent.with_alpha(TINT_ALPHA)}>
-            {Icon::new(icon, Role::Accent)}
+             bg={move || theme.get().accent_ink.with_alpha(TINT_ALPHA)}>
+            {Icon::new(icon, Role::AccentInk)}
         </div>
     }
 }

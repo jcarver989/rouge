@@ -7,7 +7,7 @@ pub const HAIRLINE: f32 = 1.0;
 
 pub const BASE_SIZE: f32 = 4.0 * UNIT;
 
-pub const ROW_HEIGHT: f32 = 7.0 * UNIT;
+pub const ROW_HEIGHT: f32 = 8.0 * UNIT;
 pub const GROUP_HEIGHT: f32 = 8.0 * UNIT;
 pub const BAR_HEIGHT: f32 = 10.0 * UNIT;
 pub const ICON_BUTTON_SIZE: f32 = 6.0 * UNIT;
@@ -27,10 +27,9 @@ pub const GRID_MARGIN: Space = Space::X6;
 pub const DISABLED_OPACITY: f32 = 0.4;
 pub const TINT_ALPHA: f32 = 0.16;
 pub const PRESS_SCALE: f32 = 0.965;
-pub const GRAB_SCALE: f32 = 1.2;
+pub const GRAB_SCALE: f32 = 1.5;
 pub const POP_SCALE: f32 = 0.94;
 
-/// Inset that keeps a [`Radius::Inner`] row concentric inside a [`Radius::Floating`] panel.
 pub const FLOATING_INSET: f32 = Radii::DEFAULT.floating_inset();
 
 pub const CONTROL_PADDING_X_SMALL: f32 = Space::X2.px();
@@ -59,7 +58,7 @@ pub const CARD_WIDTH: f32 = 70.0 * UNIT;
 pub const PREVIEW_WIDTH: f32 = 120.0 * UNIT;
 pub const COMPLETION_WIDTH: f32 = 75.0 * UNIT;
 pub const RAIL_WIDTH: f32 = 2.0 * HAIRLINE;
-pub const COMPOSER_MIN_HEIGHT: f32 = 18.0 * UNIT;
+pub const COMPOSER_MIN_HEIGHT: f32 = 19.0 * UNIT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -116,8 +115,8 @@ pub enum Radius {
     Inner,
     /// Buttons, inputs, segmented controls and tooltips.
     Control,
-    /// Panels that float above the page: menus, popovers, pickers, modals and the composer.
-    Floating,
+    Panel,
+    Window,
     /// Circles and pills for dots, tracks, thumbs and round icon buttons. Never use it on something holding text.
     Full,
 }
@@ -126,35 +125,53 @@ pub enum Radius {
 pub struct Radii {
     pub inner: f32,
     pub control: f32,
-    pub floating: f32,
+    pub panel: f32,
+    pub window: f32,
 }
 
 impl Radii {
     pub const DEFAULT: Self = Self {
-        inner: 4.0,
-        control: 8.0,
-        floating: 12.0,
+        inner: 6.0,
+        control: 10.0,
+        panel: 16.0,
+        window: 22.0,
     };
 
     pub const SHARP: Self = Self {
         inner: 0.0,
         control: 0.0,
-        floating: 0.0,
+        panel: 0.0,
+        window: 0.0,
     };
 
     pub const fn px(self, radius: Radius) -> f32 {
         match radius {
             Radius::Inner => self.inner,
             Radius::Control => self.control,
-            Radius::Floating => self.floating,
+            Radius::Panel => self.panel,
+            Radius::Window => self.window,
             // Renderers clamp a radius to half the shorter side; finite so scaling it on the GPU can't overflow.
             Radius::Full => 1.0e6,
         }
     }
 
     pub const fn floating_inset(self) -> f32 {
-        let inset = self.floating - self.inner;
-        if inset > 0.0 { inset } else { 0.0 }
+        let inset = self.panel - self.control;
+        if inset > 0.0 {
+            (inset / UNIT) as u32 as f32 * UNIT
+        } else {
+            0.0
+        }
+    }
+
+    pub const fn control_at(self, height: f32) -> f32 {
+        if height < ROW_HEIGHT {
+            self.control * 0.8
+        } else if height > ROW_HEIGHT {
+            self.control * 1.4
+        } else {
+            self.control
+        }
     }
 }
 
@@ -165,6 +182,14 @@ impl Default for Radii {
 }
 
 impl Radius {
+    pub const ALL: [Radius; 5] = [
+        Radius::Inner,
+        Radius::Control,
+        Radius::Panel,
+        Radius::Window,
+        Radius::Full,
+    ];
+
     pub const fn px(self) -> f32 {
         Radii::DEFAULT.px(self)
     }
@@ -192,28 +217,88 @@ pub enum Pace {
     Gesture,
     Slide,
     Pop,
+    Stretch,
+    Ripple,
+    Pour,
+    PourLarge,
+    Still,
+    Drain,
+    DrainLarge,
+    Tide,
+    Slack,
+    Ebb,
 }
 
 impl Pace {
-    pub const fn spring(self) -> Spring {
+    pub const ALL: [Pace; 18] = [
+        Pace::Press,
+        Pace::Move,
+        Pace::Enter,
+        Pace::Exit,
+        Pace::Layout,
+        Pace::Gesture,
+        Pace::Slide,
+        Pace::Pop,
+        Pace::Stretch,
+        Pace::Ripple,
+        Pace::Pour,
+        Pace::PourLarge,
+        Pace::Still,
+        Pace::Drain,
+        Pace::DrainLarge,
+        Pace::Tide,
+        Pace::Slack,
+        Pace::Ebb,
+    ];
+
+    pub const fn timing(self) -> Timing {
         match self {
-            Pace::Press | Pace::Move | Pace::Enter => Spring::new(600.0, 40.0),
-            Pace::Exit => Spring::new(900.0, 60.0),
-            Pace::Layout => Spring::new(260.0, 32.0),
-            Pace::Gesture => Spring::new(320.0, 30.0),
-            Pace::Slide => Spring::new(320.0, 36.0),
-            Pace::Pop => Spring::new(520.0, 22.0),
+            Pace::Press | Pace::Move | Pace::Enter => spring(600.0, 40.0),
+            Pace::Exit => spring(900.0, 60.0),
+            Pace::Layout => spring(260.0, 32.0),
+            Pace::Gesture => spring(320.0, 30.0),
+            Pace::Slide => spring(320.0, 36.0),
+            Pace::Pop => spring(520.0, 22.0),
+            Pace::Stretch => tween(0.34, Ease::InOut),
+            Pace::Ripple => tween(1.0, Ease::Linear),
+            Pace::Pour | Pace::Still => tween(0.1, Ease::Linear),
+            Pace::PourLarge => tween(0.16, Ease::Linear),
+            Pace::Drain | Pace::Slack => tween(0.12, Ease::Linear),
+            Pace::DrainLarge => tween(0.18, Ease::Linear),
+            Pace::Tide => tween(0.24, Ease::cubic_bezier(0.18, 1.0, 0.32, 1.0)),
+            Pace::Ebb => tween(0.2, Ease::cubic_bezier(0.4, 0.0, 0.2, 1.0)),
         }
     }
+
+    pub(crate) const fn seconds(self) -> f32 {
+        match self.timing() {
+            Timing::Tween(tween) => tween.seconds(),
+            Timing::Spring(_) => panic!("a spring has no fixed length"),
+        }
+    }
+}
+
+const fn spring(stiffness: f32, damping: f32) -> Timing {
+    Timing::Spring(Spring::new(stiffness, damping))
+}
+
+const fn tween(seconds: f32, ease: Ease) -> Timing {
+    Timing::Tween(Tween::new(seconds).ease(ease))
 }
 
 impl From<Pace> for Timing {
     fn from(pace: Pace) -> Self {
         match MotionScale::current() {
-            MotionScale::Full => pace.spring().into(),
+            MotionScale::Full => pace.timing(),
             MotionScale::None => Tween::new(0.0).into(),
         }
     }
+}
+
+pub fn tension() -> LayoutTransition {
+    LayoutTransition::new(Pace::Move)
+        .size()
+        .trailing(Pace::Stretch)
 }
 
 impl PropFrom<Pace> for LayoutTransition {
