@@ -32,8 +32,24 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install Fontconfig and WebKitGTK development files
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwebkit2gtk-4.1-dev
+      - name: Resolve apt packages
+        id: apt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          apt-get install --print-uris -qq libfontconfig-dev libwebkit2gtk-4.1-dev > "$RUNNER_TEMP/apt-packages"
+          echo "key=apt-$(cut -d ' ' -f 2 "$RUNNER_TEMP/apt-packages" | sort | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache downloaded apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install apt packages
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install --yes -o Dir::Cache::Archives="$HOME/apt-archives" libfontconfig-dev libwebkit2gtk-4.1-dev
       - name: Install Vulkan software rendering
         if: github.job == 'test' && runner.os == 'Linux'
         run: sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
@@ -54,8 +70,24 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install Fontconfig and WebKitGTK development files
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwebkit2gtk-4.1-dev
+      - name: Resolve apt packages
+        id: apt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          apt-get install --print-uris -qq libfontconfig-dev libwebkit2gtk-4.1-dev > "$RUNNER_TEMP/apt-packages"
+          echo "key=apt-$(cut -d ' ' -f 2 "$RUNNER_TEMP/apt-packages" | sort | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache downloaded apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install apt packages
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install --yes -o Dir::Cache::Archives="$HOME/apt-archives" libfontconfig-dev libwebkit2gtk-4.1-dev
       - name: Install Vulkan software rendering
         if: github.job == 'test' && runner.os == 'Linux'
         run: sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
@@ -83,8 +115,24 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install Fontconfig and WebKitGTK development files
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwebkit2gtk-4.1-dev
+      - name: Resolve apt packages
+        id: apt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          apt-get install --print-uris -qq libfontconfig-dev libwebkit2gtk-4.1-dev > "$RUNNER_TEMP/apt-packages"
+          echo "key=apt-$(cut -d ' ' -f 2 "$RUNNER_TEMP/apt-packages" | sort | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache downloaded apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install apt packages
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install --yes -o Dir::Cache::Archives="$HOME/apt-archives" libfontconfig-dev libwebkit2gtk-4.1-dev
       - name: Install Vulkan software rendering
         if: github.job == 'test' && runner.os == 'Linux'
         run: sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
