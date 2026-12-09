@@ -1,7 +1,7 @@
 use rouge_core::access::Role as AccessRole;
 use rouge_core::testing::{TestResult, counter};
 use rouge_core::view;
-use rouge_core::{Point, Styled, View, div};
+use rouge_core::{Point, Styled, View, div, show};
 use rouge_markdown::{MentionSyntax, RichText};
 use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
@@ -328,6 +328,47 @@ fn a_docked_composer_keeps_its_extras_in_the_bar_and_a_read_only_one_explains_it
         ui.bounds_of("locked-input").is_none(),
         "a read-only composer has no input"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_autofocused_composer_takes_the_keyboard_when_it_mounts_with_the_caret_after_the_draft()
+-> TestResult {
+    let (editing, draft) = (
+        signal(false),
+        ComposerDraft::from_markdown(RichText::new(), "quiet piano")?,
+    );
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        let field = move || {
+            view! {
+                <div p=10.0>
+                    <composer draft=draft autofocus test_id="edit" w=360.0/>
+                </div>
+            }
+        };
+        show(move || editing.get(), field)
+    });
+    editing.set(true);
+    ui.run(0.3);
+    ui.type_text(" solo");
+    assert_eq!(draft.markdown(), "quiet piano solo");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_read_only_composer_ignores_autofocus() -> TestResult {
+    let draft = ComposerDraft::from_markdown(RichText::new(), "quiet piano")?;
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        view! {
+            <div p=10.0>
+                <composer draft=draft autofocus read_only="Locked" test_id="locked" w=360.0/>
+            </div>
+        }
+    });
+    ui.run(0.3);
+    ui.type_text(" solo");
+    assert!(ui.bounds_of("locked-input").is_none());
+    assert_eq!(draft.markdown(), "quiet piano");
     Ok(())
 }
 

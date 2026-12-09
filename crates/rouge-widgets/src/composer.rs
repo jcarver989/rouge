@@ -201,6 +201,7 @@ pub struct Composer {
     attached: Prop<bool>,
     material: Material,
     toolbar: bool,
+    autofocus: bool,
     chips: Option<AnyView>,
     leading: Vec<AnyView>,
     trailing: Vec<AnyView>,
@@ -221,6 +222,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         attached: Prop::Static(false),
         material: Material::SeaGlass,
         toolbar: false,
+        autofocus: false,
         chips: None,
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -256,6 +258,11 @@ impl Composer {
 
     pub fn toolbar(mut self) -> Self {
         self.toolbar = true;
+        self
+    }
+
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
         self
     }
 
@@ -468,7 +475,8 @@ impl View for Composer {
                 }
             })
             .when_some(self.placeholder, EditableDocument::access_label)
-            .when_some(id.part("input"), EditableDocument::test_id);
+            .when_some(id.part("input"), EditableDocument::test_id)
+            .when(self.autofocus, EditableDocument::autofocus);
         let field = scroll().w_full().max_h(FIELD_MAX_HEIGHT).child(field);
         let action = send_button(busy, empty, on_stop, launch, id.clone(), send);
         let formatting = signal(false);
