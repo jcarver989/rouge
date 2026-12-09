@@ -102,11 +102,17 @@ div()
 
 ### Brand shared widgets
 
-Install `UiStyle` inside the window's root view, before constructing its children. For example, `UiStyle { radii: Radii::SHARP, materials: Materials::Solid, ..UiStyle::default() }.provide()` gives shared panels square corners and opaque surfaces. Set `fonts.ui` and `fonts.code` to family names registered with `App::fonts`. The style is chosen at mount; the palette and a `floating_panel`’s emphasis remain reactive. Without a provider, widgets use the original rounded glass style and bundled font families.
+Shared widgets wear Aptos, a design system with two themes: Nisene, the green of a redwood creek, and Rio, the blue of the bay. Each has a light and a dark palette. A window wears Nisene and follows the system between light and dark. `scheme().set(Scheme::Rio)` changes the theme of the window and keeps following the system. For a palette of your own, `Scheme::Nisene.palette(Appearance::Dark)` gives one to change and pass to `Theme::provide` or `Theme::set`; the window then leaves it alone. `UiPalette::light()` and `UiPalette::dark()` are Nisene.
+
+Surfaces are a `Material`, ordered by how much of what is behind them shows through: `Shore` is the page, `Foam` is cards and dialogs, `SeaGlass` is menus, popovers and toasts, `Mist` is bars and controls, `Dew` is clear water that bends what is behind it, and `Deep` is the scrim behind a dialog. An `Elevation` is one of four shadows mixed from the theme's deep water: `Rest`, `Raised`, `Floating` and `Overlay`.
+
+Aptos is still at rest and behaves like water when you act. A press sends one ripple across a `button`, an `icon_button` or a `fab`, and `.ripple(false)` turns it off for one control. A menu, a popover and a dialog pour from where they open and drain away. A side pane, in a `split_view` or a `resizable_panel` with `.open(signal)`, pours the same way: clear water runs out from its side over the page, the page follows it, and the pane clouds in as the water stills. Closing drains it back. `MotionScale::None` turns all of it off. Sizes and spacing are multiples of 4 px; `mise run style-check` reports a literal that is not.
+
+Install `UiStyle` inside the window's root view, before constructing its children. For example, `UiStyle { radii: Radii::SHARP, materials: Materials::Solid, ..UiStyle::default() }.provide()` gives shared panels square corners and opaque surfaces. Set `fonts.ui`, `fonts.code` and `fonts.display` to family names registered with `App::fonts`. The style is chosen at mount; the palette and a `floating_panel`’s emphasis remain reactive. Without a provider, widgets use the rounded corners, the water materials and the bundled font families.
 
 ### Fonts and emoji
 
-`App::new()` registers Inter and Lilex, and Inter is the `system-ui` font. `App::fonts` adds more fonts. Each one is a `Font`, or bytes for a font you choose by family name:
+`App::new()` registers Inter, Inter Display and Lilex, and Inter is the `system-ui` font. `App::fonts` adds more fonts. Each one is a `Font`, or bytes for a font you choose by family name:
 
 ```rust
 App::new().fonts([
@@ -238,7 +244,7 @@ cargo run -p rouge-cli -- ui history
 
 ### Work on one component
 
-Add [`rouge-stories`](crates/rouge-stories/README.md) as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories and controls for their inputs; `--shots dir` and `--check` work without a window. Run `mise run stories` to see the stories of some Rouge widgets.
+Add [`rouge-stories`](crates/rouge-stories/README.md) as a development dependency and write a story for each state of a component. `Stories::run` opens a workbench window with the stories and controls for their inputs; `--shots dir` and `--check` work without a window. Run `mise run stories` to open the stories of every Rouge widget, the workbench for Rouge's design system ([`rouge-widgets-stories`](crates/rouge-widgets-stories/README.md)).
 
 ## Run the examples
 
@@ -255,7 +261,6 @@ mise run run smoke android   # connected arm64 Android device or emulator
 | Example | What it shows | Platforms |
 |---|---|---|
 | `todomvc` | A full TodoMVC app with routes and saved data | Desktop, web, iOS |
-| `gallery` | All of the widgets | Desktop, web, iOS |
 | `counter` | The counter | Desktop |
 | `glass` | Liquid glass | Desktop |
 | `effects` | Blur, masks, blend modes and a custom WGSL effect | Desktop |
@@ -266,7 +271,7 @@ mise run run smoke android   # connected arm64 Android device or emulator
 | `webview` | A thread of cards that embed live web pages | Desktop, web, iOS |
 | `smoke` | A form with two text fields, a sheet and a list, packaged by `rouge-framer` | Android |
 
-Use `mise tasks` to list workspace tasks, including the `platform:web:*`, `platform:ios:*`, and `platform:android:*` build and check tasks and the `perf:*` benchmark and profiling tasks. The web and iOS `build` tasks take Cargo example names (such as `component_gallery`); `mise run run` takes the IDs in the table above.
+Use `mise tasks` to list workspace tasks, including the `platform:web:*`, `platform:ios:*`, and `platform:android:*` build and check tasks and the `perf:*` benchmark and profiling tasks. The web and iOS `build` tasks take Cargo example names (such as `todomvc`); `mise run run` takes the IDs in the table above.
 
 ### In the browser
 
@@ -324,6 +329,7 @@ For most apps, use only the `rouge` crate. It exports all of the other crates.
 | `rouge-webview` | System web views placed by layout, behind the `webview` feature. |
 | `rouge-framer` | An opt-in Framer preset for packaging and publishing Rouge apps. |
 | `rouge-stories` | An opt-in workbench for components: stories in a window, and pictures and checks without one. |
+| `rouge-widgets-stories` | The stories of every widget in `rouge-widgets`. Not published. |
 
 `rouge-reactive`, `rouge-theme`, `rouge-markdown` and `rouge-syntax` do not need a GPU or a window. You can use them in other apps, for example in a terminal UI.
 

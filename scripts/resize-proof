@@ -2,7 +2,7 @@
 set -euo pipefail
 mode=${1:-bench}
 seconds=${2:-10}
-example=${3:-component_gallery}
+example=${3:-todomvc}
 if [[ $# -gt 3 || ! $mode =~ ^(bench|drag)$ || ! $seconds =~ ^[1-9][0-9]*$ || ! $example =~ ^[a-z0-9_]+$ ]]; then
     echo 'usage: scripts/resize-proof [bench|drag] [positive-seconds] [example]' >&2
     exit 2
