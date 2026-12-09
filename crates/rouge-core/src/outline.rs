@@ -232,19 +232,24 @@ impl Outline {
         let Some(window) = self.nodes.first().map(|node| node.bounds) else {
             return Vec::new();
         };
-        let (mut cut, mut scrolled) = (Vec::new(), None::<usize>);
+        let fits = |node: &OutlineNode| {
+            node.bounds.origin.x >= window.origin.x - FIT_SLACK
+                && node.bounds.max().x <= window.max().x + FIT_SLACK
+        };
+        let (mut cut, mut scrolled, mut clipped) = (Vec::new(), None::<usize>, None::<usize>);
         for node in &self.nodes[1..] {
-            if scrolled.is_some_and(|depth| node.depth <= depth) {
-                scrolled = None;
-            }
+            scrolled = scrolled.filter(|depth| node.depth > *depth);
+            clipped = clipped.filter(|depth| node.depth > *depth);
             let read = node.is_interactive() || node.role == Role::Label;
-            let outside = node.bounds.origin.x < window.origin.x - FIT_SLACK
-                || node.bounds.max().x > window.max().x + FIT_SLACK;
-            if node.visible && read && outside && scrolled.is_none() {
+            let shown = node.visible || clipped.is_none();
+            if read && shown && !fits(node) && scrolled.is_none() {
                 cut.push(format!("{} at {}", node.head(), node.bounds));
             }
-            if node.scroll.is_some() && scrolled.is_none() {
-                scrolled = Some(node.depth);
+            if node.scroll.is_some() {
+                scrolled = scrolled.or(Some(node.depth));
+            }
+            if fits(node) {
+                clipped = clipped.or(Some(node.depth));
             }
         }
         cut

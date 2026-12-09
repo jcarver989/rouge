@@ -45,6 +45,24 @@ fn an_outline_narrows_to_a_subtree_a_depth_the_interactive_or_the_visible() -> T
 }
 
 #[rouge_core::test]
+fn an_element_faded_to_nothing_hides_itself_and_its_children() -> TestResult {
+    let opacity = signal(0.0);
+    let mut ui = TestUi::new(move || {
+        div()
+            .size(20.0)
+            .opacity(move || opacity.get())
+            .test_id("bar")
+            .child(div().size(10.0).test_id("button"))
+    });
+    let shown = |ui: &TestUi, id: &str| ui.outline().find(id).is_some_and(|node| node.visible);
+    assert!(!shown(&ui, "bar") && !shown(&ui, "button"));
+    opacity.set(1.0);
+    ui.advance(0.0);
+    assert!(shown(&ui, "bar") && shown(&ui, "button"));
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_diff_reports_only_what_was_added_removed_or_changed() -> TestResult {
     let mut ui = counter();
     let before = ui.outline();
@@ -106,6 +124,27 @@ fn long_text_is_cut_to_keep_one_short_line_per_node() {
     assert_eq!(shown.lines().count(), 2);
     assert!(shown.contains("word …\""), "{shown}");
     assert!(format!("{:#}", ui.outline()).contains(&"word ".repeat(40)));
+}
+
+#[rouge_core::test]
+fn what_a_container_that_fits_clips_is_not_cut_off_but_what_the_window_hides_is() {
+    let ui = TestUiBuilder::default().size(240.0, 100.0).build(|| {
+        let page = |name: &str| text(name.to_owned()).flex_none().w(240.0).h(20.0);
+        let strip = div().flex().overflow_hidden().test_id("strip");
+        let loose = div().flex().child(page("Three")).child(page("Four"));
+        div()
+            .flex()
+            .col()
+            .child(strip.child(page("One")).child(page("Two")))
+            .child(loose)
+    });
+    let outline = ui.outline();
+    assert_eq!(outline.visible().nodes.len(), outline.nodes.len() - 2);
+    assert_eq!(outline.cut_off(), ["text \"Four\" at 240,20 240x20"]);
+    assert_eq!(
+        outline.within("strip").cut_off(),
+        ["text \"Two\" at 240,0 240x20"]
+    );
 }
 
 fn list(rows: usize) -> TestUi {
