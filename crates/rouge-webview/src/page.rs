@@ -151,7 +151,11 @@ impl WebPage {
         self.send(PageCommand::PostToScript(message.into()));
     }
 
-    pub(crate) fn attach(self, exclusive: bool, request: impl Fn() -> (Placement, Rect) + 'static) {
+    pub(crate) fn attach(
+        self,
+        group: Option<u64>,
+        request: impl Fn() -> (Placement, Rect) + 'static,
+    ) {
         let id = self.state.id();
         let mounts = self.with_inner(|inner| {
             inner
@@ -164,7 +168,7 @@ impl WebPage {
                 .mounts
         });
         if let Some(mounts) = mounts {
-            mounts.attach(id, exclusive, request);
+            mounts.attach(id, group, request);
         }
     }
 

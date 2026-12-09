@@ -6,6 +6,7 @@ use rouge_core::{
     AnyView, BuildCx, DelegateStyle, Div, FocusHandle, IntoProp, Prop, Rect, Size, Styled, View,
     anchor, component, device_scale, div, zoom,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
 
 type Fallback = Box<dyn FnOnce(WebViewError) -> AnyView>;
 
@@ -16,7 +17,7 @@ pub struct WebView {
     page_zoom: Prop<f32>,
     page_size: Option<Prop<Size>>,
     page_opacity: Prop<f32>,
-    exclusive: bool,
+    exclusive: Option<ExclusiveGroup>,
     fallback: Option<Fallback>,
 }
 
@@ -29,9 +30,17 @@ pub fn web_view(page: WebPage) -> WebView {
         page_zoom: Prop::Static(1.0),
         page_size: None,
         page_opacity: Prop::Static(1.0),
-        exclusive: false,
+        exclusive: None,
         fallback: None,
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExclusiveGroup(u64);
+
+pub fn exclusive_group() -> ExclusiveGroup {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    ExclusiveGroup(NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 impl WebView {
@@ -55,8 +64,8 @@ impl WebView {
         self
     }
 
-    pub fn exclusive(mut self) -> Self {
-        self.exclusive = true;
+    pub fn exclusive(mut self, group: ExclusiveGroup) -> Self {
+        self.exclusive = Some(group);
         self
     }
 
@@ -93,7 +102,7 @@ impl View for WebView {
         }
         let region = anchor();
         let (window_zoom, device_scale) = (zoom(), device_scale());
-        page.attach(self.exclusive, move || {
+        page.attach(self.exclusive.map(|group| group.0), move || {
             let opacity = self.page_opacity.get().clamp(0.0, 1.0);
             let region = region.paint_region();
             let mut placement = Placement::from_region(

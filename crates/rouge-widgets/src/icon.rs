@@ -110,6 +110,7 @@ icons! {
     Reply => Reply,
     RotateCw => RotateCw,
     Rows2 => Rows2,
+    Scan => Scan,
     Search => Search,
     Settings => Settings,
     Smile => FaceSlightlySmiling,

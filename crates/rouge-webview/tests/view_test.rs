@@ -7,7 +7,7 @@ use rouge_reactive::{Scope, Signal, memo, signal};
 use rouge_webview::testing::FakeEngine;
 use rouge_webview::{
     PageCommand, PageState, Placement, WebContent, WebPage, WebViewError, WebViewEvent,
-    WebViewOptions, web_page, web_view,
+    WebViewOptions, exclusive_group, web_page, web_view,
 };
 use std::rc::Rc;
 
@@ -276,10 +276,10 @@ fn an_exclusive_web_view_hides_the_other_pages_in_its_window() -> TestResult {
             <div size_full>
                 <web_view page={site()} w=300.0 h=200.0/>
                 <show when={move || covering.get()}>
-                    <web_view page={site()} exclusive absolute inset=0.0/>
+                    <web_view page={site()} exclusive={exclusive_group()} absolute inset=0.0/>
                 </show>
                 <show when={move || nested.get()}>
-                    <web_view page={site()} exclusive absolute w=500.0 h=400.0/>
+                    <web_view page={site()} exclusive={exclusive_group()} absolute w=500.0 h=400.0/>
                 </show>
             </div>
         };
@@ -303,6 +303,55 @@ fn an_exclusive_web_view_hides_the_other_pages_in_its_window() -> TestResult {
     assert_eq!(engine.placement(1), Some(front));
     assert_eq!(covered.get(), [front.clip]);
     covering.set(false);
+    ui.wait_for_idle()?;
+    assert!(placed(&engine)?.visible());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn web_views_exclusive_together_show_side_by_side_until_a_newer_one_covers_them() -> TestResult {
+    let together = signal(false);
+    let nested = signal(false);
+    let (engine, mut ui) = stage(move || {
+        let group = exclusive_group();
+        view! {
+            <div size_full>
+                <web_view page={site()} w=300.0 h=200.0/>
+                <show when={move || together.get()}>
+                    <div absolute inset=0.0 flex>
+                        <web_view page={site()} exclusive=group w=400.0 h=600.0/>
+                        <web_view page={site()} exclusive=group w=400.0 h=600.0/>
+                    </div>
+                </show>
+                <show when={move || nested.get()}>
+                    <web_view page={site()} exclusive={exclusive_group()} absolute w=500.0 h=400.0/>
+                </show>
+            </div>
+        }
+    })?;
+    together.set(true);
+    ui.wait_for_idle()?;
+    assert!(
+        !placed(&engine)?.visible(),
+        "the page outside the group shows"
+    );
+    let (left, right) = (
+        engine.placement(1).ok_or("the first of the group")?,
+        engine.placement(2).ok_or("the second of the group")?,
+    );
+    assert_eq!(left.frame, Rect::new(0.0, 0.0, 400.0, 600.0));
+    assert_eq!(right.frame, Rect::new(400.0, 0.0, 400.0, 600.0));
+    nested.set(true);
+    ui.wait_for_idle()?;
+    assert!(engine.placement(3).ok_or("nested page")?.visible());
+    for index in 1..3 {
+        assert!(!engine.placement(index).ok_or("covered")?.visible());
+    }
+    nested.set(false);
+    ui.wait_for_idle()?;
+    assert_eq!(engine.placement(1), Some(left));
+    assert_eq!(engine.placement(2), Some(right));
+    together.set(false);
     ui.wait_for_idle()?;
     assert!(placed(&engine)?.visible());
     Ok(())

@@ -235,14 +235,16 @@ fn said((user, words): &(bool, &str)) -> Message {
 mod webview {
     use crate::support::frame;
     use rouge::core::{Apply, Role, Styled, View, div, dynamic, text, view};
+    use rouge::reactive::memo;
     use rouge::webview::{WebContent, WebPage, web_page};
-    use rouge::widgets::tokens::{HAIRLINE, MODAL_WIDTH, Space};
-    use rouge::widgets::{Artboard, IconName, UiStyles, board, web_card};
+    use rouge::widgets::tokens::{MODAL_WIDTH, Space};
+    use rouge::widgets::{Artboard, Chromed, IconName, board, icon_button, web_card};
     use rouge_stories::{Controls, Stories};
 
     pub(super) fn stories(stories: Stories) -> Stories {
         stories
             .story("Content/Board", board_playground)
+            .states(["footer"])
             .story("Content/Web card", web_card_playground)
             .states(["awake", "footer"])
     }
@@ -259,25 +261,36 @@ mod webview {
     fn board_playground(controls: Controls) -> impl View {
         let count = controls.number("artboards", 3.0, 1.0..=6.0);
         let selected = controls.number("selected", 1.0, 0.0..=6.0);
+        let name = controls.text("name", "checkout");
+        let tag = controls.text("tag", "v3");
+        let icon = controls.choice("icon", ICONS, IconName::Globe);
+        let footer = controls.bool("footer", false);
+        let share = controls.action("share");
         let pages: Vec<WebPage> = SCREENS
             .iter()
             .map(|(_, name, line)| web_page(WebContent::html(screen(name, line))))
             .collect();
-        let artboards = move || {
+        let artboards = memo(move || {
             let count = count.get().round() as usize;
             let selected = selected.get().round() as usize;
             artboards(&pages[..count], selected)
-        };
+        });
+        let board = dynamic(move || {
+            board(move || artboards.get(), name.get())
+                .icon(icon.get())
+                .tag(tag)
+                .action(move || {
+                    view! { <icon_button icon=IconName::Forward label="Share" on_click=share test_id="board-share"/> }
+                })
+                .test_id("board")
+                .size_full()
+                .when(footer.get(), |board| {
+                    board.footer(|| text("Drag to pan, pinch or scroll with Ctrl to zoom, click a page to use it."))
+                })
+        });
         view! {
-            <div flex col size_full>
-                <div flex col flex_none gap=Space::X1 px=Space::X4 py=Space::X3 bg=Role::Chrome
-                     border_b=HAIRLINE border_color=Role::BorderSubtle>
-                    <text title primary>"Checkout review"</text>
-                    <text small muted>"Drag to pan, pinch or scroll with Ctrl to zoom, click a page to use it."</text>
-                </div>
-                <div flex col flex_1 min_h=0.0 access_hidden=true>
-                    <board artboards=artboards test_id="board" size_full/>
-                </div>
+            <div flex col size_full p=Space::X4 bg=Role::Canvas access_hidden=true>
+                {board}
             </div>
         }
     }

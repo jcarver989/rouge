@@ -8,7 +8,7 @@ type Request = Memo<(Placement, Rect)>;
 
 struct Mount {
     page: u64,
-    exclusive: bool,
+    group: Option<u64>,
     request: Request,
 }
 
@@ -27,14 +27,14 @@ impl Mounts {
     pub(crate) fn attach(
         self,
         page: u64,
-        exclusive: bool,
+        group: Option<u64>,
         request: impl Fn() -> (Placement, Rect) + 'static,
     ) {
         let request = memo(request);
         self.0.update(|mounts| {
             mounts.push(Mount {
                 page,
-                exclusive,
+                group,
                 request,
             });
         });
@@ -46,12 +46,11 @@ impl Mounts {
 
     fn winner(self, page: u64) -> Option<Request> {
         self.0.with(|mounts| {
+            let group = mounts.iter().rev().find_map(|mount| mount.group);
             mounts
                 .iter()
                 .rev()
-                .find(|mount| mount.exclusive)
-                .or_else(|| mounts.iter().rev().find(|mount| mount.page == page))
-                .filter(|mount| mount.page == page)
+                .find(|mount| mount.page == page && (group.is_none() || mount.group == group))
                 .map(|mount| mount.request)
         })
     }

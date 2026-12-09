@@ -8,7 +8,7 @@ use rouge_webview::testing::FakeEngine;
 use rouge_webview::{PageCommand, WebContent, WebPage, WebViewError, WebViewEvent, web_page};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::MotionScale;
-use rouge_widgets::web_card;
+use rouge_widgets::{Chromed, web_card};
 
 const PRICING_HTML: &str = "<h1>Pricing</h1>";
 

@@ -40,6 +40,8 @@ mod menu_bar;
 mod nav_bar;
 mod nav_stack;
 mod number_field;
+#[cfg(feature = "webview")]
+mod page_chrome;
 mod pager;
 mod picker;
 mod popover;
@@ -125,6 +127,8 @@ pub use menu_bar::menu_bar;
 pub use nav_bar::{NavBar, nav_bar};
 pub use nav_stack::{NavParams, NavStack, nav_stack};
 pub use number_field::{NumberField, number_field};
+#[cfg(feature = "webview")]
+pub use page_chrome::{Chromed, PageChrome};
 pub use pager::{Pager, page_dots, pager};
 pub use picker::{
     PickerItem, PickerList, PickerMarker, Preview, SearchPicker, SearchPickerEvent,
