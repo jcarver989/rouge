@@ -43,29 +43,12 @@ fn edited_scroll_content_matches_a_fresh_frame() -> TestResult {
 
 #[rouge_core::test]
 fn cached_rows_match_a_fresh_frame_after_any_edit() -> TestResult {
-    let ids = signal(Vec::<u32>::new());
-    let tall = signal(0u32);
-    for wrapped in [false, true] {
-        ids.set((0..70).collect());
-        tall.set(0);
-        let mut ui = grid(ids, tall, wrapped);
-        let (mut random, mut next) = (Random(11), 1000);
-        for step in 0..120 {
-            ids.update(|ids| edit(ids, &mut next, &mut random));
-            if random.below(3) == 0 {
-                let pick = random.below(ids.with_untracked(Vec::len).max(1));
-                tall.set(ids.with_untracked(|ids| ids.get(pick).copied().unwrap_or(0)));
-            }
-            ui.advance(0.0);
-            let mut fresh = grid(ids, tall, wrapped);
-            assert!(
-                ui.render()?.pixels == fresh.render()?.pixels,
-                "step {step}, wrapped={wrapped}, {:?}",
-                ids.get_untracked()
-            );
-        }
-    }
-    Ok(())
+    cached_rows_match_fresh_frames(false)
+}
+
+#[rouge_core::test]
+fn cached_rows_in_a_wrapper_match_a_fresh_frame_after_any_edit() -> TestResult {
+    cached_rows_match_fresh_frames(true)
 }
 
 #[rouge_core::test]
@@ -367,6 +350,28 @@ fn column(heights: Signal<Vec<(u32, f32)>>) -> TestUi {
             );
             div().size_full().child(rows)
         })
+}
+
+fn cached_rows_match_fresh_frames(wrapped: bool) -> TestResult {
+    let ids = signal((0..70).collect::<Vec<u32>>());
+    let tall = signal(0u32);
+    let mut ui = grid(ids, tall, wrapped);
+    let (mut random, mut next) = (Random(11), 1000);
+    for step in 0..120 {
+        ids.update(|ids| edit(ids, &mut next, &mut random));
+        if random.below(3) == 0 {
+            let pick = random.below(ids.with_untracked(Vec::len).max(1));
+            tall.set(ids.with_untracked(|ids| ids.get(pick).copied().unwrap_or(0)));
+        }
+        ui.advance(0.0);
+        let mut fresh = grid(ids, tall, wrapped);
+        assert!(
+            ui.render()?.pixels == fresh.render()?.pixels,
+            "step {step}, {:?}",
+            ids.get_untracked()
+        );
+    }
+    Ok(())
 }
 
 fn paints_like_a_fresh_frame(
