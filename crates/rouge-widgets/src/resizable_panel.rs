@@ -2,11 +2,11 @@ use crate::components::{IconButton, icon_button};
 use crate::effects::Tide;
 use crate::icon::IconName;
 use crate::tokens::MotionScale;
-use rouge_core::Role;
+use rouge_core::Ink;
 use rouge_core::component;
 use rouge_core::{
-    AnyView, BuildCx, Container, Cursor, DelegateStyle, Div, DragPhase, Fill, IntoProp, Length,
-    Prop, Styled, Theme, View, anchor, div, motion, overlay,
+    AnyView, BuildCx, Container, Cursor, DelegateStyle, Div, DragPhase, IntoProp, Length, Prop,
+    Styled, Theme, View, anchor, div, motion, overlay,
 };
 use rouge_reactive::{Memo, Signal, effect, memo, signal};
 use std::cell::Cell;
@@ -58,7 +58,7 @@ impl ResizablePanel {
         self
     }
 
-    pub fn divider_color<T>(mut self, color: impl IntoProp<Fill, T>) -> Self {
+    pub fn divider_color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
         self.sizing.divider_color = Some(color.into_prop());
         self
     }
@@ -171,7 +171,7 @@ pub(crate) struct Sizing {
     min: f32,
     max: f32,
     reset: f32,
-    divider_color: Option<Prop<Fill>>,
+    divider_color: Option<Prop<Ink>>,
     on_reset: Option<Rc<dyn Fn()>>,
     on_resize: Option<Rc<dyn Fn(f32)>>,
 }
@@ -271,12 +271,12 @@ pub fn panel_toggle(side: Side, open: Signal<bool>, name: &str) -> IconButton {
         .on_click(move || open.toggle())
 }
 
-fn divider(side: Side, color: Option<Prop<Fill>>, engaged: Memo<bool>) -> Div {
+fn divider(side: Side, color: Option<Prop<Ink>>, engaged: Memo<bool>) -> Div {
     let theme = Theme::current();
-    let resting = color.unwrap_or_else(|| Role::Border.into_prop());
+    let resting = color.unwrap_or_else(|| Ink::Border.into_prop());
     let line = pin_to_edge(div().absolute(), side).border_color(move || {
         if engaged.get() {
-            Fill::Color(theme.get().accent_ink.with_alpha(ACTIVE_DIVIDER_ALPHA))
+            Ink::Color(theme.get().accent_ink.with_alpha(ACTIVE_DIVIDER_ALPHA))
         } else {
             resting.get()
         }

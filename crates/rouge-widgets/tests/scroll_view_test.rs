@@ -2,8 +2,8 @@ use crate::common::builder;
 use rouge_core::testing::{TestError, TestResult, TestUi, WHITE, assert_near};
 use rouge_core::view;
 use rouge_core::{
-    Color, InputKind, Point, PointerButton, Role, Scrollable, Styled, UiPalette, Wake, div, scroll,
-    scroll_handle, text, virtual_list,
+    Color, Ground, InputKind, Point, PointerButton, Scrollable, Styled, UiPalette, Wake, div,
+    scroll, scroll_handle, text, virtual_list,
 };
 use rouge_reactive::{Runtime, keyed_list, signal};
 use rouge_widgets::testing::component_test;
@@ -247,7 +247,7 @@ fn flinging_a_refreshable_scroll_view_leaves_the_ui_thread_asleep() -> TestResul
 fn an_edge_fade_veils_its_content_in_the_ground_it_sits_on() -> TestResult {
     let mut ui = component_test().size(100.0, 100.0).build(|| {
         view! {
-            <edge_fade top={Fade::new(10.0, 30.0)} bottom={Fade::new(0.0, 20.0)} ground=Role::Chrome size_full>
+            <edge_fade top={Fade::new(10.0, 30.0)} bottom={Fade::new(0.0, 20.0)} ground=Ground::Chrome size_full>
                 <div size_full bg=0x000000/>
             </edge_fade>
         }

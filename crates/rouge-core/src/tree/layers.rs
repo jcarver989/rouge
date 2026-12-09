@@ -93,11 +93,11 @@ impl Tree {
     }
 
     fn backing_of(&self, id: ElementId, style: &Style) -> (Color, Corners) {
-        let palette = self.palette_at(id);
+        let backdrop = self.backdrop_at(id);
         (
             style
                 .background
-                .map_or(Color::TRANSPARENT, |fill| fill.resolve(&palette)),
+                .map_or(Color::TRANSPARENT, |fill| backdrop.fill(fill)),
             style.corner_radii,
         )
     }

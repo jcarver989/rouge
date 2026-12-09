@@ -8,8 +8,9 @@ use crate::tokens::{
 use rouge_core::component;
 use rouge_core::view;
 use rouge_core::{
-    BuildCx, DelegateStyle, Div, DragPhase, Link, Mask, Point, PointerButton, PointerEvent, Role,
-    ScrollExtent, ScrollHandle, Scrollable, Styled, Theme, View, div, dynamic, scroll_handle, show,
+    BuildCx, DelegateStyle, Div, DragPhase, Ground, Ink, Link, Mask, Point, PointerButton,
+    PointerEvent, ScrollExtent, ScrollHandle, Scrollable, Styled, Theme, View, div, dynamic,
+    scroll_handle, show,
 };
 use rouge_reactive::{Signal, effect, memo, untrack};
 use std::cell::Cell;
@@ -30,10 +31,10 @@ impl Fade {
 pub fn edge_fade(
     #[prop(default)] top: Fade,
     #[prop(default)] bottom: Fade,
-    ground: Option<Role>,
+    ground: Option<Ground>,
     children: impl View,
 ) -> Div {
-    let ground = ground.unwrap_or(Role::Canvas);
+    let ground = ground.unwrap_or(Ground::Canvas);
     let veil = |fade: Fade, from: f32| {
         let reach = fade.clear + fade.reach;
         let ramp = Mask::linear_gradient(Point::new(0.0, from), Point::new(0.0, 1.0 - from))
@@ -158,7 +159,7 @@ fn refresher(handle: ScrollHandle, refreshing: Signal<bool>) -> impl View {
                         .test_id("refresh-spinner")
                         .into_any()
                 } else {
-                    Icon::new(IconName::ArrowDown, Role::TextMuted).into_any()
+                    Icon::new(IconName::ArrowDown, Ink::Muted).into_any()
                 }}
             </dynamic>
         };

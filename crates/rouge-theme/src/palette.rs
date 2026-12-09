@@ -158,9 +158,9 @@ impl ModalSize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SemanticStyle<T = Rgba> {
+pub struct SemanticStyle<T = Rgba, U = T> {
     pub foreground: T,
-    pub background: Option<T>,
+    pub background: Option<U>,
     pub emphasized: bool,
 }
 

@@ -3,8 +3,8 @@ use crate::typography::UiStyles;
 use crate::util::{FieldLabel, Invalid, TestId};
 use rouge_core::view;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Fill, IntoProp, Prop, Role, StyleDelta, Styled, View,
-    component, div, show, text,
+    AnyView, BuildCx, DelegateStyle, Ink, IntoProp, Prop, StyleDelta, Styled, View, component, div,
+    show, text,
 };
 use rouge_reactive::memo;
 
@@ -62,11 +62,11 @@ impl View for Field {
                     let note = view! {
                         <text small
                              color={move || {
-                                 Fill::Role(if invalid.get() {
-                                     Role::Destructive
+                                 if invalid.get() {
+                                     Ink::Destructive
                                  } else {
-                                     Role::TextMuted
-                                 })
+                                     Ink::Muted
+                                 }
                              }}>
                             {move || error.get().unwrap_or_else(|| hint.clone())}
                         </text>
@@ -77,7 +77,7 @@ impl View for Field {
         };
         let root = view! {
             <div flex col gap=Space::X1>
-                <text label color=Role::Text>{self.label.clone()}</text>
+                <text label color=Ink::Text>{self.label.clone()}</text>
                 <div provide=Invalid(invalid) provide=FieldLabel(self.label)>{self.control}</div>
                 {note}
             </div>

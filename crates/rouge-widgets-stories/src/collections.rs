@@ -2,7 +2,7 @@ use crate::fixtures::{Length, PEOPLE, TRACKS, Track, landscape, portrait};
 use crate::support::frame;
 use rouge::core::access::Role as AccessRole;
 use rouge::core::{
-    AnyView, Apply, Div, ImageSource, Role, Styled, Text, View, div, dynamic, text, view,
+    AnyView, Apply, Div, Ground, ImageSource, Ink, Styled, Text, View, div, dynamic, text, view,
 };
 use rouge::reactive::{Callback, KeyedList, Signal, effect, keyed_list, signal, watch};
 use rouge::widgets::tokens::{
@@ -270,7 +270,7 @@ fn list_row_playground(controls: Controls) -> impl View {
             .child(text(title.get().of("Glasswork")).body().truncate())
             .when(detail.get(), |row| row.detail("4:12 · Soft Machinery"))
             .when(leading.get(), |row| {
-                row.leading(Icon::new(IconName::AudioLines, Role::TextSecondary))
+                row.leading(Icon::new(IconName::AudioLines, Ink::Secondary))
             })
             .when(trailing.get(), |row| {
                 row.trailing(muted_text("4:12".to_owned()))
@@ -539,7 +539,7 @@ fn task_row(task: &'static str, grip: impl View) -> Div {
 }
 
 fn grip() -> Icon {
-    Icon::new(IconName::ChevronsUpDown, Role::TextMuted).size(ICON_SIZE_SMALL)
+    Icon::new(IconName::ChevronsUpDown, Ink::Muted).size(ICON_SIZE_SMALL)
 }
 
 fn surface() -> Div {
@@ -548,9 +548,9 @@ fn surface() -> Div {
         .col()
         .p(Space::X1)
         .rounded(Radius::Control)
-        .bg(Role::Elevated)
+        .bg(Ground::Elevated)
         .border(1.0)
-        .border_color(Role::BorderSubtle)
+        .border_color(Ink::BorderSubtle)
 }
 
 fn tree_playground(controls: Controls) -> impl View {

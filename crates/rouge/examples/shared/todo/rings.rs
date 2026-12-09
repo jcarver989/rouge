@@ -28,7 +28,7 @@ pub(crate) fn ring_field(todos: Todos, touch: Stored<Touch>, card: Anchor) -> im
         }
     };
     view! {
-        <div absolute inset=0.0 pass_through overflow_hidden bg=Role::Canvas>
+        <div absolute inset=0.0 pass_through overflow_hidden bg=Ground::Canvas>
             <div absolute inset=0.0 flex justify_center px=Space::X4 effect=reading transition=Pace::Layout>
                 <div relative w_full max_w=CARD_WIDTH h_full>
                     <each items=order key={|id| *id} let:id
@@ -60,16 +60,16 @@ fn ring(todos: Todos, order: Memo<Vec<u64>>, id: u64) -> impl View {
     };
     let echoes = [1.0, 2.0, 3.0].map(|step| {
         view! {
-            <div absolute inset={step * RING_ECHO} rounded=Radius::Full border=HAIRLINE border_color=Role::Border/>
+            <div absolute inset={step * RING_ECHO} rounded=Radius::Full border=HAIRLINE border_color=Ink::Border/>
         }
     });
     view! {
         <div absolute left={move || -(RING_ORIGIN.x + radius())} bottom={move || -(RING_ORIGIN.y + radius())}
              size={move || 2.0 * radius()} layout_transition={LayoutTransition::new(Pace::Layout).size()}>
             {..echoes}
-            <div absolute inset=0.0 rounded=Radius::Full border=HAIRLINE border_color=Role::TextSecondary
+            <div absolute inset=0.0 rounded=Radius::Full border=HAIRLINE border_color=Ink::Secondary
                  opacity={done.pick(0.0, RING_GRAPHITE)} transition=Pace::Layout/>
-            <div absolute inset=0.0 rounded=Radius::Full border=RING_INK border_color=Role::AccentInk
+            <div absolute inset=0.0 rounded=Radius::Full border=RING_INK border_color=Ink::Accent
                  opacity={done.pick(1.0, 0.0)} transition=Pace::Layout/>
         </div>
     }

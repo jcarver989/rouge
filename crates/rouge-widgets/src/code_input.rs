@@ -2,7 +2,7 @@ use crate::tokens::{BAR_HEIGHT, GROUP_HEIGHT, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, control_edge, field_name};
 use rouge_core::{
-    BuildCx, Color, Cursor, DelegateStyle, Role, StyleDelta, Styled, View, component, div,
+    BuildCx, Color, Cursor, DelegateStyle, Ground, StyleDelta, Styled, View, component, div,
     editable, focus_handle, text, view,
 };
 use rouge_reactive::{Callback, Signal, effect};
@@ -64,7 +64,7 @@ impl View for CodeInput {
             };
             view! {
                 <div test_id?={id.part(format_args!("cell-{index}"))} access_hidden=true flex flex_none items_center justify_center w=GROUP_HEIGHT h=BAR_HEIGHT border=1.0
-                     rounded=Radius::Control bg=Role::Elevated border_color={control_edge(active)}
+                     rounded=Radius::Control bg=Ground::Elevated border_color={control_edge(active)}
                      translate_y={move || if active() { LIFT } else { 0.0 }} transition=Pace::Press>
                     <text code primary no_wrap>{symbol}</text>
                 </div>

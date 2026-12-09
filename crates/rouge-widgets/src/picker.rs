@@ -11,13 +11,13 @@ use crate::{
     util::{Slotted, Spot, TestId},
 };
 pub use fuzzy::fuzzy_filter;
-use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, BuildCx, Color, DelegateStyle, Div, Fill, IntoProp, Key, Length, Prop, ScrollHandle,
+    AnyView, BuildCx, Color, DelegateStyle, Div, IntoProp, Key, Length, Prop, ScrollHandle,
     Scrollable, StyleDelta, Styled, View, VirtualItems, VirtualSource, component, div, dynamic,
     editable, pct, px, scroll, show, text, view, virtual_list, virtual_list_handle,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
 use rouge_theme::SelectionState;
 use state::{PickerRow, PickerState};
@@ -35,7 +35,7 @@ impl View for PickerMarker {
         match self {
             PickerMarker::Dot(color) => view! { <div size=MARKER_SIZE rounded=tokens::Radius::Full bg=color/> },
             PickerMarker::Pending => view! {
-                <div size=MARKER_SIZE rounded=tokens::Radius::Full border=1.0 border_color=Role::TextMuted/>
+                <div size=MARKER_SIZE rounded=tokens::Radius::Full border=1.0 border_color=Ink::Muted/>
             },
         }
         .build(cx);
@@ -311,23 +311,17 @@ fn entry(
     } else {
         SelectionState::None
     };
-    let selection = memo(move || {
-        if highlighted() {
-            SelectionState::Selected
-        } else {
-            SelectionState::None
-        }
-    });
-    spot.track(view! { <div/> }, move || {
-        selection.get() == SelectionState::Selected
-    })
-    .on_pointer_move(move |_| {
-        if !disabled {
-            hover.call();
-        }
-    })
-    .child(item_row(item, columns, state, selection, choose))
-    .into_any()
+    let on = memo(highlighted);
+    spot.track(view! { <div/> }, move || on.get())
+        .on_pointer_move(move |_| {
+            if !disabled {
+                hover.call();
+            }
+        })
+        .selected(|style| style.ground(Ground::Accent))
+        .is_selected(move || on.get())
+        .child(item_row(item, columns, state, choose))
+        .into_any()
 }
 
 fn pointer_led(
@@ -361,18 +355,8 @@ fn item_row(
     item: &PickerItem,
     columns: &Columns,
     state: SelectionState,
-    selection: Memo<SelectionState>,
     on_click: Callback,
 ) -> ListRow {
-    let ink = move |role: Role| {
-        move || {
-            Fill::Role(if selection.get() == SelectionState::Selected {
-                Role::AccentForeground
-            } else {
-                role
-            })
-        }
-    };
     let slot =
         || view! { <div flex_none size=tokens::ICON_SIZE flex items_center justify_center/> };
     let marker = columns.marker.then(|| {
@@ -381,7 +365,7 @@ fn item_row(
             .child(item.marker)
     });
     let prefix = columns.prefix.as_deref().map(|widest| {
-        let code = |value: &str| view! { <text code color={ink(Role::TextMuted)} no_wrap>{value.to_owned()}</text> };
+        let code = |value: &str| view! { <text code color=Ink::Muted no_wrap>{value.to_owned()}</text> };
         view! {
             <div relative flex_none>
                 <div opacity=0.0 pass_through>{code(widest)}</div>
@@ -392,13 +376,13 @@ fn item_row(
     let subtitle = item.subtitle.as_deref().map(|subtitle| {
         view! {
             <div test_id={format!("{}-subtitle", item.id)}>
-                <text small color={ink(Role::TextMuted)} no_wrap>{subtitle.to_owned()}</text>
+                <text small color=Ink::Muted no_wrap>{subtitle.to_owned()}</text>
             </div>
         }
     });
     let details = (!item.details.is_empty()).then(|| {
         let details = item.details.iter().map(|detail| {
-            view! { <text caption color={ink(Role::TextMuted)} no_wrap>{detail.clone()}</text> }
+            view! { <text caption color=Ink::Muted no_wrap>{detail.clone()}</text> }
         });
         view! { <div flex items_center gap=Space::X2>{..details}</div> }
     });
@@ -410,7 +394,7 @@ fn item_row(
     });
     let glyph = item
         .icon
-        .map(|icon| Icon::new(icon, ink(Role::TextSecondary)).into_any());
+        .map(|icon| Icon::new(icon, Ink::Secondary).into_any());
     let leading = match (columns.avatar, face.or(glyph)) {
         (true, content) => Some(
             view! {
@@ -423,7 +407,7 @@ fn item_row(
     let check = columns.checked.then(|| {
         let icon = item
             .checked
-            .then(|| Icon::new(IconName::Check, ink(Role::AccentInk)).size(12.0));
+            .then(|| Icon::new(IconName::Check, Ink::Accent).size(12.0));
         slot().test_id(format!("{}-check", item.id)).child(icon)
     });
     view! {
@@ -433,7 +417,7 @@ fn item_row(
             {prefix}
             <div flex col flex_1 min_w=0.0 overflow_hidden when:py=(subtitle.is_some(), 4.0)>
                 <div test_id={format!("{}-label", item.id)}>
-                    <text body color={ink(Role::Text)} no_wrap>{item.label.clone()}</text>
+                    <text body color=Ink::Text no_wrap>{item.label.clone()}</text>
                 </div>
                 {subtitle}
             </div>
@@ -710,7 +694,7 @@ fn search_root(
             {searchable.map(|hint| view! { <query_input hint handle/> })}
             {list}
             <show when={move || status.with(Option::is_some)}>
-                <text caption color=Role::Warning>{move || status.get().unwrap_or_default()}</text>
+                <text caption color=Ink::Warning>{move || status.get().unwrap_or_default()}</text>
             </show>
             {footer}
         </div>
@@ -727,7 +711,7 @@ fn with_preview(
     view! {
         <div flex row flex_1 min_h=0.0>
             <div flex_none w=tokens::PICKER_PREVIEW_LIST_WIDTH max_w=pct(50.0) min_h=0.0 pr=Space::X2 border_r=1.0
-                 border_color=Role::BorderSubtle flex col>
+                 border_color=Ink::BorderSubtle flex col>
                 {children}
             </div>
             <div test_id?=id flex_1 min_w=0.0 min_h=0.0 flex col>
@@ -743,8 +727,8 @@ fn query_input(hint: String, handle: SearchPickerHandle) -> impl View {
     view! {
         <div h=tokens::GROUP_HEIGHT px=Space::X2 flex items_center material=Material::Shore rounded=tokens::Radius::Inner>
             <editable value=query test_id="picker-query" access_label={hint.clone()} autofocus body
-                      color=Role::Text w_full
-                      placeholder=(hint, Role::TextMuted) on_submit={move |_| handle.choose()}/>
+                      color=Ink::Text w_full
+                      placeholder=(hint, Ink::Muted) on_submit={move |_| handle.choose()}/>
         </div>
     }
 }

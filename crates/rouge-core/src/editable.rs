@@ -3,7 +3,7 @@ use crate::control::each;
 use crate::event::{Cursor, FocusEvent, ImeEvent, Key, KeyConvention, KeyEvent, PointerButton};
 use crate::focus::FocusHandle;
 use crate::prop::IntoProp;
-use crate::theme::Fill;
+use crate::theme::Ink;
 
 use crate::text::{Movement, SpanStyle, TextWrap};
 use crate::tree::InputHints as Hints;
@@ -276,7 +276,7 @@ impl Editable {
     pub fn placeholder<U, V>(
         mut self,
         placeholder: impl IntoProp<String, U>,
-        color: impl IntoProp<Fill, V>,
+        color: impl IntoProp<Ink, V>,
     ) -> Self {
         self.div = Text(self.div)
             .text_prop(placeholder, TextOp::Placeholder)
@@ -294,7 +294,7 @@ impl Editable {
         Styled::text_size(self, size)
     }
 
-    pub fn color<U>(self, color: impl IntoProp<Fill, U>) -> Self {
+    pub fn color<U>(self, color: impl IntoProp<Ink, U>) -> Self {
         Styled::text_color(self, color)
     }
 

@@ -37,9 +37,9 @@ fn playground(editor: Editor, view: ViewId) -> impl View {
         .flex_1()
         .min_h(0.0);
     view! {
-        <div size_full flex col bg=Role::Canvas>
-            <div flex flex_none col px=Space::X4 py=Space::X2 bg=Role::Chrome
-                 border_b=HAIRLINE border_color=Role::BorderSubtle>
+        <div size_full flex col bg=Ground::Canvas>
+            <div flex flex_none col px=Space::X4 py=Space::X2 bg=Ground::Chrome
+                 border_b=HAIRLINE border_color=Ink::BorderSubtle>
                 <text primary>"code_editor.rs"</text>
                 <text small muted>"Rust scratch buffer · Click to edit. Changes aren't saved."</text>
             </div>

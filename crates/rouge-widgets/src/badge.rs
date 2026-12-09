@@ -2,8 +2,8 @@ use crate::tokens::{BADGE_HEIGHT, COUNT_HEIGHT, Radius, Space, TINT_ALPHA, UNREA
 use crate::typography::UiStyles;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    BuildCx, DelegateStyle, Div, IntoProp, Prop, Role, StyleDelta, Styled, Theme, View, component,
-    div, text, view,
+    BuildCx, DelegateStyle, Div, Fill, Ground, Ink, IntoProp, Prop, StyleDelta, Styled, Theme,
+    View, component, div, text, view,
 };
 use rouge_theme::NoticeTone;
 
@@ -13,7 +13,7 @@ pub fn badge(#[prop(into)] children: String, tone: NoticeTone) -> Div {
     let ink = move || Theme::notice_style(tone).foreground;
     view! {
         <div flex flex_none items_center gap=Space::X1 h=BADGE_HEIGHT px=Space::X2 rounded=Radius::Full
-             text_color=ink bg={move || theme.resolve(ink()).with_alpha(TINT_ALPHA)}>
+             text_color=ink bg={move || theme.resolve(Fill::Ink(ink())).with_alpha(TINT_ALPHA)}>
             <div flex_none size=Space::X1 rounded=Radius::Full bg=ink/>
             <text caption_strong no_wrap>{children}</text>
         </div>
@@ -23,7 +23,7 @@ pub fn badge(#[prop(into)] children: String, tone: NoticeTone) -> Div {
 #[component]
 pub fn unread_dot() -> Div {
     view! {
-        <div flex_none size=UNREAD_DOT_SIZE rounded=Radius::Full bg=Role::AccentInk
+        <div flex_none size=UNREAD_DOT_SIZE rounded=Radius::Full bg=Ink::Accent
              role=AccessRole::Image access_label="Unread"/>
     }
 }
@@ -60,9 +60,9 @@ impl View for CountBadge {
     fn build(self, cx: &mut BuildCx<'_>) {
         let count = self.count;
         let (fill, ink) = if self.quiet {
-            (Role::SurfaceSelected, Role::TextSecondary)
+            (Ground::SurfaceSelected, Ink::Secondary)
         } else {
-            (Role::Accent, Role::AccentForeground)
+            (Ground::Accent, Ink::Text)
         };
         let root = view! {
             <div flex flex_none items_center justify_center min_w=COUNT_HEIGHT h=COUNT_HEIGHT px=Space::X1

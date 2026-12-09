@@ -1,6 +1,6 @@
 use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, HAIRLINE, Space};
 use crate::util::{entry, entry_frame};
-use rouge_core::Role;
+use rouge_core::Ink;
 use rouge_core::{
     Apply, BuildCx, DelegateStyle, Editable, InputHints, StyleDelta, Styled, View, component, div,
     focus_handle, view,
@@ -120,7 +120,7 @@ impl View for TextInput {
         .when(multiline, Editable::multiline)
         .when(autofocus, Editable::autofocus)
         .when_some(placeholder, |field, hint| {
-            field.placeholder(hint, Role::TextMuted)
+            field.placeholder(hint, Ink::Muted)
         })
         .when_some(selection, Editable::selection)
         .when_some(min_rows, Editable::min_rows)

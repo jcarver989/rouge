@@ -1,6 +1,6 @@
 use rouge::core::testing::{TestResult, TestUi};
 use rouge::core::{
-    Fill, Rgba, Role, Styled, Theme, UiPalette, View, div, dynamic, input, is_compact, text,
+    Fill, Ground, Rgba, Styled, Theme, UiPalette, View, div, dynamic, input, is_compact, text,
 };
 use rouge::reactive::signal;
 use rouge::widgets::testing::component_test;
@@ -88,5 +88,5 @@ fn presented(_: Controls) -> impl View {
 
 fn canvas(_: Controls) -> impl View {
     let theme = Theme::current();
-    text(move || format!("{:?}", theme.resolve(Fill::Role(Role::Canvas)))).test_id("canvas")
+    text(move || format!("{:?}", theme.resolve(Fill::Ground(Ground::Canvas)))).test_id("canvas")
 }

@@ -87,7 +87,7 @@ pub use style::{
     Styled, Typography,
 };
 pub use surface::{Surface, surface};
-pub use theme::{Fill, Palette, Theme};
+pub use theme::{Fill, Ground, Ink, Palette, Theme};
 pub use timing::{CompositeTiming, FrameTiming, on_frame_timing};
 pub use tree::{
     ContentType, EditTransaction, Editor, EditorId, EnterKey, FrameStats, InputHints, Interaction,

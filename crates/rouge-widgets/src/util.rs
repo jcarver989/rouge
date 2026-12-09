@@ -6,8 +6,9 @@ use rouge_core::access::{Decrement, Increment};
 use rouge_core::view;
 use rouge_core::virtual_row_index;
 use rouge_core::{
-    Anchor, AnyView, Color, Cursor, Div, Editable, Fill, FocusHandle, LayoutTransition, Leader,
-    Link, Prop, Rect, Role, Size, Styled, Theme, Tween, View, anchor, div, editable, input, motion,
+    Anchor, AnyView, Color, Cursor, Div, Editable, FocusHandle, Ground, Ink, LayoutTransition,
+    Leader, Link, Prop, Rect, Size, Styled, Theme, Tween, View, anchor, div, editable, input,
+    motion,
 };
 use rouge_reactive::{Memo, Signal, effect, memo, on_cleanup, signal, spawn, use_context};
 use rouge_theme::NoticeTone;
@@ -102,7 +103,7 @@ pub(crate) fn entry(
     fallback: Option<&str>,
 ) -> Editable {
     view! {
-        <editable value=value w_full body color=Role::Text access_label?={field_name(name, fallback)}
+        <editable value=value w_full body color=Ink::Text access_label?={field_name(name, fallback)}
              caret_color=Theme::current().get_untracked().accent_ink track_focus=focus/>
     }
 }
@@ -111,7 +112,7 @@ pub(crate) fn entry_frame(root: Div, focus: FocusHandle, typed: Signal<String>) 
     let root = root
         .border(HAIRLINE)
         .rounded(Radius::Control)
-        .bg(Role::Elevated)
+        .bg(Ground::Elevated)
         .cursor(Cursor::Text)
         .border_color(control_edge(move || focus.is_focused()))
         .on_pointer_down(move |_| focus.focus());
@@ -128,16 +129,16 @@ pub(crate) fn entry_frame(root: Div, focus: FocusHandle, typed: Signal<String>) 
 }
 
 pub fn focus_ring(root: Div) -> Div {
-    root.focus_visible(|style| style.border_color(Role::AccentInk))
+    root.focus_visible(|style| style.border_color(Ink::Accent))
 }
 
 pub(crate) fn focus_frame(root: Div) -> Div {
     let shown = signal(false);
     let edge = move || {
         if shown.get() {
-            Fill::Role(Role::AccentInk)
+            Ink::Accent
         } else {
-            Fill::Color(Color::TRANSPARENT)
+            Ink::Color(Color::TRANSPARENT)
         }
     };
     let ring = view! {

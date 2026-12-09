@@ -5,7 +5,7 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, entry, entry_frame};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Cursor, DelegateStyle, Editable, Key, Role, StyleDelta, Styled, Theme, View,
+    Apply, BuildCx, Cursor, DelegateStyle, Editable, Ink, Key, StyleDelta, Styled, Theme, View,
     component, div, each, focus_handle, text, view,
 };
 use rouge_reactive::{KeyedList, signal};
@@ -64,12 +64,12 @@ impl View for TagInput {
                             event.stop_propagation();
                             tags.remove(&removed);
                         }}>
-                            {Icon::new(IconName::X, Role::AccentInk).size(ICON_SIZE_SMALL)}
+                            {Icon::new(IconName::X, Ink::Accent).size(ICON_SIZE_SMALL)}
                         </div>
                     };
                     view! {
                         <div test_id?={part("tag")} flex flex_none items_center gap=Space::X1 h=20.0 pl=Space::X2 pr=Space::X1 rounded=Radius::Inner
-                             text_color=Role::AccentInk layout_transition=Pace::Layout
+                             text_color=Ink::Accent layout_transition=Pace::Layout
                              bg={move || theme.get().accent_ink.with_alpha(TINT_ALPHA)}>
                             <text caption no_wrap weight=500.0>{name.clone()}</text>
                             {remove}
@@ -91,7 +91,7 @@ impl View for TagInput {
                 }
             })
             .when_some(self.placeholder, |field, hint| {
-                field.placeholder(hint, Role::TextMuted)
+                field.placeholder(hint, Ink::Muted)
             })
             .when_some(id.part("input"), Editable::test_id);
         let root = view! {

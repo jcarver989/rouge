@@ -7,9 +7,8 @@ use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::view;
 use rouge_core::{
-    AnyView, BuildCx, Color, Container, Cursor, DelegateStyle, DragAxis, Key, MotionProp,
-    PointerEvent, Role, StyleDelta, Styled, View, anchor, component, div, motion, on_back, overlay,
-    show,
+    AnyView, BuildCx, Color, Container, Cursor, DelegateStyle, DragAxis, Ink, Key, MotionProp,
+    PointerEvent, StyleDelta, Styled, View, anchor, component, div, motion, on_back, overlay, show,
 };
 use rouge_reactive::{Signal, effect, signal, spawn, untrack};
 use std::rc::Rc;
@@ -227,7 +226,7 @@ impl Presenter {
                                          event.stop_propagation();
                                      }}
                                      test_id?=style.test_id.part("grabber")>
-                                    <div w=GRABBER_WIDTH h=GRABBER_HEIGHT rounded=Radius::Full bg=Role::Border/>
+                                    <div w=GRABBER_WIDTH h=GRABBER_HEIGHT rounded=Radius::Full bg=Ink::Border/>
                                 </div>
                             },
                         );

@@ -1,6 +1,6 @@
 use crate::fixtures::{INKS, Length, PEOPLE, THREADS};
 use crate::support::opener;
-use rouge::core::{Apply, Div, Fill, Role, Styled, View, div, dynamic, pct, text, view};
+use rouge::core::{Apply, Div, Ink, Styled, View, div, dynamic, pct, text, view};
 use rouge::widgets::tokens::{CARD_WIDTH, ICON_SIZE, ICON_SIZE_LARGE, Radius, Space};
 use rouge::widgets::{
     AvatarSize, ButtonVariant, ControlSize, CountBadge, Icon, IconName, NoticeTone, RowAction,
@@ -71,7 +71,7 @@ fn count_badge_playground(controls: Controls) -> impl View {
             .when(quiet.get(), CountBadge::quiet);
         view! {
             <div flex items_center gap=Space::X2 w=CARD_WIDTH>
-                {Icon::new(IconName::Bell, Role::TextSecondary)}
+                {Icon::new(IconName::Bell, Ink::Secondary)}
                 <text body primary flex_1>"Notifications"</text>
                 {counter}
             </div>
@@ -164,11 +164,11 @@ fn progress_playground(controls: Controls) -> impl View {
 
 fn progress_ring_playground(controls: Controls) -> impl View {
     let value = controls.number("value", 0.65, 0.0..=1.0);
-    let ink = controls.choice("color", INKS, Role::AccentInk);
+    let ink = controls.choice("color", INKS, Ink::Accent);
     let size = controls.number("size", ICON_SIZE, ICON_SIZE..=64.0);
     view! {
         <div flex items_center gap=Space::X3>
-            {progress_ring(value, move || Fill::Role(ink.get())).size(size)}
+            {progress_ring(value, move || ink.get()).size(size)}
             <text small secondary>{move || percent(value.get())}</text>
         </div>
     }
@@ -179,10 +179,10 @@ fn percent(share: f32) -> String {
 }
 
 fn spinner_playground(controls: Controls) -> impl View {
-    let color = controls.choice("color", INKS, Role::AccentInk);
+    let color = controls.choice("color", INKS, Ink::Accent);
     let size = controls.number("size", ICON_SIZE_LARGE, ICON_SIZE..=64.0);
     spinner()
-        .color(move || Fill::Role(color.get()))
+        .color(move || color.get())
         .size(size)
         .test_id("spinner")
 }

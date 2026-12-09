@@ -2,8 +2,8 @@ use crate::fixtures::{PEOPLE, TRACKS};
 use crate::support::{opener, with_status};
 use rouge::core::access::Role as AccessRole;
 use rouge::core::{
-    Anchor, AnyView, Apply, Placement, Role, Styled, View, anchor, div, dynamic, pct, px, text,
-    view,
+    Anchor, AnyView, Apply, Ground, Ink, Placement, Styled, View, anchor, div, dynamic, pct, px,
+    text, view,
 };
 use rouge::reactive::{Callback, Signal, signal};
 use rouge::widgets::tokens::{
@@ -198,7 +198,7 @@ fn context_menu_playground(controls: Controls) -> impl View {
     let menu = dynamic(move || {
         let area = view! {
             <div test_id="area" flex col items_center justify_center gap=Space::X1 w=CARD_WIDTH h=AREA_HEIGHT
-                 rounded=Radius::Panel border=1.0 border_color=Role::Border bg=Role::Elevated>
+                 rounded=Radius::Panel border=1.0 border_color=Ink::Border bg=Ground::Elevated>
                 <text label primary>"Soft Machinery"</text>
                 <muted_text>"Right-click, or press and hold"</muted_text>
             </div>
@@ -458,7 +458,7 @@ fn mention(spot: Anchor, hovered: Signal<bool>) -> impl View {
         <div flex items_center gap=Space::X1>
             <text body primary>"Produced by"</text>
             <div test_id="mention" anchor=spot on_hover={move |inside| hovered.set(inside)}>
-                <text body color=Role::AccentInk>"@ines"</text>
+                <text body color=Ink::Accent>"@ines"</text>
             </div>
         </div>
     }
@@ -543,7 +543,7 @@ fn transient_playground(controls: Controls) -> impl View {
                     {shown.each(|label| view! {
                         <div test_id="flash" flex items_center gap=Space::X2 px=Space::X3 py=Space::X1
                              rounded=Radius::Control material=Material::SeaGlass>
-                            {Icon::new(IconName::Check, Role::Positive)}
+                            {Icon::new(IconName::Check, Ink::Positive)}
                             <div test_id="flash-label"><text label primary no_wrap>{label}</text></div>
                         </div>
                     })}

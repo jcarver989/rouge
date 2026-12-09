@@ -1,11 +1,11 @@
 use crate::tokens::Space;
-use rouge_core::Role;
 use rouge_core::access;
 use rouge_core::view;
 use rouge_core::{
     Div, IntoProp, PointerButton, PointerEvent, ResizeEdge, Styled, View, WindowHandle, component,
     div, text, window_handle,
 };
+use rouge_core::{Ground, Ink};
 
 #[component]
 pub fn window_chrome<T, U>(title: impl IntoProp<String, U>, children: T) -> Div
@@ -16,7 +16,7 @@ where
     let button = move |id: &str, name: &str, label: &str, click: fn(WindowHandle)| {
         view! {
             <div test_id=id role=access::Role::Button access_label={name.to_owned()}
-                 w=40.0 h_full flex items_center justify_center hover:bg=Role::SurfaceHover
+                 w=40.0 h_full flex items_center justify_center hover:bg=Ground::SurfaceHover
                  on_pointer_down=PointerEvent::stop_propagation on_click={move |_| click(window)}>
                 <text>{label}</text>
             </div>
@@ -24,7 +24,7 @@ where
     };
     let bar = view! {
         <div preserve_focus test_id="window-titlebar" h=36.0 flex_none flex items_center
-             bg=Role::Elevated text_color=Role::Text
+             bg=Ground::Elevated text_color=Ink::Text
              on_pointer_down={move |event| match (event.button, event.click_count) {
                  (PointerButton::Primary, 2) => window.zoom(),
                  (PointerButton::Primary, _) => window.start_drag(),

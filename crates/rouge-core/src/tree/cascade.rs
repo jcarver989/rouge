@@ -3,8 +3,7 @@ use super::{Element, ElementId, Interaction, Kind, PendingStyle, STATES, Tree, T
 use crate::motion::MotionProp;
 use crate::style::{Declaration, Dirty, TextProperties};
 use crate::text::TextStyle;
-use crate::theme::Fill;
-use rouge_theme::Role;
+use crate::theme::{Fill, Ink};
 use std::mem::{replace, take};
 
 impl Tree {
@@ -236,7 +235,11 @@ impl Tree {
         let element = &self.elements[id];
         let new = element.effective_style();
         let text = !TextProperties::same(new, old);
-        let reinked = new.background.and_then(Fill::ink) != old.background.and_then(Fill::ink);
+        let reinked = new.grounding() != old.grounding() && {
+            let outer = self.backdrop_at(id);
+            let within = |fill: Option<Fill>| fill.map_or(outer, |fill| outer.on(fill));
+            within(new.grounding()) != within(old.grounding())
+        };
         let reshown = new.hidden != old.hidden || new.invisible != old.invisible;
         let flat = element.layer(Slot::Own).is_none();
         let dirty = if relayout {
@@ -279,8 +282,10 @@ impl Tree {
             .walk(element.children.iter().copied(), |_, _| Walk::Both)
             .collect();
         for child in inside {
-            self.mark_element(child, Dirty::Paint);
-            self.sync_backing(child);
+            if self.elements[child].follows_ground() {
+                self.mark_element(child, Dirty::Paint);
+                self.sync_backing(child);
+            }
         }
     }
 
@@ -350,7 +355,7 @@ impl Tree {
                 .text_strikethrough
                 .unwrap_or(default.strikethrough);
             style.line_height = properties.text_line_height.unwrap_or(default.line_height);
-            let color = properties.text_color.unwrap_or(Fill::Role(Role::Text));
+            let color = properties.text_color.unwrap_or(Ink::Text);
             let dirty = if style != text.style {
                 Dirty::Layout
             } else if color != text.color {

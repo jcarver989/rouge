@@ -4,9 +4,9 @@ use crate::typography::{CODE, UiStyles};
 use crate::util::{TestId, field_name};
 use rouge_core::editor::{BlockId, Editor, ViewId};
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Div, EditableDocument, IntoProp, Key, KeyEvent, Link, Modifiers,
-    Prop, Role, StyleDelta, Styled, Theme, View, VirtualListHandle, component, div, editable,
-    editable_document, text, virtual_list, virtual_list_handle,
+    Apply, BuildCx, DelegateStyle, Div, EditableDocument, Ground, Ink, IntoProp, Key, KeyEvent,
+    Link, Modifiers, Prop, StyleDelta, Styled, Theme, View, VirtualListHandle, component, div,
+    editable, editable_document, text, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Memo, Selector, Signal, memo, selector};
 use rouge_syntax::{DocumentHighlights, SyntaxTheme};
@@ -127,7 +127,7 @@ impl View for CodeEditor {
         let name = field_name(self.style.access_label.take(), Some("Code editor"));
         let document = editable_document((editor, view))
             .size_full()
-            .bg(Role::Surface)
+            .bg(Ground::Surface)
             .caret_color(Theme::current().get_untracked().accent)
             .on_key_down(move |event| {
                 if indent(editor, view, tab_size, event) {
@@ -155,7 +155,7 @@ impl Lines {
             .no_wrap()
             .tab_size(self.tab_size)
             .code()
-            .color(Role::Text)
+            .color(Ink::Text)
             .flex_grow(1.0)
             .flex_shrink(0.0)
             .h(ROW);
@@ -183,11 +183,7 @@ impl Lines {
     fn number(&self, index: usize, width: Memo<f32>) -> Div {
         let current = self.current.is(Some(index));
         let color = move || {
-            if current.get() {
-                Role::Text
-            } else {
-                Role::TextMuted
-            }
+            if current.get() { Ink::Text } else { Ink::Muted }
         };
         let label = text((index + 1).to_string())
             .code()
@@ -204,9 +200,9 @@ impl Lines {
             .items_center()
             .justify_end()
             .pr(Space::X3)
-            .bg(Role::Surface)
+            .bg(Ground::Surface)
             .border_r(HAIRLINE)
-            .border_color(Role::BorderSubtle)
+            .border_color(Ink::BorderSubtle)
             .unselectable()
             .access_hidden(true)
             .linked(self.handle.scroll_handle(), FIXED_X)
@@ -222,7 +218,7 @@ impl Lines {
             .right(0.0)
             .top(top)
             .h(ROW)
-            .bg(Role::SurfaceHover)
+            .bg(Ground::SurfaceHover)
             .pass_through()
             .when(move || caret.get().is_none(), Styled::invisible)
             .linked(self.handle.scroll_handle(), FIXED_X)

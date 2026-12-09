@@ -1,6 +1,6 @@
 use crate::support::{noted, page, reduced_motion, section, spec};
 use rouge::core::{
-    Div, Path, Role, Spring, Styled, Theme, Timing, View, canvas, div, dynamic, text, view,
+    Div, Ground, Ink, Path, Spring, Styled, Theme, Timing, View, canvas, div, dynamic, text, view,
 };
 use rouge::reactive::{Signal, signal};
 use rouge::widgets::tokens::{
@@ -51,7 +51,7 @@ fn spacing(_: Controls) -> impl View {
                     <text small primary font=FontRole::Code>{format!("Space::{space:?}")}</text>
                 </div>
                 <div w=Space::X12 flex_none><text small muted font=FontRole::Code>{format!("{} px", space.px())}</text></div>
-                <div h=Space::X4 w=space bg=Role::Accent rounded=Radius::Inner/>
+                <div h=Space::X4 w=space bg=Ground::Accent rounded=Radius::Inner/>
             </div>
         }
     });
@@ -67,11 +67,11 @@ fn spacing(_: Controls) -> impl View {
 
 fn gaps() -> impl View {
     let samples = [Space::X1, Space::X2, Space::X4, Space::X6].map(|space| {
-        let block = || view! { <div size=Space::X6 rounded=Radius::Inner bg=Role::SurfaceSelected/> };
+        let block = || view! { <div size=Space::X6 rounded=Radius::Inner bg=Ground::SurfaceSelected/> };
         view! {
             <div flex col gap=Space::X2 items_start>
-                <div flex gap=space p=space rounded=Radius::Control border=1.0 border_color=Role::Border
-                     bg=Role::Surface>
+                <div flex gap=space p=space rounded=Radius::Control border=1.0 border_color=Ink::Border
+                     bg=Ground::Surface>
                     {block()}
                     {block()}
                 </div>
@@ -92,8 +92,8 @@ fn sizes(_: Controls) -> impl View {
     ]
     .map(|(name, height, used)| {
         view! {
-            <div flex col justify_center h=height px=Space::X3 rounded=Radius::Control bg=Role::Surface
-                 border=1.0 border_color=Role::Border>
+            <div flex col justify_center h=height px=Space::X3 rounded=Radius::Control bg=Ground::Surface
+                 border=1.0 border_color=Ink::Border>
                 <div flex items_baseline justify_between gap=Space::X3>
                     <text small primary font=FontRole::Code truncate>{format!("{name} {height}")}</text>
                     <text small muted truncate>{used}</text>
@@ -115,9 +115,9 @@ fn sizes(_: Controls) -> impl View {
     ]
     .map(|(name, size, radius)| {
         view! {
-            <div flex items_center gap=Space::X3 h=GROUP_HEIGHT border_t=1.0 border_color=Role::BorderSubtle>
+            <div flex items_center gap=Space::X3 h=GROUP_HEIGHT border_t=1.0 border_color=Ink::BorderSubtle>
                 <div flex items_center justify_center size=CHECKBOX_SIZE_LARGE flex_none>
-                    <div size=size rounded=radius bg=Role::Accent/>
+                    <div size=size rounded=radius bg=Ground::Accent/>
                 </div>
                 <div flex_1 min_w=0.0><text small primary font=FontRole::Code truncate>{name}</text></div>
                 <text small muted font=FontRole::Code no_wrap>{format!("{size}")}</text>
@@ -186,7 +186,7 @@ fn radius(controls: Controls) -> impl View {
             };
             view! {
                 <div flex col items_center gap=Space::X2>
-                    <div size=SWATCH rounded=radius bg=Role::SurfaceSelected border=1.0 border_color=Role::Border/>
+                    <div size=SWATCH rounded=radius bg=Ground::SurfaceSelected border=1.0 border_color=Ink::Border/>
                     <text caption muted font=FontRole::Code no_wrap>{shown}</text>
                 </div>
             }
@@ -204,8 +204,8 @@ fn radius(controls: Controls) -> impl View {
             <div flex col items_center gap=Space::X8 p=Space::X4>
                 <div flex flex_wrap justify_center gap=Space::X6>{..shapes}</div>
                 <div flex col items_center gap=Space::X3>
-                    <div flex col w=MENU_WIDTH p=inset rounded=Radius::Panel bg=Role::Elevated
-                         border=1.0 border_color=Role::Border test_id="concentric">
+                    <div flex col w=MENU_WIDTH p=inset rounded=Radius::Panel bg=Ground::Elevated
+                         border=1.0 border_color=Ink::Border test_id="concentric">
                         {..rows}
                     </div>
                     <text caption muted font=FontRole::Code>
@@ -295,8 +295,8 @@ fn pace_row(name: String, curve: Timing, timing: Timing, far: Signal<bool>) -> i
     .h(CURVE.1)
     .flex_none();
     let lane = view! {
-        <div w=LANE h=PUCK flex_none rounded=Radius::Full bg=Role::SurfaceHover>
-            <div size=PUCK rounded=Radius::Full bg=Role::Accent transition=timing
+        <div w=LANE h=PUCK flex_none rounded=Radius::Full bg=Ground::SurfaceHover>
+            <div size=PUCK rounded=Radius::Full bg=Ground::Accent transition=timing
                  translate_x={move || if far.get() { LANE - PUCK } else { 0.0 }}/>
         </div>
     };
@@ -334,7 +334,7 @@ fn scalars(_: Controls) -> impl View {
         view! {
             <div flex col items_center gap=Space::X3 w=TILE>
                 <div flex items_center justify_center size=Space::X16>
-                    <div size=Space::X12 rounded=Radius::Control bg=Role::Accent
+                    <div size=Space::X12 rounded=Radius::Control bg=Ground::Accent
                          scale={move || if pressed.get() { scale } else { 1.0 }} transition=Pace::Press/>
                 </div>
                 <div flex col items_center>
@@ -366,7 +366,7 @@ fn opacity(_: Controls) -> impl View {
     let tint = move || theme.get().accent_ink.with_alpha(TINT_ALPHA);
     let row = |name: &'static str, value: f32, swatch: Div, detail: &'static str| {
         view! {
-            <div flex items_center gap=Space::X4 py=Space::X2 border_t=1.0 border_color=Role::BorderSubtle>
+            <div flex items_center gap=Space::X4 py=Space::X2 border_t=1.0 border_color=Ink::BorderSubtle>
                 {swatch.size(BAR_HEIGHT).flex_none().rounded(Radius::Control)}
                 <div flex col flex_1 min_w=0.0>
                     <text small primary font=FontRole::Code truncate>{name}</text>
@@ -378,11 +378,11 @@ fn opacity(_: Controls) -> impl View {
     };
     view! {
         <div flex col w={MENU_WIDTH + Space::X24.px()} p=Space::X4>
-            {row("Opaque", 1.0, div().bg(Role::Accent), "The accent")}
+            {row("Opaque", 1.0, div().bg(Ground::Accent), "The accent")}
             {row(
                 "DISABLED_OPACITY",
                 DISABLED_OPACITY,
-                div().bg(Role::Accent).opacity(DISABLED_OPACITY),
+                div().bg(Ground::Accent).opacity(DISABLED_OPACITY),
                 "A disabled control",
             )}
             {row("TINT_ALPHA", TINT_ALPHA, div().bg(tint), "The accent as a tint")}

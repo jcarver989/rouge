@@ -4,7 +4,7 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, field_name};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Div, DragAxis, Fill, Role, StyleDelta, Styled, View, component,
+    Apply, BuildCx, DelegateStyle, Div, DragAxis, Ground, Ink, StyleDelta, Styled, View, component,
     div, text, view,
 };
 use rouge_reactive::Signal;
@@ -50,11 +50,11 @@ impl View for Wheel {
             .enumerate()
             .map(|(index, label)| {
                 let ink = move || {
-                    Fill::Role(if selected.get() == index {
-                        Role::Text
+                    if selected.get() == index {
+                        Ink::Text
                     } else {
-                        Role::TextMuted
-                    })
+                        Ink::Muted
+                    }
                 };
                 view! {
                     <div test_id?=id.part(format_args!("row-{index}")) role=AccessRole::ListBoxOption
@@ -68,7 +68,7 @@ impl View for Wheel {
             .collect();
         let band = view! {
             <div test_id?=id.part("band") absolute left=0.0 right=0.0 top={MIDDLE * ROW} h=ROW pass_through
-                 rounded=Radius::Control bg=Role::SurfaceSelected/>
+                 rounded=Radius::Control bg=Ground::SurfaceSelected/>
         };
         let root = view! {
             <div relative flex_none h={ROWS * ROW} min_w=ROW overflow_hidden rounded=Radius::Control/>

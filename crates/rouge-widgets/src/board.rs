@@ -5,9 +5,9 @@ use crate::tokens::{HAIRLINE, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch};
 use rouge_core::{
-    Anchor, BuildCx, Cursor, DelegateStyle, Div, DragPhase, FocusHandle, IntoProp, Key, KeyEvent,
-    Motion, Point, Prop, Rect, Role, Size, StyleDelta, Styled, View, anchor, component, div, each,
-    focus_handle, modifiers, switch, text, view,
+    Anchor, BuildCx, Cursor, DelegateStyle, Div, DragPhase, FocusHandle, Ground, Ink, IntoProp,
+    Key, KeyEvent, Motion, Point, Prop, Rect, Size, StyleDelta, Styled, View, anchor, component,
+    div, each, focus_handle, modifiers, switch, text, view,
 };
 use rouge_reactive::{Memo, ReadSignal, Signal, effect, memo, signal, untrack};
 use rouge_webview::{ExclusiveGroup, WebPage, exclusive_group, web_view};
@@ -218,10 +218,10 @@ impl View for Board {
                  test_id?=id.part("expand")/>
         };
         let bar = header.bar(status, expand, &id);
-        let canvas = inline.canvas(id).flex_1().min_h(0.0).bg(Role::Canvas);
+        let canvas = inline.canvas(id).flex_1().min_h(0.0).bg(Ground::Canvas);
         let root = view! {
-            <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=Role::BorderSubtle
-                 bg=Role::Surface overflow_hidden anchor=frame
+            <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=Ink::BorderSubtle
+                 bg=Ground::Surface overflow_hidden anchor=frame
                  opacity={move || if morph.shown.get() { 0.0 } else { 1.0 }}
                  on_key_down={move |event| inline.shortcut(event)}>
                 {bar}
@@ -419,8 +419,8 @@ fn card(item: ReadSignal<(Artboard, Rect)>, stage: Stage, id: Option<Prop<String
                  on_activate={move || { stage.fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>
             </div>
-            <div absolute inset=0.0 overflow_hidden flex items_center justify_center bg=Role::Surface
-                 border=HAIRLINE border_color={move || if selected() || focus.is_focused() { Role::AccentInk } else { Role::BorderSubtle }}
+            <div absolute inset=0.0 overflow_hidden flex items_center justify_center bg=Ground::Surface
+                 border=HAIRLINE border_color={move || if selected() || focus.is_focused() { Ink::Accent } else { Ink::BorderSubtle }}
                  access_label=name is_selected=selected track_focus=focus on_activate={move || focus.focus()}
                  on_key_down={move |e| if e.key == Key::Escape { e.stop_propagation(); stage.focus.focus(); }}>
                 {body}

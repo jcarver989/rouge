@@ -3,9 +3,9 @@ use crate::snap::PROJECTION;
 use crate::tokens::Pace;
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Key, Motion, MotionProp, Pose, Prop,
-    Role, StyleDelta, Styled, Timing, View, component, container_size, div, each, motion, route,
-    view, window_handle,
+    AnyView, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Ground, Key, Motion, MotionProp,
+    Pose, Prop, StyleDelta, Styled, Timing, View, component, container_size, div, each, motion,
+    route, view, window_handle,
 };
 use rouge_reactive::{Callback, Memo, Signal, memo, on_cleanup, signal, untrack};
 use std::rc::Rc;
@@ -190,11 +190,11 @@ impl Deck {
         let content = view! {
             <div size_full translate_x=shift transition=Pace::Gesture>
                 {page(entry.params.clone())}
-                <div absolute inset=0.0 pass_through bg=Role::Scrim opacity=dim transition=Pace::Gesture/>
+                <div absolute inset=0.0 pass_through bg=Ground::Scrim opacity=dim transition=Pace::Gesture/>
             </div>
         };
         let screen = view! {
-            <div test_id?=id.part(format_args!("page-{path}")) absolute inset=0.0 bg=Role::Canvas translate_x=x
+            <div test_id?=id.part(format_args!("page-{path}")) absolute inset=0.0 bg=Ground::Canvas translate_x=x
                  when=(buried, Styled::invisible)>
                 {content}
             </div>

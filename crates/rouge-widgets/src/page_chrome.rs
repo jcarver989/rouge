@@ -9,9 +9,9 @@ use crate::typography::UiStyles;
 use crate::util::{SCRIM_BLUR, TestId};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Anchor, AnyView, BackdropBlur, BoxShadow, Color, Corners, Div, Ease, Edges, Fill, IntoProp,
-    Key, Motion, Prop, Rect, Role, Size, Styled, Theme, Tween, View, anchor, div, motion, overlay,
-    safe_area, show, text, view,
+    Anchor, AnyView, BackdropBlur, BoxShadow, Color, Corners, Div, Ease, Edges, Ground, Ink,
+    IntoProp, Key, Motion, Prop, Rect, Size, Styled, Theme, Tween, View, anchor, div, motion,
+    overlay, safe_area, show, text, view,
 };
 use rouge_reactive::{Callback, Signal, memo, signal, spawn};
 use rouge_webview::WebPage;
@@ -78,7 +78,7 @@ impl PageChrome {
         let unavailable = move || pages.get().iter().all(|page| page.error().is_some());
         view! {
             <div flex flex_none items_center gap=Space::X2 min_h=BAR_HEIGHT border_b=HAIRLINE
-                 border_color=Role::BorderSubtle pl=Space::X3 pr=Space::X2>
+                 border_color=Ink::BorderSubtle pl=Space::X3 pr=Space::X2>
                 {title(self.icon, self.name.clone(), self.tag.clone())}
                 <div flex_1 min_w=0.0>{status}</div>
                 <show when={move || busy.get().iter().any(loading)}>
@@ -260,7 +260,7 @@ pub(crate) fn full_screen<T: View>(
     let progress = move || grown.get().clamp(0.0, 1.0);
     let corners = move || Corners::all(radius * (1.0 - progress()));
     let border = move || {
-        let color = theme.resolve(Fill::Role(Role::BorderSubtle));
+        let color = theme.get().border_subtle;
         color.with_alpha(color.a * (1.0 - progress()))
     };
     let lift = move || {
@@ -316,7 +316,7 @@ pub(crate) fn full_screen<T: View>(
                 </div>
                 <div absolute inset=0.0 flex items_center justify_center pass_through access_hidden=true
                      opacity=grown.map(LEAVES, [1.0, 0.0])>
-                    {Icon::new(IconName::Maximize, Role::TextMuted).size(ICON_SIZE)}
+                    {Icon::new(IconName::Maximize, Ink::Muted).size(ICON_SIZE)}
                 </div>
             </div>
         };
@@ -341,12 +341,12 @@ pub(crate) fn full_screen<T: View>(
                                  w={move || at().size.width} h={move || at().size.height}/>
                         }
                     }).collect::<Vec<_>>()}
-                    <div absolute rounded=corners bg=Role::Surface shadow=lift
+                    <div absolute rounded=corners bg=Ground::Surface shadow=lift
                          left={move || clip.get().origin.x} top={move || clip.get().origin.y}
                          w={move || clip.get().size.width} h={move || clip.get().size.height}/>
                     <div absolute overflow_hidden left={move || clip.get().origin.x} top={move || clip.get().origin.y}
                          w={move || clip.get().size.width} h={move || clip.get().size.height}>
-                        <div absolute flex col overflow_hidden rounded=corners bg=Role::Surface
+                        <div absolute flex col overflow_hidden rounded=corners bg=Ground::Surface
                              border={move || HAIRLINE * (1.0 - progress())} border_color=border test_id?=id.part("screen-container")
                              left={move || frame.get().origin.x - clip.get().origin.x}
                              top={move || frame.get().origin.y - clip.get().origin.y}
@@ -354,7 +354,7 @@ pub(crate) fn full_screen<T: View>(
                              pt={move || inset(|edges| edges.top)} pr={move || inset(|edges| edges.right)}
                              pb={move || inset(|edges| edges.bottom)} pl={move || inset(|edges| edges.left)}>
                             {bar}
-                            <div relative flex_1 min_h=0.0 bg=Role::Canvas anchor=area
+                            <div relative flex_1 min_h=0.0 bg=Ground::Canvas anchor=area
                                  test_id?=id.part("screen-placeholder")>
                                 {content}
                             </div>
@@ -374,7 +374,7 @@ fn loading(page: &WebPage) -> bool {
 fn foot(content: AnyView, id: Option<Prop<String>>) -> Div {
     view! {
         <div flex flex_none items_center gap=Space::X2 min_h=FOOTER_HEIGHT border_t=HAIRLINE
-             border_color=Role::BorderSubtle px=Space::X3 small muted overflow_hidden
+             border_color=Ink::BorderSubtle px=Space::X3 small muted overflow_hidden
              test_id?=id>
             {content}
         </div>
@@ -384,7 +384,7 @@ fn foot(content: AnyView, id: Option<Prop<String>>) -> Div {
 fn title(icon: IconName, name: String, label: Option<Prop<String>>) -> Div {
     view! {
         <div flex items_center gap=Space::X2 min_w=0.0>
-            {Icon::new(icon, Role::TextSecondary).size(ICON_SIZE_SMALL)}
+            {Icon::new(icon, Ink::Secondary).size(ICON_SIZE_SMALL)}
             <text code small primary truncate>{name}</text>
             {label.map(tag)}
         </div>
@@ -393,11 +393,7 @@ fn title(icon: IconName, name: String, label: Option<Prop<String>>) -> Div {
 
 fn tag(tag: Prop<String>) -> Div {
     let theme = Theme::current();
-    let tint = move || {
-        theme
-            .resolve(Fill::Role(Role::Text))
-            .with_alpha(TINT_ALPHA / 2.0)
-    };
+    let tint = move || theme.get().text.with_alpha(TINT_ALPHA / 2.0);
     view! {
         <div flex_none px=Space::X1 rounded=Radius::Inner bg=tint>
             <text caption secondary no_wrap>{tag}</text>
@@ -425,7 +421,12 @@ const FOOTER_HEIGHT: f32 = 36.0;
 const LEAVES: [f32; 2] = [0.0, 0.3];
 const ENTERS: [f32; 2] = [0.3, 0.9];
 const SCRIM_RISES: [f32; 2] = [0.0, 0.5];
-const VEILS: [Role; 4] = [Role::Scrim, Role::Canvas, Role::Canvas, Role::Canvas];
+const VEILS: [Ground; 4] = [
+    Ground::Scrim,
+    Ground::Canvas,
+    Ground::Canvas,
+    Ground::Canvas,
+];
 const LIFT_Y: f32 = 12.0;
 const LIFT_BLUR: f32 = 36.0;
 const LIFT_ALPHA: f32 = 0.24;

@@ -3,8 +3,8 @@ use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    BuildCx, Color, DelegateStyle, Div, Fill, Fit, ImageSource, IntoProp, Mask, Point, Prop, Role,
-    StyleDelta, Styled, Text, Theme, View, component, div, image, text, view,
+    BuildCx, Color, DelegateStyle, Div, Fill, Fit, Ground, ImageSource, Ink, IntoProp, Mask, Point,
+    Prop, Role, StyleDelta, Styled, Text, Theme, View, component, div, image, text, view,
 };
 use rouge_reactive::{Memo, memo};
 use rouge_theme::{Rgba, identity, identity_slot};
@@ -239,15 +239,15 @@ pub fn identity_color(id: impl AsRef<str>) -> Memo<Color> {
 
 fn presence_dot(presence: Memo<Presence>, size: AvatarSize, test_id: Option<Prop<String>>) -> Div {
     let fill = move || match presence.get() {
-        Presence::Active => Fill::Role(Role::Positive),
-        Presence::DoNotDisturb => Fill::Role(Role::Destructive),
-        Presence::Away | Presence::Offline => Fill::Color(Color::TRANSPARENT),
+        Presence::Active => Fill::Ground(Ground::Positive),
+        Presence::DoNotDisturb => Fill::Ground(Ground::Destructive),
+        Presence::Away | Presence::Offline => Fill::default(),
     };
     let corner = size.dot_center() - size.dot() / 2.0;
     view! {
         <div absolute left=corner top=corner size={size.dot()} rounded=Radius::Full bg=fill
              border={move || if presence.get() == Presence::Away { AWAY_EDGE } else { 0.0 }}
-             border_color=Role::TextMuted pass_through test_id?=test_id
+             border_color=Ink::Muted pass_through test_id?=test_id
              opacity={move || if presence.get() == Presence::Offline { 0.0 } else { 1.0 }}/>
     }
 }
@@ -313,7 +313,7 @@ impl View for AvatarGroup {
         let overflow_id = self.style.test_id.part("overflow");
         let overflow = (hidden > 0).then(|| {
             view! {
-                <disc size=size ml=-size.overlap() bg=Role::SurfaceSelected text_color=Role::TextSecondary
+                <disc size=size ml=-size.overlap() bg=Ground::SurfaceSelected text_color=Ink::Secondary
                      test_id?=overflow_id>
                     <text caption_strong no_wrap>{format!("+{hidden}")}</text>
                 </disc>

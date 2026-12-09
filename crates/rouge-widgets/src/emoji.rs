@@ -9,7 +9,7 @@ use crate::util::TestId;
 use emojis::{Emoji, Group};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, Color, Div, Fill, FocusPolicy, Key, KeyEvent, Point, Prop, Role, Styled, View,
+    Apply, Color, Div, Fill, FocusPolicy, Ground, Ink, Key, KeyEvent, Point, Prop, Styled, View,
     VirtualListHandle, VirtualSource, component, div, dynamic, px, show, text, view, virtual_list,
     virtual_list_handle,
 };
@@ -115,7 +115,7 @@ pub fn emoji_picker(
                  }}/>
             <div flex justify_between w=GRID_WIDTH>{..tabs}</div>
             {emoji_grid(grid, id)}
-            {separator().border_color(Role::BorderSubtle)}
+            {separator().border_color(Ink::BorderSubtle)}
             {preview}
         </div>
     }
@@ -235,7 +235,7 @@ fn cell(emoji: &'static Emoji, highlighted: ReadSignal<bool>) -> Div {
         <div flex flex_none items_center justify_center size=CELL rounded=Radius::Inner
              border=1.0 border_color=Color::TRANSPARENT role=AccessRole::Button
              access_label={format!(":{}:", code(emoji))}
-             bg={move || if highlighted.get() { Fill::Role(Role::Accent) } else { Fill::Color(Color::TRANSPARENT) }}>
+             bg={move || if highlighted.get() { Fill::Ground(Ground::Accent) } else { Fill::default() }}>
             <text text_size=EMOJI_SIZE no_wrap>{emoji.as_str()}</text>
         </div>
     }

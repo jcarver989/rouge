@@ -5,8 +5,8 @@ use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::component;
 use rouge_core::{
-    AnyView, Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Key, Role, StyleDelta, Styled,
-    View, VirtualItems, VirtualSource, div, text, view, virtual_list, virtual_list_handle,
+    AnyView, Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Ground, Ink, Key, StyleDelta,
+    Styled, View, VirtualItems, VirtualSource, div, text, view, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Callback, Signal, selector, signal, untrack};
 use std::marker::PhantomData;
@@ -134,7 +134,7 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
         });
         let head = view! {
             <div flex flex_none items_center gap=Space::X2 h=ROW_HEIGHT px=Space::X2 border_b=1.0
-                 border_color=Role::BorderSubtle bg=Role::Chrome>
+                 border_color=Ink::BorderSubtle bg=Ground::Chrome>
                 {..headers}
             </div>
         };
@@ -156,7 +156,7 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
                         let (picked, opened) = (key.clone(), key.clone());
                         view! {
                             <div role=AccessRole::Row
-                                 flex items_center gap=Space::X2 h=ROW_HEIGHT px=Space::X2 text_color=Role::Text
+                                 flex items_center gap=Space::X2 h=ROW_HEIGHT px=Space::X2 text_color=Ink::Text
                                  on_click={move |event| {
                                      selection.set(picked.clone());
                                      if let Some(key) = opened.clone().filter(|_| event.click_count == 2) {
@@ -166,8 +166,8 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
                                 {cells}
                             </div>
                         }
-                        .hover(|style| style.bg(Role::SurfaceHover))
-                        .selected(|style| style.bg(Role::Accent).text_color(Role::AccentForeground))
+                        .hover(|style| style.bg(Ground::SurfaceHover))
+                        .selected(|style| style.bg(Ground::Accent))
                         .when_some(key.map(|key| chosen.is(Some(key))), Div::is_selected)
                         .when_some(id.row("row"), Div::test_id)
                     }
@@ -187,7 +187,7 @@ impl<T: 'static, U: VirtualItems<T> + Clone> View for DataTable<T, U> {
             }
         };
         let root = view! {
-            <div flex col min_h=0.0 border=1.0 border_color=Role::BorderSubtle rounded=Radius::Control
+            <div flex col min_h=0.0 border=1.0 border_color=Ink::BorderSubtle rounded=Radius::Control
                  overflow_hidden focusable
                  on_key_down={move |event| {
                      match event.key {
@@ -230,7 +230,7 @@ fn header<T>(column: &Column<T>, index: usize, sort: Signal<Option<Sort>>) -> Di
                  }
              }}
              transition=Pace::Move>
-            {Icon::new(IconName::ArrowUp, Role::TextSecondary).size(ICON_SIZE_SMALL)}
+            {Icon::new(IconName::ArrowUp, Ink::Secondary).size(ICON_SIZE_SMALL)}
         </div>
     };
     heading

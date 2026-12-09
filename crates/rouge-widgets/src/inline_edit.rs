@@ -2,12 +2,12 @@ use crate::{
     tokens::{Radius, Space},
     typography::UiStyles,
 };
-use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     BuildCx, DelegateStyle, Key, Prop, StyleDelta, Styled, Theme, View, component, div, editable,
     switch, text,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, memo, signal};
 
 pub struct InlineEdit {
@@ -31,9 +31,9 @@ pub fn inline_edit(#[prop(reactive)] value: Prop<String>) -> InlineEdit {
             .px(Space::X1)
             .rounded(Radius::Inner)
             .border(1.0)
-            .border_color(Role::AccentInk)
-            .bg(Role::Canvas)
-            .text_color(Role::Text)
+            .border_color(Ink::Accent)
+            .bg(Ground::Canvas)
+            .text_color(Ink::Text)
             .strikethrough(false),
     }
 }

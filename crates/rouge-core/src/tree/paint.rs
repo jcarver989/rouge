@@ -1,7 +1,7 @@
 use super::content::TextData;
 use super::edit::{CARET_WIDTH, Shown};
 use super::layers::{LayerRef, LayerState, Slot};
-use super::{Element, ElementId, Kind, Tree, palette_of, palette_within};
+use super::{Element, ElementId, Kind, Tree, backdrop_of, backdrop_within};
 use crate::canvas::{CanvasData, PaintOp, ShapedRun};
 use crate::compositor::{Content, Layers, Nested};
 use crate::image::{Fit, ImageSpec};
@@ -11,12 +11,11 @@ use crate::text::{
     GlyphImage, GlyphKey, TextLayout, TextRect, TextSelection, TextStyle, TextSystem, TextWrap,
     boundary,
 };
-use crate::theme::{Fill as ThemeFill, Palette, ink_on};
+use crate::theme::{Backdrop, Ink};
 use rouge_render::{
     Atlas, AtlasError, Color, Corners, DrawList, Edges, ImageData, ImageQuad, Pixels, Point, Quad,
     Rect, Shadow, Size, Sprite,
 };
-use rouge_theme::Role;
 use rustc_hash::FxHashMap;
 use slotmap::{SecondaryMap, SlotMap};
 use std::mem::{replace, take};
@@ -215,8 +214,8 @@ struct PaintCx<'a> {
     layer_paints: u64,
     elements_painted: u64,
     focused: Option<ElementId>,
-    palette: Palette,
-    fallback: Palette,
+    backdrop: Backdrop,
+    fallback: Backdrop,
 }
 
 struct LayerTarget {
@@ -307,7 +306,7 @@ impl Tree {
 
     fn paint_layers(&mut self, cache: &mut PaintCache, text_system: &mut TextSystem) {
         let focused = self.focused;
-        let palette = self.palette_at(self.root);
+        let backdrop = self.backdrop_at(self.root);
         let mut cx = PaintCx {
             cache,
             epoch: self.epoch,
@@ -316,8 +315,8 @@ impl Tree {
             layer_paints: 0,
             elements_painted: 0,
             focused,
-            palette,
-            fallback: palette,
+            backdrop,
+            fallback: backdrop,
         };
         paint_layers(
             &mut self.elements,
@@ -354,9 +353,9 @@ fn paint_layers(
     let layer_id = state.id;
     if take(&mut state.dirty) {
         let (id, slot) = layer;
-        cx.palette = match slot {
-            Slot::Own => palette_of(elements, id, &cx.fallback),
-            Slot::Content => palette_within(elements, id, &cx.fallback),
+        cx.backdrop = match slot {
+            Slot::Own => backdrop_of(elements, id, &cx.fallback),
+            Slot::Content => backdrop_within(elements, id, &cx.fallback),
         };
         let mut target = LayerTarget::new(layer, elements[id].bounds.origin);
         match slot {
@@ -417,10 +416,10 @@ fn paint(
     let outer = element
         .extras()
         .and_then(|extras| extras.theme)
-        .map(|theme| replace(&mut cx.palette, theme.get_untracked()));
+        .map(|theme| replace(&mut cx.backdrop, Backdrop::new(&theme.get_untracked())));
     paint_element(elements, id, clip, target, backing, cx);
     if let Some(outer) = outer {
-        cx.palette = outer;
+        cx.backdrop = outer;
     }
 }
 
@@ -467,8 +466,8 @@ fn paint_element(
         target.out().push_quad(Quad {
             bounds,
             clip,
-            background: background.map_or(Color::TRANSPARENT, |fill| fill.resolve(&cx.palette)),
-            border_color: style.border_color.resolve(&cx.palette),
+            background: background.map_or(Color::TRANSPARENT, |fill| cx.backdrop.fill(fill)),
+            border_color: cx.backdrop.ink(style.border_color),
             corner_radii: radii,
             border_widths: if has_border {
                 element.border
@@ -479,13 +478,11 @@ fn paint_element(
         });
     }
 
-    let inner = background
-        .and_then(ThemeFill::ink)
-        .map(|role| ink_on(&cx.palette, role));
-    let outer = inner.map(|inner| replace(&mut cx.palette, inner));
+    let inner = style.grounding().map(|fill| cx.backdrop.on(fill));
+    let outer = inner.map(|inner| replace(&mut cx.backdrop, inner));
     paint_contents(elements, id, bounds, radii, clip, target, cx);
     if let Some(outer) = outer {
-        cx.palette = outer;
+        cx.backdrop = outer;
     }
 }
 
@@ -736,10 +733,9 @@ fn paint_canvas(
                 stroke,
                 color,
             } => {
-                let color = color
-                    .or(canvas.text_color)
-                    .unwrap_or(ThemeFill::Role(Role::Text))
-                    .resolve(&cx.palette);
+                let color = cx
+                    .backdrop
+                    .ink(color.or(canvas.text_color).unwrap_or(Ink::Text));
                 paint_path(path, *stroke, origin, color, clip, out, cx.cache);
             }
             PaintOp::Text(ShapedRun {
@@ -783,10 +779,10 @@ fn paint_text(
     let Some(layout) = text.layout.as_ref() else {
         return;
     };
-    let color = text.color.resolve(&cx.palette);
+    let color = cx.backdrop.ink(text.color);
     let Some((leaf, scope)) = text.edit.as_deref().zip(scope) else {
         if let Some(range) = &text.selected {
-            let color = cx.palette.accent_ink.with_alpha(SELECTION_ALPHA);
+            let color = cx.backdrop.ink(Ink::Accent).with_alpha(SELECTION_ALPHA);
             let selection = layout.select(range.start, range.end);
             paint_selection(layout, selection, origin, clip, color, out);
         }
@@ -794,7 +790,7 @@ fn paint_text(
     };
     if text.content.is_empty() && !text.placeholder.is_empty() {
         let shaped = placeholder(text, cx.text_system);
-        let color = text.placeholder_color.resolve(&cx.palette);
+        let color = cx.backdrop.ink(text.placeholder_color);
         paint_glyphs(&shaped, origin, clip, color, out, cx);
     }
     clip = clip.intersect(

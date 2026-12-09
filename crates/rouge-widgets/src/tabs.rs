@@ -6,13 +6,13 @@ use crate::material::{Material, MaterialExt};
 use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{COVER, TestId, focus_ring, follower};
-use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, Key,
     Link, Pose, Prop, Size, StyleDelta, Styled, Text, View, anchor, auto, component, div, each,
     input, is_compact, keyboard_inset, pct, safe_area, show, text, view,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Selector, Signal, memo, selector};
 use std::rc::Rc;
 
@@ -152,7 +152,6 @@ impl Rail {
     fn headers(
         &self,
         spots: &[Anchor],
-        on: Role,
         floating: bool,
         layout: fn(Div) -> Div,
         scale: fn(Text) -> Text,
@@ -160,8 +159,15 @@ impl Rail {
         self.labels.iter().enumerate().map(move |(index, label)| {
             let caption = scale(view! { <text no_wrap>{label.text.clone()}</text> });
             let header = layout(self.header(index, spots[index]))
-                .text_color(Role::TextMuted)
-                .selected(move |style| style.text_color(on))
+                .text_color(Ink::Muted)
+                .selected(move |style| {
+                    let style = style.text_color(Ink::Text);
+                    if floating {
+                        style.ground(Ground::Accent)
+                    } else {
+                        style
+                    }
+                })
                 .child(label.icon.map(Icon::inherit))
                 .child(caption)
                 .child(self.marker(index, label, floating));
@@ -189,19 +195,18 @@ impl Rail {
             Link::Align { x: 0.0, y: 1.0 },
             || false,
         )
-        .bg(Role::AccentInk)
+        .bg(Ink::Accent)
         .rounded(Radius::Full)
         .when_some(self.test_id.part("indicator"), Div::test_id);
         let headers = self.headers(
             &spots,
-            Role::Text,
             false,
             |header| header.flex().items_center().gap(Space::X2).px(Space::X3),
             UiStyles::body,
         );
         let accessory = self.slot(view! { <div ml=auto() px=Space::X3/> });
         view! {
-            <div relative flex flex_none h=BAR_HEIGHT border_b=1.0 border_color=Role::BorderSubtle>
+            <div relative flex flex_none h=BAR_HEIGHT border_b=1.0 border_color=Ink::BorderSubtle>
                 {..headers}
                 {accessory}
                 {underline}
@@ -223,7 +228,7 @@ impl Rail {
         let (headers, pill) =
             self.stacked(&spots, |header| header.flex_1().h(CONTROL_HEIGHT_LARGE));
         let accessory = self.slot(view! {
-            <div flex_none min_h=CONTROL_HEIGHT_LARGE px=Space::X2 border_b=1.0 border_color=Role::BorderSubtle/>
+            <div flex_none min_h=CONTROL_HEIGHT_LARGE px=Space::X2 border_b=1.0 border_color=Ink::BorderSubtle/>
         });
         view! {
             <div test_id?=self.test_id.part("bar") absolute left=BAR_INSET right=BAR_INSET
@@ -272,7 +277,7 @@ impl Rail {
             || false,
         )
         .pass_through()
-        .bg(Role::Accent)
+        .bg(Ground::Accent)
         .rounded(Radius::Control)
         .when_some(self.test_id.part("indicator"), Div::test_id)
     }
@@ -283,7 +288,7 @@ impl Rail {
         view! {
             <div test_id?=self.test_id.part("rail") relative flex col flex_none gap=Space::X1 p=Space::X1
                  w=RAIL_WIDTH border_r=1.0
-                 border_color=Role::BorderSubtle bg=Role::Chrome>
+                 border_color=Ink::BorderSubtle bg=Ground::Chrome>
                 {pill}
                 {headers}
             </div>
@@ -292,8 +297,8 @@ impl Rail {
 
     fn footer(self) -> Option<Div> {
         self.slot(view! {
-            <div flex_none min_h=CONTROL_HEIGHT_LARGE px=Space::X3 border_t=1.0 border_color=Role::BorderSubtle
-                 bg=Role::Chrome/>
+            <div flex_none min_h=CONTROL_HEIGHT_LARGE px=Space::X3 border_t=1.0 border_color=Ink::BorderSubtle
+                 bg=Ground::Chrome/>
         })
     }
 
@@ -306,7 +311,6 @@ impl Rail {
     fn stacked(&self, spots: &Rc<[Anchor]>, size: fn(Div) -> Div) -> (Vec<Div>, impl View + use<>) {
         let headers = self.headers(
             spots,
-            Role::AccentForeground,
             true,
             |header| {
                 header

@@ -3,7 +3,7 @@ use crate::length::Length;
 use crate::motion::MotionProp;
 use crate::prop::{IntoProp, Prop};
 use crate::text::{TextStyle, TextWrap};
-use crate::theme::Fill;
+use crate::theme::{Fill, Ink};
 use crate::tree::Interaction;
 use rouge_reactive::untrack;
 use rouge_render::{Color, Corners, Point};
@@ -159,7 +159,7 @@ pub enum Declaration {
     ColumnSpan(u16),
     ColumnStart(u16),
     Length(&'static [Slot], Length),
-    TextColor(Fill),
+    TextColor(Ink),
     TextSize(f32),
     Font(Cow<'static, str>),
     FontWeight(f32),
@@ -167,7 +167,8 @@ pub enum Declaration {
     Strikethrough(bool),
     LineHeight(f32),
     Background(Fill),
-    BorderColor(Fill),
+    Ground(Fill),
+    BorderColor(Ink),
     Rounded(Corners),
     Shadows(Rc<[BoxShadow]>),
     Invisible(bool),
@@ -194,6 +195,7 @@ impl Declaration {
                 | Declaration::Strikethrough(_)
                 | Declaration::LineHeight(_)
                 | Declaration::Background(_)
+                | Declaration::Ground(_)
                 | Declaration::BorderColor(_)
                 | Declaration::Rounded(_)
                 | Declaration::Shadows(_)
@@ -253,7 +255,7 @@ impl Declaration {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Style {
-    pub text_color: Option<Fill>,
+    pub text_color: Option<Ink>,
     pub text_size: Option<f32>,
     pub text_font: Option<Cow<'static, str>>,
     pub text_weight: Option<f32>,
@@ -261,7 +263,8 @@ pub(crate) struct Style {
     pub text_strikethrough: Option<bool>,
     pub text_line_height: Option<f32>,
     pub background: Option<Fill>,
-    pub border_color: Fill,
+    pub ground: Option<Fill>,
+    pub border_color: Ink,
     pub corner_radii: Corners,
     pub shadows: Rc<[BoxShadow]>,
     pub invisible: bool,
@@ -281,7 +284,8 @@ impl Default for Style {
             text_strikethrough: None,
             text_line_height: None,
             background: None,
-            border_color: Fill::Color(Color::BLACK),
+            ground: None,
+            border_color: Ink::Color(Color::BLACK),
             corner_radii: Corners::ZERO,
             shadows: Rc::new([]),
             invisible: false,
@@ -305,6 +309,7 @@ impl Style {
             Declaration::Strikethrough(struck) => self.text_strikethrough = Some(*struck),
             Declaration::LineHeight(height) => self.text_line_height = Some(*height),
             Declaration::Background(color) => self.background = Some(*color),
+            Declaration::Ground(fill) => self.ground = Some(*fill),
             Declaration::BorderColor(color) => self.border_color = *color,
             Declaration::Rounded(radii) => self.corner_radii = *radii,
             Declaration::Shadows(shadows) => self.shadows = Rc::clone(shadows),
@@ -320,6 +325,10 @@ impl Style {
 
     pub(crate) fn transparent(&self) -> bool {
         self.pose[PoseProp::Opacity as usize] == 0.0
+    }
+
+    pub(crate) fn grounding(&self) -> Option<Fill> {
+        self.ground.or(self.background)
     }
 
     pub(crate) fn same_box(&self, other: &Self) -> bool {
@@ -366,7 +375,7 @@ macro_rules! text_properties {
 }
 
 text_properties! {
-    text_color: Fill,
+    text_color: Ink,
     text_size: f32,
     text_font: Cow<'static, str>,
     text_weight: f32,
@@ -539,7 +548,7 @@ pub trait Styled: Sized {
     }
 
     props! {
-        text_color(Fill) => Declaration::TextColor;
+        text_color(Ink) => Declaration::TextColor;
         text_size(f32) => Declaration::TextSize;
         font(Cow<'static, str>) => Declaration::Font;
         font_weight(f32) => Declaration::FontWeight;
@@ -551,8 +560,9 @@ pub trait Styled: Sized {
         col_start(u16) => Declaration::ColumnStart;
         flex_grow(f32) => Declaration::FlexGrow;
         flex_shrink(f32) => Declaration::FlexShrink;
-        border_color(Fill) => Declaration::BorderColor;
+        border_color(Ink) => Declaration::BorderColor;
         bg(Fill) => Declaration::Background;
+        ground(Fill) => Declaration::Ground;
         rounded(Corners) => Declaration::Rounded;
         shadow(BoxShadow) => |shadow| Declaration::Shadows(Rc::new([shadow]));
         shadows(Vec<BoxShadow>) => |shadows: Vec<BoxShadow>| Declaration::Shadows(shadows.into());

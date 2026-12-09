@@ -3,12 +3,12 @@ use crate::tokens::{
 };
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch, focus_ring, hit_box};
-use rouge_core::Role;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     BuildCx, Color, DelegateStyle, IntoProp, Prop, StyleDelta, Styled, View, component, div,
     motion, text, view,
 };
+use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, effect, signal};
 use std::cell::Cell;
 
@@ -64,12 +64,12 @@ impl View for Toggle {
         let thumb_id = self.style.test_id.part("thumb");
         let track = view! {
             <div flex_none w=track_width h=track_height rounded=Radius::Full border=1.0 border_color=Color::TRANSPARENT
-                 bg=Role::SurfaceSelected>
+                 bg=Ground::SurfaceSelected>
                 <div test_id?=thumb_id w={move || width.get()} h=thumb m=1.0 rounded=Radius::Full bg=Color::WHITE
                      translate_x=travel transition=Pace::Move/>
             </div>
         }
-        .checked(|style| style.bg(Role::Accent))
+        .checked(|style| style.bg(Ground::Accent))
         .is_checked(checked);
         let track = focus_ring(hit_box(track))
             .disabled(|style| style.opacity(DISABLED_OPACITY))
@@ -135,7 +135,7 @@ impl<T: Clone + PartialEq + 'static> View for Radio<T> {
         let chosen = value.clone();
         let on = move || selected.with(|current| *current == value);
         let mark = view! {
-            <div size=8.0 rounded=Radius::Full bg=Role::AccentForeground
+            <div size=8.0 rounded=Radius::Full bg=Ink::Text
                  scale={{
                      let on = on.clone();
                      move || if on() { 1.0 } else { 0.0 }
@@ -145,8 +145,8 @@ impl<T: Clone + PartialEq + 'static> View for Radio<T> {
         .touch(|style| style.size(12.0));
         let dot = view! {
             <div flex items_center justify_center flex_none size=CHECKBOX_SIZE rounded=Radius::Full border=1.0
-                 bg=Role::Elevated border_color=Role::Border
-                 checked={|style| style.bg(Role::Accent).border_color(Role::Accent)} is_checked=on.clone()>
+                 bg=Ground::Elevated border_color=Ink::Border
+                 checked={|style| style.bg(Ground::Accent).border_color(Color::TRANSPARENT)} is_checked=on.clone()>
                 {mark}
             </div>
         }

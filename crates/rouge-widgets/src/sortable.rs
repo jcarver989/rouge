@@ -2,8 +2,8 @@ use crate::tokens::{Pace, Radius};
 use crate::util::focus_ring;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Anchor, BuildCx, Color, Cursor, DelegateStyle, Div, DragEvent, DragPhase, IntoProp, Key,
-    Motion, MotionProp, Point, Rect, Role, StyleDelta, Styled, View, anchor, component, div, each,
+    Anchor, BuildCx, Color, Cursor, DelegateStyle, Div, DragEvent, DragPhase, Ink, IntoProp, Key,
+    Motion, MotionProp, Point, Rect, StyleDelta, Styled, View, anchor, component, div, each,
     motion, view,
 };
 use rouge_reactive::{
@@ -155,7 +155,7 @@ where
             group.slot(item.with_untracked(key), |handle| row(item, handle))
         });
         let line = view! {
-            <div absolute left=0.0 right=0.0 top=0.0 h=2.0 bg=Role::AccentInk pass_through
+            <div absolute left=0.0 right=0.0 top=0.0 h=2.0 bg=Ink::Accent pass_through
                  translate_y={move || group.preview.with(|p| p.as_ref().map_or(0.0, |p| p.line))}
                  when=(move || group.preview.with(Option::is_none), Styled::invisible)/>
         };

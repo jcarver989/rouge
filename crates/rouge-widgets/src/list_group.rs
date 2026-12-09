@@ -4,8 +4,8 @@ use crate::tokens::{Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
 use crate::util::Slotted;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, Role, StyleDelta, Styled, Theme, View, component, div,
-    text, view,
+    AnyView, BuildCx, DelegateStyle, Div, Ground, Ink, StyleDelta, Styled, Theme, View, component,
+    div, text, view,
 };
 
 pub struct ListGroup {
@@ -48,7 +48,7 @@ impl View for ListGroup {
             let rule = (index > 0).then(|| {
                 view! {
                     <div absolute top=0.0 left=Space::X3 right=0.0 pass_through border_t=1.0
-                         border_color=Role::BorderSubtle/>
+                         border_color=Ink::BorderSubtle/>
                 }
             });
             view! { <div relative>{row}{rule}</div> }
@@ -57,10 +57,10 @@ impl View for ListGroup {
             view! { <div px=Space::X3 pb=Space::X2><text label muted no_wrap>{title}</text></div> }
         });
         let card = view! {
-            <div relative flex col rounded=Radius::Control bg=Role::Elevated overflow_hidden>
+            <div relative flex col rounded=Radius::Control bg=Ground::Elevated overflow_hidden>
                 {..rows}
                 <div absolute inset=0.0 pass_through rounded=Radius::Control border=1.0
-                     border_color=Role::BorderSubtle/>
+                     border_color=Ink::BorderSubtle/>
             </div>
         }
         .provide(Grouped);
@@ -80,7 +80,7 @@ pub fn icon_tile(icon: IconName) -> Div {
     view! {
         <div flex flex_none items_center justify_center size=28.0 rounded=Radius::Inner
              bg={move || theme.get().accent_ink.with_alpha(TINT_ALPHA)}>
-            {Icon::new(icon, Role::AccentInk)}
+            {Icon::new(icon, Ink::Accent)}
         </div>
     }
 }

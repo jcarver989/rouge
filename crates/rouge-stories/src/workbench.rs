@@ -3,8 +3,8 @@ use crate::frame::Frame;
 use crate::states::grid;
 use crate::stories::{NamedTheme, Stories, Story, Wrap, slug};
 use rouge::core::{
-    AnyView, Appearance, BuildCx, Div, InputKind, Role, Size, Styled, Theme, View, appearance, div,
-    dynamic, input, is_compact, pct, px, route, scroll, text, view, window_handle,
+    AnyView, Appearance, BuildCx, Div, Ground, Ink, InputKind, Size, Styled, Theme, View,
+    appearance, div, dynamic, input, is_compact, pct, px, route, scroll, text, view, window_handle,
 };
 use rouge::persist::{persisted, provide_storage};
 use rouge::reactive::{ReadSignal, Signal, batch, effect, memo, run_once, signal, untrack};
@@ -164,7 +164,7 @@ impl View for Workbench {
         };
         view! {
             <split_view children=main leading={sidebar(stories.title, list, selected, layout)}
-                        bg=Role::Canvas test_id="wb-workbench"/>
+                        bg=Ground::Canvas test_id="wb-workbench"/>
         }
         .build(cx);
     }
@@ -255,7 +255,7 @@ fn stage<T: View>(
     let side = move |side: fn(Size) -> f32| move || px(frame.get().size().map_or(0.0, side));
     let area = dynamic(move || -> AnyView {
         let stage = view! {
-            <div flex items_center justify_center bg=Role::Canvas test_id="wb-stage" frame overflow_hidden>
+            <div flex items_center justify_center bg=Ground::Canvas test_id="wb-stage" frame overflow_hidden>
                 {mounted(presented)}
             </div>
         };
@@ -267,14 +267,14 @@ fn stage<T: View>(
                 <scroll>
                     <div flex justify_center min_w=pct(100.0) p=Space::X6>
                         {stage.flex_none().w(side(|size| size.width)).h(side(|size| size.height))
-                            .border(1.0).border_color(Role::Border)}
+                            .border(1.0).border_color(Ink::Border)}
                     </div>
                 </scroll>
             </scroll_view>
         };
         framed.into_any()
     });
-    view! { <div flex_1 min_h=0.0 min_w=0.0 bg=Role::Chrome>{area}</div> }
+    view! { <div flex_1 min_h=0.0 min_w=0.0 bg=Ground::Chrome>{area}</div> }
 }
 
 fn sidebar(title: String, list: Rc<[Story]>, selected: Signal<String>, layout: Layout) -> Pane {
@@ -328,7 +328,7 @@ fn sidebar(title: String, list: Rc<[Story]>, selected: Signal<String>, layout: L
     });
     let content = move || {
         view! {
-            <div size_full flex col bg=Role::Chrome>
+            <div size_full flex col bg=Ground::Chrome>
                 <div flex col gap=Space::X3 p=Space::X3>
                     <div flex items_center justify_between gap=Space::X2 min_w=0.0>
                         <text title primary truncate>{title}</text>
@@ -422,7 +422,7 @@ fn toolbar(
     });
     view! {
         <div flex flex_none items_center justify_between gap=Space::X3 px=Space::X4 min_h=BAR_HEIGHT
-             bg=Role::Chrome border_b=1.0 border_color=Role::BorderSubtle compact_below=TOOLBAR_WIDE
+             bg=Ground::Chrome border_b=1.0 border_color=Ink::BorderSubtle compact_below=TOOLBAR_WIDE
              test_id="wb-toolbar">
             <div flex items_center gap=Space::X2 min_w=0.0>
                 {pane_nav(Some("wb-show-sidebar".into()))}
@@ -475,7 +475,7 @@ fn panel(store: Store, layout: Layout) -> impl View {
     view! {
         <resizable_panel edge=Side::Bottom size=layout.panel_height open=layout.panel
                          min_size=PANEL_MIN max_size=PANEL_MAX reset_size=PANEL
-                         divider_color=Role::BorderSubtle bg=Role::Chrome test_id="wb-panel">
+                         divider_color=Ink::BorderSubtle bg=Ground::Chrome test_id="wb-panel">
             <tabs selected={signal(0)} tab=("Controls", move || controls(store.shown))
                   tab=("Events", move || log(store.events)) test_id="wb-panel-tabs" size_full/>
         </resizable_panel>

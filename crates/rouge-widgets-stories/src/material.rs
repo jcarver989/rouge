@@ -1,6 +1,6 @@
 use crate::fixtures::scenery;
 use rouge::core::access::Role as AccessRole;
-use rouge::core::{Div, Glass, Role, Styled, Theme, View, div, dynamic, focus_handle, text, view};
+use rouge::core::{Div, Glass, Ink, Styled, Theme, View, div, dynamic, focus_handle, text, view};
 use rouge::widgets::tokens::{MENU_WIDTH, Radius, Space};
 use rouge::widgets::{
     FontRole, Material, MaterialExt, Materials, Slotted, UiStyle, UiStyles, list_row,
@@ -32,7 +32,7 @@ fn playground(controls: Controls) -> impl View {
         if material == Material::Pigment {
             face.rounded(Radius::Panel)
         } else {
-            face.text_color(Role::Text)
+            face.text_color(Ink::Text)
         }
     });
     field(slab)

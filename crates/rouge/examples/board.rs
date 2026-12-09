@@ -27,7 +27,7 @@ fn review() -> impl View {
         )
     };
     view! {
-        <div size_full flex col p=Space::X4 bg=Role::Canvas>
+        <div size_full flex col p=Space::X4 bg=Ground::Canvas>
             <board artboards name="pricing review" icon=IconName::FileText tag="2 pages"
                  action=yearly footer=hint reveal=reveal flex_1 min_h=0.0/>
         </div>

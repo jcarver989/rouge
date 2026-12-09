@@ -1,7 +1,7 @@
 use crate::fixtures::{THREADS, TRACKS};
 use crate::support::{phone_screen, with_status};
 use rouge::core::access::Role as AccessRole;
-use rouge::core::{Apply, FocusPolicy, Role, Styled, View, div, dynamic, text, view};
+use rouge::core::{Apply, FocusPolicy, Ground, Ink, Styled, View, div, dynamic, text, view};
 use rouge::reactive::signal;
 use rouge::widgets::tokens::{Radius, Space};
 use rouge::widgets::{
@@ -65,7 +65,7 @@ fn action_bar_playground(controls: Controls) -> impl View {
     let rows = TRACKS[..4].iter().map(|track| {
         let name = format!("{}.wav", track.title);
         view! {
-            <div flex items_center gap=Space::X3 px=Space::X4 py=Space::X3 border_b=1.0 border_color=Role::BorderSubtle>
+            <div flex items_center gap=Space::X3 px=Space::X4 py=Space::X3 border_b=1.0 border_color=Ink::BorderSubtle>
                 {checkbox(signal(true)).access_label(name.clone())}
                 <text body primary truncate>{name}</text>
             </div>
@@ -169,16 +169,16 @@ fn activate_playground(controls: Controls) -> impl View {
     let card = dynamic(move || {
         let card = view! {
             <div flex items_center gap=Space::X3 w=WIDTH p=Space::X4 rounded=Radius::Control
-                 material=Material::Foam border=1.0 border_color=Role::Border test_id="card">
-                {Icon::new(IconName::AudioLines, Role::AccentInk)}
+                 material=Material::Foam border=1.0 border_color=Ink::Border test_id="card">
+                {Icon::new(IconName::AudioLines, Ink::Accent)}
                 <div flex col flex_1 min_w=0.0>
                     <text label primary>"Late night"</text>
                     <muted_text>"12 albums"</muted_text>
                 </div>
-                {Icon::new(IconName::ChevronRight, Role::TextMuted)}
+                {Icon::new(IconName::ChevronRight, Ink::Muted)}
             </div>
         }
-        .hover(|style| style.bg(Role::SurfaceHover))
+        .hover(|style| style.bg(Ground::SurfaceHover))
         .role(AccessRole::Button)
         .access_label("Late night");
         activate(
@@ -216,7 +216,7 @@ fn fab_playground(controls: Controls) -> impl View {
     });
     let rows = THREADS.map(|(name, preview)| {
         view! {
-            <div flex col gap=Space::X1 px=Space::X4 py=Space::X3 border_b=1.0 border_color=Role::BorderSubtle>
+            <div flex col gap=Space::X1 px=Space::X4 py=Space::X3 border_b=1.0 border_color=Ink::BorderSubtle>
                 <text label primary>{name}</text>
                 <text small secondary truncate>{preview}</text>
             </div>

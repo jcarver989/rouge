@@ -2,7 +2,7 @@ use crate::UiStyle;
 use crate::elevation::{Elevation, ElevationExt};
 use crate::tokens::Radius;
 use crate::util::SCRIM_BLUR;
-use rouge_core::{Color, Div, Glass, Palette, Role, Styled, Theme};
+use rouge_core::{Color, Div, Glass, Ground, Ink, Palette, Styled, Theme};
 
 const SEA_GLASS_ALPHA: f32 = 0.62;
 const MIST_ALPHA: f32 = 0.35;
@@ -71,14 +71,14 @@ impl MaterialExt for Div {
 impl Materials {
     fn apply(self, div: Div, material: Material, emphasized: impl Fn() -> bool + 'static) -> Div {
         let water = match material {
-            Material::Shore => return div.bg(Role::Canvas),
+            Material::Shore => return div.bg(Ground::Canvas),
             Material::Foam => {
                 return div
-                    .bg(Role::Elevated)
+                    .bg(Ground::Elevated)
                     .rounded(Radius::Panel)
                     .elevation(Elevation::Rest);
             }
-            Material::Pigment => return div.bg(Role::Accent).text_color(Role::AccentForeground),
+            Material::Pigment => return div.bg(Ground::Accent),
             Material::Bare => return div,
             Material::SeaGlass => SEA_GLASS,
             Material::Mist => MIST,
@@ -95,13 +95,13 @@ impl Materials {
                 match water.lift {
                     Some(lift) => div.border(1.0).elevation(lift).border_color(move || {
                         if emphasized() {
-                            Role::AccentInk
+                            Ink::Accent
                         } else {
-                            Role::Border
+                            Ink::Border
                         }
                     }),
                     None if material == Material::Deep => div,
-                    None => div.border(1.0).border_color(Role::BorderSubtle),
+                    None => div.border(1.0).border_color(Ink::BorderSubtle),
                 }
             }
             Self::Water => {
@@ -124,7 +124,7 @@ struct Water {
     glass: Glass,
     tint: fn(&Palette) -> Color,
     highlight: (f32, f32),
-    solid: Role,
+    solid: Ground,
     lift: Option<Elevation>,
 }
 
@@ -135,7 +135,7 @@ const SEA_GLASS: Water = Water {
     glass: FROSTED.saturation(1.6).shadow(0.2),
     tint: |palette| palette.glass.with_alpha(SEA_GLASS_ALPHA),
     highlight: (0.17, 0.28),
-    solid: Role::Elevated,
+    solid: Ground::Elevated,
     lift: Some(Elevation::Floating),
 };
 
@@ -144,7 +144,7 @@ const MIST: Water = Water {
     glass: FROSTED.blur(14.0).saturation(1.35),
     tint: |palette| palette.glass.with_alpha(MIST_ALPHA),
     highlight: (0.17, 0.28),
-    solid: Role::Chrome,
+    solid: Ground::Chrome,
     lift: None,
 };
 
@@ -159,7 +159,7 @@ const DEW: Water = Water {
         .rim_light(0.0, 0.0),
     tint: |palette| palette.glass.with_alpha(DEW_ALPHA),
     highlight: (0.3, 0.4),
-    solid: Role::Elevated,
+    solid: Ground::Elevated,
     lift: Some(Elevation::Raised),
 };
 
@@ -168,6 +168,6 @@ const DEEP: Water = Water {
     glass: Glass::frosted(SCRIM_BLUR).saturation(0.7),
     tint: |palette| palette.scrim,
     highlight: (0.0, 0.0),
-    solid: Role::Scrim,
+    solid: Ground::Scrim,
     lift: None,
 };

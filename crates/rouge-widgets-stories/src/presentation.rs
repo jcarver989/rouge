@@ -1,7 +1,7 @@
 use crate::support::spec;
 use rouge::core::{
-    Div, Role, Styled, View, container_size, div, input, is_compact, keyboard_inset, safe_area,
-    text, view,
+    Div, Ground, Ink, Styled, View, container_size, div, input, is_compact, keyboard_inset,
+    safe_area, text, view,
 };
 use rouge::widgets::tokens::{MENU_WIDTH, ROW_HEIGHT, Radius, Space};
 use rouge::widgets::{ButtonVariant, UiStyles, button};
@@ -31,7 +31,7 @@ fn presentation(_: Controls) -> impl View {
     };
     view! {
         <div flex col gap=Space::X4 w={MENU_WIDTH + Space::X24.px()} p=Space::X4 rounded=Radius::Panel
-             bg=Role::Surface border=1.0 border_color=Role::BorderSubtle>
+             bg=Ground::Surface border=1.0 border_color=Ink::BorderSubtle>
             <text title primary test_id="presentation">{headline}</text>
             <text small secondary>"Widgets read the input and the width of their container, so a story in a Phone frame with Touch input looks as it does on a phone."</text>
             <div flex col>

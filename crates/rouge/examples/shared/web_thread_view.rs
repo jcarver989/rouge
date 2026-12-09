@@ -31,9 +31,9 @@ pub(crate) fn web_thread() -> impl View {
         </div>
     };
     view! {
-        <div size_full flex col bg=Role::Canvas>
-            <div flex flex_none items_center gap=Space::X2 px=Space::X4 py=Space::X3 bg=Role::Chrome
-                 border_b=HAIRLINE border_color=Role::BorderSubtle>
+        <div size_full flex col bg=Ground::Canvas>
+            <div flex flex_none items_center gap=Space::X2 px=Space::X4 py=Space::X3 bg=Ground::Chrome
+                 border_b=HAIRLINE border_color=Ink::BorderSubtle>
                 <text title primary no_wrap>"Artifacts"</text>
                 <div flex_1 min_w=0.0>
                     <text small muted truncate test_id="heard">{move || format!("Last from the page: {}", heard.get())}</text>
@@ -51,7 +51,7 @@ pub(crate) fn web_thread() -> impl View {
 fn asked(message: &'static str) -> Div {
     view! {
         <div flex justify_end>
-            <div max_w=480.0 px=Space::X3 py=Space::X2 rounded=Radius::Panel bg=Role::SurfaceSelected>
+            <div max_w=480.0 px=Space::X3 py=Space::X2 rounded=Radius::Panel bg=Ground::SurfaceSelected>
                 <text reading primary>{message}</text>
             </div>
         </div>

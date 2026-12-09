@@ -9,8 +9,8 @@ use crate::snap::PROJECTION;
 use crate::tokens::{MotionScale, Pace};
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, Apply, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase, Key,
-    LayoutTransition, Motion, Prop, Role, StyleDelta, Styled, Timing, Tween, View, anchor,
+    AnyView, Apply, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase, Ground, Ink,
+    Key, LayoutTransition, Motion, Prop, StyleDelta, Styled, Timing, Tween, View, anchor,
     component, container_size, div, motion, on_back, show, switch, view,
 };
 use rouge_reactive::{
@@ -163,7 +163,7 @@ impl PaneNav {
                 NavTo::HideSidebar => (IconName::PanelLeft, "Hide sidebar"),
             };
             icon_button(icon, name.to_owned())
-                .color(Role::AccentInk)
+                .color(Ink::Accent)
                 .on_click(nav.action)
                 .when_some(test_id.clone(), IconButton::test_id)
         };
@@ -499,7 +499,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
                      event.stop_propagation();
                  }
              }}>
-            <div relative flex col flex_1 min_h=0.0 bg=Role::Canvas opacity={tide.opacity()}
+            <div relative flex col flex_1 min_h=0.0 bg=Ground::Canvas opacity={tide.opacity()}
                  when=(move || place.get() == PanePlace::Drawer, |style| style.elevation(Elevation::Overlay))>
                 <div flex col flex_1 min_h=0.0>{Lazy(Box::new(move || content(settled.read_only())))}</div>
                 {handle}

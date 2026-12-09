@@ -6,8 +6,8 @@ use crate::tokens::{HAIRLINE, Radius, TINT_ALPHA};
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch};
 use rouge_core::{
-    Anchor, BoxShadow, BuildCx, Corners, Cursor, DelegateStyle, Fill, FocusHandle, IntoProp, Key,
-    Prop, Role, Size, StyleDelta, Styled, Theme, View, anchor, component, div, focus_handle, text,
+    Anchor, BoxShadow, BuildCx, Corners, Cursor, DelegateStyle, FocusHandle, Ground, Ink, IntoProp,
+    Key, Prop, Size, StyleDelta, Styled, Theme, View, anchor, component, div, focus_handle, text,
     view,
 };
 use rouge_reactive::{Callback, effect, memo, untrack};
@@ -174,7 +174,7 @@ impl View for WebCard {
         };
         let expands = on_expand.filter(|_| !unavailable);
         let viewport = view! {
-            <div relative w_full bg=Role::Canvas anchor=home
+            <div relative w_full bg=Ground::Canvas anchor=home
                  when:flex_1=fill when:min_h=(fill, 0.0)
                  when:flex_none={!fill} when:aspect_ratio=(!fill, page_size.width / page_size.height)
                  cursor={move || (!awake() && !unavailable).then_some(Cursor::Pointer)}
@@ -204,20 +204,20 @@ impl View for WebCard {
         let theme = Theme::current();
         let ring = move || {
             let alpha = if focused() { TINT_ALPHA / 2.0 } else { 0.0 };
-            let color = theme.resolve(Fill::Role(Role::Text)).with_alpha(alpha);
+            let color = theme.get().text.with_alpha(alpha);
             BoxShadow::new(0.0, 0.0, 0.0, color).spread(3.0)
         };
         let border = move || {
             if focused() {
-                Role::TextMuted
+                Ink::Muted
             } else {
-                Role::BorderSubtle
+                Ink::BorderSubtle
             }
         };
         let lifted = move || morph.is_some_and(|morph| morph.shown.get());
         let root = view! {
             <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=border
-                 bg=Role::Surface shadow=ring overflow_hidden anchor=card
+                 bg=Ground::Surface shadow=ring overflow_hidden anchor=card
                  opacity={move || if lifted() { 0.0 } else { 1.0 }}>
                 {header}
                 {viewport}
