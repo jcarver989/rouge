@@ -1,7 +1,7 @@
 use rouge::prelude::*;
 use rouge::webview::{WebContent, web_page};
 use rouge::widgets::tokens::Space;
-use rouge::widgets::{Artboard, UiStyles, board};
+use rouge::widgets::{Artboard, Chromed, IconName, board, icon_button};
 use rouge::{App, AppError, WindowOptions};
 
 fn main() -> Result<(), AppError> {
@@ -17,13 +17,19 @@ fn review() -> impl View {
         Artboard::new("monthly", "Monthly", pricing()),
         Artboard::new("yearly", "Yearly", pricing()),
     ];
+    let reveal = signal(None);
+    let yearly = move || {
+        view! { <icon_button icon=IconName::Search label="Show yearly" on_click={move || reveal.set(Some("yearly".into()))}/> }
+    };
+    let hint = || {
+        text(
+            "Click a page and switch to yearly pricing. Pan, zoom or go full screen, then return to it.",
+        )
+    };
     view! {
-        <div size_full flex col bg=Role::Canvas>
-            <div flex_none p=Space::X3 bg=Role::Chrome>
-                <text title primary>"Pricing review"</text>
-                <text small muted>"Click a page and switch to yearly pricing. Click away, pan or zoom, then return to the same page."</text>
-            </div>
-            <board artboards flex_1 min_h=0.0/>
+        <div size_full flex col p=Space::X4 bg=Role::Canvas>
+            <board artboards name="pricing review" icon=IconName::FileText tag="2 pages"
+                 action=yearly footer=hint reveal=reveal flex_1 min_h=0.0/>
         </div>
     }
 }

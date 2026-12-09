@@ -1,14 +1,15 @@
-use rouge_core::testing::{TestResult, TestUi};
-use rouge_core::{Point, Rect, Styled, view};
+use rouge_core::testing::{TestError, TestResult, TestUi};
+use rouge_core::{Point, Rect, Styled, View, anchor, div, text, view};
 use rouge_reactive::{Signal, signal};
 use rouge_webview::testing::FakeEngine;
 use rouge_webview::{PageCommand, WebContent, web_page};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{Artboard, board};
+use rouge_widgets::tokens::MotionScale;
+use rouge_widgets::{Artboard, Board, Chromed, board};
 
 #[rouge_core::test]
 fn artboards_flow_in_a_row_and_pan_zoom_and_fit() -> TestResult {
-    let (mut ui, engine, _) = stage(&["a", "b", "c"]);
+    let (mut ui, engine, _) = BoardTest::new(&["a", "b", "c"]).build()?;
     let a = ui.rect_of(A)?;
     let b = ui.rect_of(B)?;
     let c = ui.rect_of("board-card-c")?;
@@ -35,7 +36,7 @@ fn artboards_flow_in_a_row_and_pan_zoom_and_fit() -> TestResult {
 
 #[rouge_core::test]
 fn pages_start_noninteractive_and_keep_their_session_when_reordered() -> TestResult {
-    let (mut ui, engine, items) = stage(&["a", "b"]);
+    let (mut ui, engine, items) = BoardTest::new(&["a", "b"]).build()?;
     ui.wait_for_idle()?;
     for index in 0..2 {
         let page = engine.placement(index).ok_or("live on launch")?;
@@ -71,11 +72,190 @@ fn pages_start_noninteractive_and_keep_their_session_when_reordered() -> TestRes
 
 #[rouge_core::test]
 fn renaming_a_keyed_artboard_relabels_it_in_place() -> TestResult {
-    let (mut ui, engine, items) = stage(&["a"]);
+    let (mut ui, engine, items) = BoardTest::new(&["a"]).build()?;
     items.update(|cards| cards[0].name = "Phone".into());
     ui.wait_for_idle()?;
     assert_eq!(ui.text_of("board-card-a-label").as_deref(), Some("Phone"));
     assert_eq!(engine.opened(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn the_header_sits_above_the_canvas_with_its_controls_and_actions_and_the_footer_below()
+-> TestResult {
+    let noted = signal(0);
+    let (mut ui, _, _) = BoardTest::new(&["a", "b"])
+        .with(move |board| {
+            board
+                .tag("v2")
+                .action(move || {
+                    view! { <div test_id="note" w=24.0 h=24.0 on_click={move |_| noted.update(|count| *count += 1)}/> }
+                })
+                .footer(|| text("2 comments"))
+        })
+        .build()?;
+    let (frame, canvas) = (ui.rect_of("board")?, ui.rect_of("board-canvas")?);
+    let name = ui.text_bounds("Checkout").ok_or("the board's name")?;
+    assert!(ui.text_bounds("v2").is_some());
+    assert!(
+        name.max().y <= canvas.origin.y,
+        "the name sits above the canvas"
+    );
+    assert!(canvas.origin.y >= frame.origin.y + 40.0, "below the header");
+    for control in [
+        "note",
+        "board-zoom-out",
+        "board-zoom",
+        "board-zoom-in",
+        "board-fit",
+        "board-expand",
+        "board-reload",
+    ] {
+        assert!(
+            ui.rect_of(control)?.max().y <= canvas.origin.y,
+            "{control} is in the header"
+        );
+    }
+    assert_eq!(
+        ui.text_of("board-status").as_deref(),
+        Some("Click a page to interact")
+    );
+    let footer = ui.rect_of("board-footer")?;
+    assert_eq!(footer.origin.y, canvas.max().y, "right below the canvas");
+    assert!(
+        frame.max().y - footer.max().y <= 1.0,
+        "and nothing else below it"
+    );
+    assert!(footer.contains(ui.text_bounds("2 comments").ok_or("footer text")?.center()));
+    ui.click_on("note")?;
+    ui.wait_for_idle()?;
+    assert_eq!(noted.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn zooming_in_and_out_steps_about_the_middle_and_the_keys_do_the_same() -> TestResult {
+    let (mut ui, _, _) = BoardTest::new(&["a"]).build()?;
+    let fitted = ui.rect_of(A)?;
+    let shown = ui.text_of("board-zoom").ok_or("zoom")?;
+    ui.click_on("board-zoom-in")?;
+    let closer = ui.rect_of(A)?;
+    assert!((closer.size.width - 1.25 * fitted.size.width).abs() <= 1.0);
+    let drift = closer.center() - fitted.center();
+    assert!(drift.x.abs() <= 1.0 && drift.y.abs() <= 1.0);
+    assert_ne!(ui.text_of("board-zoom"), Some(shown.clone()));
+    ui.click_on("board-zoom-out")?;
+    let back = ui.rect_of(A)?;
+    assert!((back.size.width - fitted.size.width).abs() <= 1.0);
+    assert_eq!(ui.text_of("board-zoom"), Some(shown));
+    let canvas = ui.rect_of("board-canvas")?;
+    ui.click_at(canvas.origin.x + 4.0, canvas.max().y - 4.0);
+    assert!(ui.press("-"));
+    assert!(ui.rect_of(A)?.size.width < fitted.size.width);
+    assert!(ui.press("0"));
+    assert_eq!(ui.rect_of(A)?, fitted);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn full_screen_lifts_every_page_fits_them_and_escape_brings_them_back() -> TestResult {
+    let (mut ui, engine, _) = BoardTest::new(&["a", "b"]).build()?;
+    let inline = [
+        engine.placement(0).ok_or("first inline")?,
+        engine.placement(1).ok_or("second inline")?,
+    ];
+    let canvas = ui.rect_of("board-canvas")?;
+    ui.click_on("board-expand")?;
+    assert!(ui.wait_until(|ui| ui.bounds_of("board-screen").is_some()));
+    ui.wait_for_idle()?;
+    assert_eq!(
+        ui.rect_of("board-screen-container")?,
+        Rect::new(0.0, 0.0, 800.0, 600.0)
+    );
+    let screen = ui.rect_of("board-screen-canvas")?;
+    assert!(screen.size.width > canvas.size.width - 2.0 && screen.size.height > canvas.size.height);
+    for (index, key) in ["a", "b"].into_iter().enumerate() {
+        let card = ui.rect_of(&format!("board-screen-card-{key}"))?;
+        let placed = engine.placement(index).ok_or("full screen")?;
+        assert!(placed.visible() && !placed.interactive);
+        assert_eq!(placed.opacity, 1.0);
+        assert!(
+            card.contains(placed.frame.center()),
+            "the page is in its card"
+        );
+        assert!(placed.frame.size.width > inline[index].frame.size.width);
+        assert_eq!(screen.intersect(&card), card, "fitted to the window");
+    }
+    ui.click_on("board-screen-card-a")?;
+    ui.wait_for_idle()?;
+    assert!(engine.placement(0).ok_or("woken")?.interactive);
+    ui.press("escape");
+    ui.wait_for_idle()?;
+    assert!(
+        ui.bounds_of("board-screen").is_some(),
+        "Escape left the page first"
+    );
+    assert!(!engine.placement(0).ok_or("asleep")?.interactive);
+    ui.press("escape");
+    ui.wait_for_idle()?;
+    assert_eq!(ui.bounds_of("board-screen"), None);
+    for (index, inline) in inline.into_iter().enumerate() {
+        assert_eq!(engine.placement(index), Some(inline), "back in the board");
+    }
+    assert_eq!(engine.opened(), 2);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn with_motion_off_full_screen_stops_above_the_dock_and_zooms_its_own_canvas() -> TestResult {
+    let built = signal(0);
+    let (mut ui, engine, _) = BoardTest::new(&["a"])
+        .still()
+        .docked()
+        .with(move |board| {
+            board.action(move || {
+                let id = format!("note-{}", built.get_untracked());
+                built.update(|count| *count += 1);
+                view! { <div test_id=id w=24.0 h=24.0/> }
+            })
+        })
+        .build()?;
+    let inline = ui.rect_of(A)?;
+    ui.click_on("board-expand")?;
+    ui.advance_frames(1);
+    assert_eq!(
+        ui.rect_of("board-screen-container")?,
+        Rect::new(0.0, 0.0, 800.0, 500.0)
+    );
+    let page = engine.placement(0).ok_or("full screen")?.frame;
+    assert!(page.max().y <= 500.0, "the page stays above the dock");
+    let fitted = ui.rect_of("board-screen-card-a")?;
+    assert!(
+        fitted.size.width > inline.size.width,
+        "re-fitted to the window"
+    );
+    ui.click_on("board-screen-zoom-in")?;
+    let closer = ui.rect_of("board-screen-card-a")?;
+    assert!((closer.size.width - 1.25 * fitted.size.width).abs() <= 1.0);
+    ui.click_on("board-screen-fit")?;
+    assert_eq!(ui.rect_of("board-screen-card-a")?, fitted);
+    assert_eq!(ui.rect_of(A)?, inline, "the board's own camera stays put");
+    assert!(
+        ui.rect_of("note-1")?.origin.x > ui.rect_of("note-0")?.origin.x,
+        "the action follows into the header that spans the window"
+    );
+    ui.click_on("board-screen-zoom-in")?;
+    ui.click_on("board-collapse")?;
+    ui.advance_frames(1);
+    assert_eq!(ui.bounds_of("board-screen"), None);
+    assert!(engine.placement(0).ok_or("back")?.visible());
+    ui.click_on("board-expand")?;
+    ui.advance_frames(1);
+    assert_eq!(
+        ui.rect_of("board-screen-card-a")?,
+        fitted,
+        "it fits again each time it opens"
+    );
     Ok(())
 }
 
@@ -86,19 +266,73 @@ fn content(key: &str) -> WebContent {
     WebContent::html(format!("<input value='{key}'>"))
 }
 
-fn stage(keys: &'static [&'static str]) -> (TestUi, FakeEngine, Signal<Vec<Artboard>>) {
-    let engine = FakeEngine::new();
-    let (ui, items) = component_test()
-        .size(800.0, 600.0)
-        .setup(engine.install())
-        .build_with(move || {
-            let cards = keys
-                .iter()
-                .map(|key| Artboard::new(*key, *key, web_page(content(key))))
-                .collect();
-            let items = signal(cards);
-            let board = view! { <board artboards=items size_full test_id="board"/> };
-            (board, items)
-        });
-    (ui, engine, items)
+struct BoardTest {
+    keys: &'static [&'static str],
+    still: bool,
+    docked: bool,
+    decorate: Box<dyn FnOnce(Board) -> Board>,
+}
+
+impl BoardTest {
+    fn new(keys: &'static [&'static str]) -> Self {
+        Self {
+            keys,
+            still: false,
+            docked: false,
+            decorate: Box::new(|board| board),
+        }
+    }
+
+    fn still(mut self) -> Self {
+        self.still = true;
+        self
+    }
+
+    fn docked(mut self) -> Self {
+        self.docked = true;
+        self
+    }
+
+    fn with(mut self, decorate: impl FnOnce(Board) -> Board + 'static) -> Self {
+        self.decorate = Box::new(decorate);
+        self
+    }
+
+    fn build(self) -> Result<(TestUi, FakeEngine, Signal<Vec<Artboard>>), TestError> {
+        let engine = FakeEngine::new();
+        let Self {
+            keys,
+            still,
+            docked,
+            decorate,
+        } = self;
+        let (mut ui, items) = component_test()
+            .size(800.0, 600.0)
+            .setup(engine.install())
+            .build_with(move || {
+                if still {
+                    MotionScale::None.provide();
+                }
+                let cards = keys
+                    .iter()
+                    .map(|key| Artboard::new(*key, *key, web_page(content(key))))
+                    .collect();
+                let items = signal(cards);
+                let dock = anchor();
+                let board = decorate(board(items, "Checkout".into()))
+                    .flex_1()
+                    .min_h(0.0)
+                    .test_id("board");
+                let board = if docked { board.bottom_dock(dock) } else { board };
+                let view = view! {
+                    <div size_full flex col>
+                        {board}
+                        {docked.then(|| view! { <div flex_none h=100.0 anchor=dock test_id="dock"/> })}
+                    </div>
+                };
+                (view.into_any(), items)
+            });
+        ui.wait_for_idle()?;
+        Ok((ui, engine, items))
+    }
 }

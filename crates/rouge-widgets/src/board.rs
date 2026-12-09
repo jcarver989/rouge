@@ -1,15 +1,16 @@
 use crate::components::icon_button;
 use crate::icon::IconName;
-use crate::tokens::{HAIRLINE, Space};
+use crate::page_chrome::{Chromed, Morph, PageChrome, Screen, full_screen};
+use crate::tokens::{HAIRLINE, Radius, Space};
 use crate::typography::UiStyles;
-use crate::util::TestId;
+use crate::util::{TestId, by_touch};
 use rouge_core::{
-    Anchor, BuildCx, Cursor, DelegateStyle, DragPhase, FocusHandle, IntoProp, Key, Point, Prop,
-    Rect, Role, Size, StyleDelta, Styled, View, anchor, component, div, each, focus_handle,
-    modifiers, switch, text, view,
+    Anchor, BuildCx, Cursor, DelegateStyle, Div, DragPhase, FocusHandle, IntoProp, Key, KeyEvent,
+    Motion, Point, Prop, Rect, Role, Size, StyleDelta, Styled, View, anchor, component, div, each,
+    focus_handle, modifiers, switch, text, view,
 };
-use rouge_reactive::{ReadSignal, Signal, effect, memo, signal};
-use rouge_webview::{WebPage, web_view};
+use rouge_reactive::{Memo, ReadSignal, Signal, effect, memo, signal, untrack};
+use rouge_webview::{ExclusiveGroup, WebPage, exclusive_group, web_view};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Artboard {
@@ -118,18 +119,30 @@ impl Camera {
 
 pub struct Board {
     artboards: Prop<Vec<Artboard>>,
+    chrome: PageChrome,
     camera: Option<Signal<Option<Camera>>>,
     reveal: Option<Signal<Option<String>>>,
     style: StyleDelta,
 }
 
 #[component]
-pub fn board<T>(artboards: impl IntoProp<Vec<Artboard>, T>) -> Board {
+pub fn board<T>(artboards: impl IntoProp<Vec<Artboard>, T>, #[prop(into)] name: String) -> Board {
+    let artboards = artboards.into_prop();
+    let pages = artboards
+        .clone()
+        .map(|artboards| artboards.iter().map(|a| a.page).collect());
     Board {
-        artboards: artboards.into_prop(),
+        artboards,
+        chrome: PageChrome::new(pages, name),
         camera: None,
         reveal: None,
         style: StyleDelta::default(),
+    }
+}
+
+impl Chromed for Board {
+    fn chrome(&mut self) -> &mut PageChrome {
+        &mut self.chrome
     }
 }
 
@@ -154,122 +167,235 @@ impl Board {
 impl View for Board {
     fn build(self, cx: &mut BuildCx<'_>) {
         let placed = memo(move || arrange(self.artboards.get()));
-        let bounds = memo(move || {
-            placed.with(|items| {
-                items
-                    .iter()
-                    .map(|(_, frame)| *frame)
-                    .reduce(|a, b| a.union(&b))
-                    .unwrap_or_default()
-            })
-        });
+        let morph = Morph::new();
         let camera = self.camera.unwrap_or_else(|| signal(None));
-        let viewport = anchor();
-        let fit = move |world| {
-            let size = viewport.size();
-            camera.set(Some(Camera::fitting(world, size, MARGIN)));
-        };
-        let fit_all = move || fit(bounds.get_untracked());
+        let inline = Stage::new(placed, camera, None, morph.fade);
+        let lifted = Stage::new(placed, signal(None), Some(exclusive_group()), morph.fade);
         effect(move || {
-            let size = viewport.size();
-            if camera.with(Option::is_none)
-                && size.width > 0.0
-                && size.height > 0.0
-                && !bounds.get().is_empty()
-            {
-                fit_all();
+            if !morph.shown.get() {
+                lifted.camera.set(None);
             }
         });
-        if let Some(reveal) = self.reveal {
-            effect(move || {
-                let Some(key) = reveal.get() else { return };
-                let size = viewport.size();
-                if size.width <= 0.0 || size.height <= 0.0 {
-                    return;
-                }
-                let frame = placed.with(|items| {
-                    items
-                        .iter()
-                        .find(|(a, _)| a.key == key)
-                        .map(|(_, frame)| *frame)
-                });
-                if let Some(frame) = frame {
-                    let current = camera.get_untracked().unwrap_or_default().to_screen(frame);
-                    let visible = Rect {
-                        origin: Point::ZERO,
-                        size,
-                    };
-                    if !visible.contains(current.origin)
-                        || current.max().x > size.width
-                        || current.max().y > size.height
-                    {
-                        fit(frame);
-                    }
-                    reveal.set(None);
-                }
-            });
-        }
-        let pan = move |delta| camera.update(|c| *c = Some(c.unwrap_or_default().panned(delta)));
-        let zoom = move |factor, point| {
-            let about = point - viewport.bounds().origin;
-            camera.update(|c| *c = Some(c.unwrap_or_default().zoomed(factor, about)));
-        };
-        let step = move |factor| zoom(factor, viewport.bounds().center());
-        let held = modifiers();
+        inline.follow(self.reveal, move || !morph.shown.get());
+        lifted.follow(self.reveal, move || morph.shown.get());
         let id = self.style.test_id.clone();
-        let card_id = id.clone();
-        let cards = each(
-            move || placed.get(),
-            |(a, _)| a.key.clone(),
-            move |item| {
-                let id = item.with_untracked(|(a, _)| card_id.part(format!("card-{}", a.key)));
-                card(item, camera, fit, id)
+        let screen_id = id.part("screen");
+        let hint = by_touch("Tap", "Click");
+        let status = self
+            .chrome
+            .status(move || format!("{hint} a page to interact"));
+        let frame = anchor();
+        let tools = {
+            let id = screen_id.clone();
+            self.chrome.clone().action(move || lifted.tools(&id))
+        };
+        let screen = full_screen(
+            tools,
+            frame,
+            status.clone(),
+            morph,
+            id.clone(),
+            move |screen: Screen| {
+                lifted
+                    .canvas(screen_id.clone())
+                    .absolute()
+                    .left(0.0)
+                    .top(0.0)
+                    .w(move || screen.width())
+                    .h(move || screen.height())
+                    .on_key_down(move |event| lifted.shortcut(event))
             },
         );
+        let foot = self.chrome.foot(id.part("footer"));
+        let header = {
+            let id = id.clone();
+            self.chrome.action(move || inline.tools(&id))
+        };
+        let status =
+            view! { <text small muted truncate test_id?=id.part("status")>{status}</text> };
+        let expand = view! {
+            <icon_button icon=IconName::Maximize label="Full screen" on_click={move || morph.expand()}
+                 test_id?=id.part("expand")/>
+        };
+        let bar = header.bar(status, expand, &id);
+        let canvas = inline.canvas(id).flex_1().min_h(0.0).bg(Role::Canvas);
         let root = view! {
-            <div flex col bg=Role::Canvas on_key_down={move |e| {
-                match &e.key {
-                    Key::Character(k) if k == "+" || k == "=" => step(STEP),
-                    Key::Character(k) if k == "-" => step(1.0 / STEP),
-                    Key::Character(k) if k == "0" => fit_all(),
-                    _ => return,
-                }
-                e.stop_propagation();
-            }}>
-                <div relative flex_1 min_h=0.0 overflow_hidden focusable cursor=Cursor::Grab anchor=viewport
-                     on_drag={move |e| if e.phase == DragPhase::Move { pan(e.delta); }}
-                     on_pinch={move |e| { e.stop_propagation(); zoom(e.scale, e.position); }}
-                     on_scroll={move |e| {
-                         e.stop_propagation();
-                         let held = held.get_untracked();
-                         if held.meta || held.ctrl { zoom((e.delta.y * 0.01).exp(), e.position); } else { pan(e.delta); }
-                     }}>{cards}</div>
-                <div flex flex_none justify_end items_center gap=Space::X1 p=Space::X1 bg=Role::Chrome>
-                    <icon_button icon=IconName::Minus label="Zoom out" on_click={move || step(1.0 / STEP)} test_id?=id.part("zoom-out")/>
-                    <text small secondary test_id?=id.part("zoom")>{move || format!("{:.0}%", camera.get().unwrap_or_default().zoom * 100.0)}</text>
-                    <icon_button icon=IconName::Plus label="Zoom in" on_click={move || step(STEP)} test_id?=id.part("zoom-in")/>
-                    <icon_button icon=IconName::Maximize label="Fit everything" on_click=fit_all test_id?=id.part("fit")/>
-                </div>
+            <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=Role::BorderSubtle
+                 bg=Role::Surface overflow_hidden anchor=frame
+                 opacity={move || if morph.shown.get() { 0.0 } else { 1.0 }}
+                 on_key_down={move |event| inline.shortcut(event)}>
+                {bar}
+                {canvas}
+                {foot}
+                {screen}
             </div>
         };
         self.style.apply(root).build(cx);
     }
 }
 
-fn card(
-    item: ReadSignal<(Artboard, Rect)>,
+#[derive(Clone, Copy)]
+struct Stage {
+    placed: Memo<Vec<(Artboard, Rect)>>,
     camera: Signal<Option<Camera>>,
-    fit: impl Fn(Rect) + 'static,
-    id: Option<Prop<String>>,
-) -> impl View {
+    group: Option<ExclusiveGroup>,
+    fade: Motion,
+    viewport: Anchor,
+    focus: FocusHandle,
+}
+
+impl Stage {
+    fn new(
+        placed: Memo<Vec<(Artboard, Rect)>>,
+        camera: Signal<Option<Camera>>,
+        group: Option<ExclusiveGroup>,
+        fade: Motion,
+    ) -> Self {
+        let stage = Stage {
+            placed,
+            camera,
+            group,
+            fade,
+            viewport: anchor(),
+            focus: focus_handle(),
+        };
+        effect(move || {
+            let size = stage.viewport.size();
+            if camera.with(Option::is_none)
+                && size.width > 0.0
+                && size.height > 0.0
+                && !placed.with(|items| bounds(items)).is_empty()
+            {
+                stage.fit_all();
+            }
+        });
+        stage
+    }
+
+    fn follow(self, reveal: Option<Signal<Option<String>>>, active: impl Fn() -> bool + 'static) {
+        let Some(reveal) = reveal else { return };
+        effect(move || {
+            let Some(key) = reveal.get() else { return };
+            let size = self.viewport.size();
+            if !active() || size.width <= 0.0 || size.height <= 0.0 {
+                return;
+            }
+            let frame = self.placed.with(|items| {
+                items
+                    .iter()
+                    .find(|(a, _)| a.key == key)
+                    .map(|(_, frame)| *frame)
+            });
+            if let Some(frame) = frame {
+                let current = self
+                    .camera
+                    .get_untracked()
+                    .unwrap_or_default()
+                    .to_screen(frame);
+                let visible = Rect {
+                    origin: Point::ZERO,
+                    size,
+                };
+                if visible.intersect(&current) != current {
+                    self.fit(frame);
+                }
+                reveal.set(None);
+            }
+        });
+    }
+
+    fn fit(self, world: Rect) {
+        let size = self.viewport.size();
+        self.camera.set(Some(Camera::fitting(world, size, MARGIN)));
+    }
+
+    fn fit_all(self) {
+        self.fit(untrack(|| self.placed.with(|items| bounds(items))));
+    }
+
+    fn pan(self, delta: Point) {
+        self.camera
+            .update(|c| *c = Some(c.unwrap_or_default().panned(delta)));
+    }
+
+    fn zoom(self, factor: f32, point: Point) {
+        let about = point - self.viewport.bounds().origin;
+        self.camera
+            .update(|c| *c = Some(c.unwrap_or_default().zoomed(factor, about)));
+    }
+
+    fn step(self, factor: f32) {
+        self.zoom(factor, self.viewport.bounds().center());
+    }
+
+    fn shortcut(self, event: &KeyEvent) {
+        match &event.key {
+            Key::Character(k) if k == "+" || k == "=" => self.step(STEP),
+            Key::Character(k) if k == "-" => self.step(1.0 / STEP),
+            Key::Character(k) if k == "0" => self.fit_all(),
+            _ => return,
+        }
+        event.stop_propagation();
+    }
+
+    fn tools(self, id: &impl TestId) -> Div {
+        let zoom = move || {
+            let zoom = self.camera.get().unwrap_or_default().zoom;
+            format!("{:.0}%", zoom * 100.0)
+        };
+        view! {
+            <div flex flex_none items_center gap=Space::X1>
+                <icon_button icon=IconName::Minus label="Zoom out" on_click={move || self.step(1.0 / STEP)}
+                     test_id?=id.part("zoom-out")/>
+                <div flex flex_none justify_center w=ZOOM_WIDTH>
+                    <text small secondary no_wrap test_id?=id.part("zoom")>{zoom}</text>
+                </div>
+                <icon_button icon=IconName::Plus label="Zoom in" on_click={move || self.step(STEP)}
+                     test_id?=id.part("zoom-in")/>
+                <icon_button icon=IconName::Scan label="Fit everything" on_click={move || self.fit_all()}
+                     test_id?=id.part("fit")/>
+            </div>
+        }
+    }
+
+    fn canvas(self, id: Option<Prop<String>>) -> Div {
+        let held = modifiers();
+        let card_id = id.clone();
+        let cards = each(
+            move || self.placed.get(),
+            |(a, _)| a.key.clone(),
+            move |item| {
+                let id = item.with_untracked(|(a, _)| card_id.part(format!("card-{}", a.key)));
+                card(item, self, id)
+            },
+        );
+        view! {
+            <div relative overflow_hidden focusable track_focus=self.focus cursor=Cursor::Grab anchor=self.viewport
+                 on_drag={move |e| if e.phase == DragPhase::Move { self.pan(e.delta); }}
+                 on_pinch={move |e| { e.stop_propagation(); self.zoom(e.scale, e.position); }}
+                 on_scroll={move |e| {
+                     e.stop_propagation();
+                     let held = held.get_untracked();
+                     if held.meta || held.ctrl { self.zoom((e.delta.y * 0.01).exp(), e.position); } else { self.pan(e.delta); }
+                 }}
+                 test_id?=id.part("canvas")>
+                {cards}
+            </div>
+        }
+    }
+}
+
+fn card(item: ReadSignal<(Artboard, Rect)>, stage: Stage, id: Option<Prop<String>>) -> impl View {
+    let (inline, group, fade) = (stage.group.is_none(), stage.group, stage.fade);
     let focus = item
-        .with_untracked(|(a, _)| a.focus)
+        .with_untracked(|(a, _)| a.focus.filter(|_| inline))
         .unwrap_or_else(focus_handle);
     let name = move || item.with(|(a, _)| a.name.clone());
-    let anchor = item.with_untracked(|(a, _)| a.anchor);
+    let anchor = item.with_untracked(|(a, _)| a.anchor.filter(|_| inline));
     let selected = move || item.with(|(a, _)| a.selected);
     let screen = memo(move || {
-        camera
+        stage
+            .camera
             .get()
             .unwrap_or_default()
             .to_screen(item.with(|(_, frame)| *frame))
@@ -280,7 +406,8 @@ fn card(
         move || item.with(|(a, _)| a.page),
         move |page| {
             view! {
-                <web_view page absolute inset=0.0 interactive=interactive page_size=SIZE
+                <web_view page exclusive?=group absolute inset=0.0 interactive=interactive page_size=SIZE
+                          page_opacity={move || fade.get()}
                           fallback={|error| text(error.to_string())}/>
             }
         },
@@ -289,17 +416,25 @@ fn card(
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
              w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=anchor>
             <div absolute left=0.0 right=0.0 top=-24.0 h=24.0
-                 on_activate={move || { fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
+                 on_activate={move || { stage.fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>
             </div>
             <div absolute inset=0.0 overflow_hidden flex items_center justify_center bg=Role::Surface
                  border=HAIRLINE border_color={move || if selected() || focus.is_focused() { Role::AccentInk } else { Role::BorderSubtle }}
                  access_label=name is_selected=selected track_focus=focus on_activate={move || focus.focus()}
-                 on_key_down={move |e| if e.key == Key::Escape { e.stop_propagation(); focus.blur(); }}>
+                 on_key_down={move |e| if e.key == Key::Escape { e.stop_propagation(); stage.focus.focus(); }}>
                 {body}
             </div>
         </div>
     }
+}
+
+fn bounds(items: &[(Artboard, Rect)]) -> Rect {
+    items
+        .iter()
+        .map(|(_, frame)| *frame)
+        .reduce(|a, b| a.union(&b))
+        .unwrap_or_default()
 }
 
 fn arrange(artboards: Vec<Artboard>) -> Vec<(Artboard, Rect)> {
@@ -325,4 +460,5 @@ fn arrange(artboards: Vec<Artboard>) -> Vec<(Artboard, Rect)> {
 const SIZE: Size = Size::new(1440.0, 900.0);
 const MARGIN: f32 = 56.0;
 const STEP: f32 = 1.25;
+const ZOOM_WIDTH: f32 = 44.0;
 const ROW_GAP: f32 = 240.0;
