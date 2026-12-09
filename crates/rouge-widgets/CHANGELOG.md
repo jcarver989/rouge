@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.14.0...rouge-widgets-v0.15.0) - 2026-12-09
+
+### Added
+
+- *(widgets)* Open side panes with a moving water edge
+- *(widgets)* Adopt Aptos water materials and interactions
+- *(widgets)* Add Aptos typography and palette-aware syntax highlighting
+- *(widgets)* Add autofocus to text_input and search_field ([#64](https://github.com/jcarver989/rouge/pull/64))
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.14.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.13.3...rouge-widgets-v0.14.0) - 2026-12-08
 
 ### Added

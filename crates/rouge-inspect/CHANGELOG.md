@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3](https://github.com/jcarver989/rouge/compare/rouge-inspect-v0.2.2...rouge-inspect-v0.2.3) - 2026-12-09
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.2.2](https://github.com/jcarver989/rouge/compare/rouge-inspect-v0.2.1...rouge-inspect-v0.2.2) - 2026-12-08
 
 ### Other

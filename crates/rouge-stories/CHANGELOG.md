@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.1.7...rouge-stories-v0.2.0) - 2026-12-09
+
+### Added
+
+- *(stories)* Add state grids and configurable headless runs
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.1.7](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.1.6...rouge-stories-v0.1.7) - 2026-12-08
 
 ### Other

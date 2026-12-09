@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.18.0...rouge-core-v0.19.0) - 2026-12-09
+
+### Added
+
+- *(theme)* Add Aptos schemes and paint-time accent foregrounds
+- *(core)* Drive shader clocks and layout edges with motion
+
+### Fixed
+
+- *(core)* Account for clipping and opacity in outlines
+- *(core)* Accept and validate shortcut chords in UI scripts
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.18.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.17.0...rouge-core-v0.18.0) - 2026-12-08
 
 ### Added

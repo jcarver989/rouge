@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/jcarver989/rouge/compare/rouge-theme-v0.10.5...rouge-theme-v0.11.0) - 2026-12-09
+
+### Added
+
+- *(theme)* Add Aptos schemes and paint-time accent foregrounds
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.10.5](https://github.com/jcarver989/rouge/compare/rouge-theme-v0.10.4...rouge-theme-v0.10.5) - 2026-12-08
 
 ### Other

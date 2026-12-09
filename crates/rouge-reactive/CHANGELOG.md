@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1](https://github.com/jcarver989/rouge/compare/rouge-reactive-v0.11.0...rouge-reactive-v0.11.1) - 2026-12-09
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.11.0](https://github.com/jcarver989/rouge/compare/rouge-reactive-v0.10.3...rouge-reactive-v0.11.0) - 2026-12-08
 
 ### Added
