@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.5](https://github.com/jcarver989/rouge/compare/rouge-v0.12.4...rouge-v0.12.5) - 2026-12-09
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+- *(examples)* Align demos with Aptos colors and spacing
+
 ## [0.12.4](https://github.com/jcarver989/rouge/compare/rouge-v0.12.3...rouge-v0.12.4) - 2026-12-08
 
 ### Added

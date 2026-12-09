@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4](https://github.com/jcarver989/rouge/compare/rouge-cli-v0.1.3...rouge-cli-v0.1.4) - 2026-12-09
+
+### Other
+
+- *(examples)* Replace the component gallery with the catalogue
+
 ## [0.1.3](https://github.com/jcarver989/rouge/compare/rouge-cli-v0.1.2...rouge-cli-v0.1.3) - 2026-12-08
 
 ### Other
