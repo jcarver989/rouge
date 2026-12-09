@@ -494,6 +494,9 @@ impl Ui {
             }
         }
         self.mutate(Tree::resolve_styles);
+        if self.mutate(Tree::claim_pending_autofocus) {
+            return self.flush();
+        }
         let (tree, scope) = (&self.tree, self.scope);
         scope.run(|| tree.publish_bindings());
     }

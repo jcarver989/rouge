@@ -113,6 +113,7 @@ impl Tree {
         {
             return;
         }
+        self.pending_autofocus = None;
         let target = self
             .hover_path
             .iter()
@@ -126,6 +127,7 @@ impl Tree {
         let Some((element, _)) = self.handles.get(&handle).copied() else {
             return;
         };
+        self.pending_autofocus = None;
         if focus {
             self.queue.post(Sent::Window(WindowCommand::ClaimKeyboard));
             self.set_focus(Some(element), self.focus_visible);
@@ -135,14 +137,30 @@ impl Tree {
     }
 
     pub(crate) fn autofocus(&mut self, id: ElementId) {
-        if self.is_focusable(id) && self.focused != Some(id) {
+        if !self.is_focusable(id) {
+            self.pending_autofocus = Some(id);
+            return;
+        }
+        self.pending_autofocus = None;
+        if self.focused != Some(id) {
             self.queue.post(Sent::Window(WindowCommand::ClaimKeyboard));
             self.restore.push((id, self.focused));
             self.set_focus(Some(id), self.focus_visible);
         }
     }
 
+    pub(crate) fn claim_pending_autofocus(&mut self) -> bool {
+        let pending = self
+            .pending_autofocus
+            .filter(|id| self.elements.contains_key(*id) && self.is_focusable(*id));
+        if let Some(id) = pending {
+            self.autofocus(id);
+        }
+        pending.is_some()
+    }
+
     pub(crate) fn focus_next(&mut self, reverse: bool) -> bool {
+        self.pending_autofocus = None;
         let stops = self.tab_stops();
         if stops.is_empty() {
             return false;
@@ -210,6 +228,7 @@ impl Tree {
         let mut gone = self.restore.iter().rev().filter(|(owner, _)| !alive(owner));
         let fallback = gone.find_map(|(_, previous)| previous.filter(alive));
         self.restore.retain(|(owner, _)| alive(owner));
+        self.pending_autofocus = self.pending_autofocus.filter(alive);
         if self.focused.is_some_and(|focused| !alive(&focused)) {
             self.focused = None;
             Rc::make_mut(&mut self.clipboard_target);

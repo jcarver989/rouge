@@ -264,6 +264,35 @@ fn autofocus_takes_focus_inside_a_scope_and_restores_it_when_removed() {
 }
 
 #[rouge_core::test]
+fn autofocus_waits_for_a_hidden_ancestor_to_show() {
+    let (open, hidden) = (signal(false), signal(true));
+    let (mut ui, handles) = TestUiBuilder::default().build_with(move || {
+        let (trigger, editor) = (focus_handle(), focus_handle());
+        let panel = div().when(move || hidden.get(), Styled::hidden).child(show(
+            move || open.get(),
+            move || div().track_focus(editor).autofocus(),
+        ));
+        let root = div().child(div().track_focus(trigger)).child(panel);
+        (root, [trigger, editor])
+    });
+    ui.key_down(KeyEvent::new(Key::Tab));
+    open.set(true);
+    ui.advance(0.0);
+    assert_eq!(
+        focused(&handles),
+        [true, false],
+        "a hidden element can't take focus"
+    );
+    hidden.set(false);
+    ui.advance(0.0);
+    assert_eq!(
+        focused(&handles),
+        [false, true],
+        "it takes focus once it shows"
+    );
+}
+
+#[rouge_core::test]
 fn removing_a_scope_does_not_restore_focus_to_an_element_removed_in_the_same_update() {
     let (alive, open) = (signal(true), signal(false));
     let (mut ui, editor) = TestUiBuilder::default().build_with(move || {
