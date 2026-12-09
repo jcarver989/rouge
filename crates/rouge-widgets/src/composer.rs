@@ -210,6 +210,7 @@ pub struct Composer {
     on_send: Callback<(ComposerMessage,)>,
     on_stop: Callback,
     on_escape: Callback,
+    on_edit_last: Callback,
     style: StyleDelta,
 }
 
@@ -231,6 +232,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         on_send: Callback::default(),
         on_stop: Callback::default(),
         on_escape: Callback::default(),
+        on_edit_last: Callback::default(),
         style: StyleDelta::default(),
     }
 }
@@ -303,6 +305,12 @@ impl Composer {
 
     pub fn on_escape(mut self, on_escape: impl Into<Callback>) -> Self {
         self.on_escape = on_escape.into();
+        self
+    }
+
+    /// Up in an empty draft calls it, the chat convention for editing your last message.
+    pub fn on_edit_last(mut self, on_edit_last: impl Into<Callback>) -> Self {
+        self.on_edit_last = on_edit_last.into();
         self
     }
 }
@@ -407,7 +415,12 @@ impl View for Composer {
             return;
         }
         let draft = self.draft;
-        let (on_send, on_stop, on_escape) = (self.on_send, self.on_stop, self.on_escape);
+        let (on_send, on_stop, on_escape, on_edit_last) = (
+            self.on_send,
+            self.on_stop,
+            self.on_escape,
+            self.on_edit_last,
+        );
         let (focus, touch) = (focus_handle(), is_touch());
         let busy = memo(move || self.busy.get());
         let attached = memo(move || self.attached.get());
@@ -457,7 +470,15 @@ impl View for Composer {
             .on_key_down(move |event| {
                 let handled = match event.key {
                     Key::ArrowDown if event.modifiers == Modifiers::NONE => menu.step(1),
-                    Key::ArrowUp if event.modifiers == Modifiers::NONE => menu.step(-1),
+                    Key::ArrowUp if event.modifiers == Modifiers::NONE => {
+                        menu.step(-1) || {
+                            let edit = on_edit_last.is_set() && blank.get_untracked();
+                            if edit {
+                                on_edit_last.call();
+                            }
+                            edit
+                        }
+                    }
                     Key::Tab if event.modifiers == Modifiers::NONE => menu.accept(),
                     Key::Escape => {
                         menu.dismiss() || {

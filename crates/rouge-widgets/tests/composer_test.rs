@@ -373,6 +373,44 @@ fn a_read_only_composer_ignores_autofocus() -> TestResult {
 }
 
 #[rouge_core::test]
+fn up_in_an_empty_draft_asks_to_edit_the_last_message() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let (edits, edit) = counter();
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        view! {
+            <div p=10.0>
+                <composer draft=draft autofocus on_edit_last=edit test_id="composer" w=360.0/>
+            </div>
+        }
+    });
+    ui.run(0.3);
+    ui.press("shift-up");
+    assert_eq!(edits.get(), 0, "a modified up is left to the field");
+    ui.press("up");
+    assert_eq!(edits.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn up_in_a_draft_with_text_moves_the_caret_instead_of_editing_the_last_message() -> TestResult {
+    let draft = ComposerDraft::from_markdown(RichText::new(), "- first\n- second")?;
+    let (edits, edit) = counter();
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        view! {
+            <div p=10.0>
+                <composer draft=draft autofocus on_edit_last=edit test_id="composer" w=360.0/>
+            </div>
+        }
+    });
+    ui.run(0.3);
+    ui.press("up");
+    ui.type_text("!");
+    assert_eq!(edits.get(), 0);
+    assert_eq!(draft.markdown(), "- first!\n- second");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_sent_draft_lifts_off_the_field_and_then_is_gone() -> TestResult {
     let draft = ComposerDraft::new(RichText::new());
     let mut ui = component_test()
