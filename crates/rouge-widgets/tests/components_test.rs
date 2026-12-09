@@ -747,7 +747,9 @@ fn an_icon_only_row_action_is_a_square_chip_named_by_its_tooltip_but_a_labelled_
 
 #[rouge_core::test]
 fn a_trailing_label_keeps_the_row_edge_and_gives_way_to_the_actions_on_hover() -> TestResult {
-    let (mut ui, log) = component_test().size(300.0, 120.0).build_with(aged_row);
+    let (mut ui, log) = component_test()
+        .size(300.0, 120.0)
+        .build_with(|| aged_row(SelectionState::None));
     ui.run(1.0);
     let row = ui.rect_of("row")?;
     let age = ui.rect_of("age")?;
@@ -768,6 +770,45 @@ fn a_trailing_label_keeps_the_row_edge_and_gives_way_to_the_actions_on_hover() -
     ui.run(1.0);
     ui.click_on("archive")?;
     assert_eq!(log.get(), ["archive"]);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_selected_rows_marks_and_actions_stand_out_from_its_fill() -> TestResult {
+    let (mut ui, _) = component_test()
+        .size(300.0, 120.0)
+        .build_with(|| aged_row(SelectionState::Selected));
+    let light = UiPalette::light().map(Color::from);
+    let (accent, ink) = (light.accent.to_rgba8(), light.accent_foreground.to_rgba8());
+    let (row, dot, count) = (ui.rect_of("row")?, ui.rect_of("dot")?, ui.rect_of("count")?);
+    let fill = ui.pixel(row.origin.x as u32 + 3, row.center().y as u32)?;
+    assert_near(fill, accent, "the selected row is the accent");
+    assert_near(
+        ui.pixel(dot.center().x as u32, dot.center().y as u32)?,
+        ink,
+        "an accent dot would vanish, so it takes the row's foreground",
+    );
+    assert_near(
+        ui.pixel(count.origin.x as u32 + 3, count.center().y as u32)?,
+        ink,
+        "an accent badge swaps to the row's foreground",
+    );
+    let near =
+        |pixel: [u8; 4]| (0..3).all(|channel| pixel[channel].abs_diff(accent[channel]) <= 40);
+    assert!(
+        ui.render()?.any(count, near),
+        "and its count reads in the accent"
+    );
+
+    ui.hover_on("row")?;
+    ui.run(1.0);
+    let archive = ui.rect_of("archive")?;
+    let behind = ui.pixel(archive.origin.x as u32 + 2, archive.origin.y as u32 + 2)?;
+    assert_near(behind, fill, "the actions sit on the row's own fill");
+    assert!(
+        inked(&mut ui, archive, fill)?,
+        "and their labels stand out from it"
+    );
     Ok(())
 }
 
@@ -1275,14 +1316,16 @@ fn action_row() -> (Div, Signal<Vec<&'static str>>) {
     (view! { <div size_full p=8.0>{row}</div> }, log)
 }
 
-fn aged_row() -> (Div, Signal<Vec<&'static str>>) {
+fn aged_row(selection: SelectionState) -> (Div, Signal<Vec<&'static str>>) {
     let log = signal(Vec::new());
     let note = move |name: &'static str| move || log.update(|log| log.push(name));
     let row = view! {
-        <list_row test_id="row" trailing={view! { <div test_id="age"><text>"2h"</text></div> }}
+        <list_row test_id="row" selection=selection trailing={view! { <div test_id="age"><text>"2h"</text></div> }}
              action=row_action("Archive", note("archive")).test_id("archive")
              action=row_action("Delete", note("delete")).test_id("delete")>
             <text>"Harmattan"</text>
+            <unread_dot test_id="dot"/>
+            <count_badge count=3usize test_id="count"/>
         </list_row>
     };
     (view! { <div size_full p=8.0>{row}</div> }, log)

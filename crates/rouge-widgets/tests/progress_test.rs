@@ -1,5 +1,5 @@
 use crate::common::{builder, line_widths};
-use rouge_core::Role;
+use rouge_core::Ink;
 use rouge_core::testing::{TestResult, assert_near};
 use rouge_core::{Color, Rect, Styled, UiPalette, div};
 use rouge_reactive::signal;
@@ -53,7 +53,7 @@ fn a_progress_ring_fills_clockwise_from_the_top_in_the_colour_it_is_given() -> T
         div()
             .size_full()
             .p(10.0)
-            .child(progress_ring(done, Role::Warning).size(40.0))
+            .child(progress_ring(done, Ink::Warning).size(40.0))
     });
     let palette = UiPalette::light().map(Color::from);
     let img = ui.render()?;
@@ -124,12 +124,10 @@ fn spinner_animates_in_the_compositor_without_layout_or_paint() -> TestResult {
 fn without_motion_a_spinner_is_two_still_rings_in_the_colour_it_is_given() -> TestResult {
     let mut ui = builder().scale(2.0).build(|| {
         MotionScale::None.provide();
-        div().size_full().p(10.0).child(
-            spinner()
-                .size(40.0)
-                .color(Role::Destructive)
-                .test_id("busy"),
-        )
+        div()
+            .size_full()
+            .p(10.0)
+            .child(spinner().size(40.0).color(Ink::Destructive).test_id("busy"))
     });
     let palette = UiPalette::light().map(Color::from);
     assert_eq!(ui.rect_of("busy")?, Rect::new(10.0, 10.0, 40.0, 40.0));

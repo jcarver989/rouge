@@ -3,7 +3,7 @@ use rouge_core::access;
 use rouge_core::testing::{RED, TestResult, TestUi, TestUiBuilder, counter};
 use rouge_core::view;
 use rouge_core::{
-    Color, Div, IntoChord, Placement, Point, Rect, Role, ScrollHandle, Scrollable, Size, Styled,
+    Color, Div, Ground, IntoChord, Placement, Point, Rect, ScrollHandle, Scrollable, Size, Styled,
     Theme, View, Wake, anchor, div, scroll, scroll_handle, show, text, virtual_list,
 };
 use rouge_reactive::{Runtime, Signal, signal};
@@ -538,7 +538,7 @@ fn a_tooltip_is_the_one_inverted_surface() -> TestResult {
         Theme::provide(UiPalette::dark());
         viewport()
             .p(10.0)
-            .bg(Role::Canvas)
+            .bg(Ground::Canvas)
             .child(tooltip(trigger(), "Helpful").delay(Duration::from_millis(20)))
     });
     ui.hover_on("trigger")?;

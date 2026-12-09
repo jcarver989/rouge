@@ -1,7 +1,7 @@
 use rouge_core::access::Role as AccessRole;
 use rouge_core::testing::{TestResult, TestUi, assert_near};
 use rouge_core::view;
-use rouge_core::{Color, ImageData, Role, Styled, Theme, UiPalette, div};
+use rouge_core::{Color, Ground, ImageData, Styled, Theme, UiPalette, div};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{AvatarSize, Presence, avatar, avatar_group, identity_color};
@@ -55,7 +55,7 @@ fn a_group_overlaps_its_avatars_and_counts_the_overflow() -> TestResult {
             }
         });
         view! {
-            <div p=10.0 flex size_full bg=Role::Chrome>
+            <div p=10.0 flex size_full bg=Ground::Chrome>
                 <avatar_group avatars=people max=3 test_id="people"/>
             </div>
         }
@@ -123,7 +123,7 @@ fn presence_sits_on_the_edge_of_the_circle_in_a_gap_cut_from_the_avatar() -> Tes
     let presence = signal(Presence::Active);
     let mut ui = component_test().size(120.0, 80.0).build(move || {
         view! {
-            <div p=10.0 flex size_full bg=Role::Chrome>
+            <div p=10.0 flex size_full bg=Ground::Chrome>
                 <avatar name="Sana Haddad".to_owned() avatar_size=AvatarSize::Large presence=presence
                      test_id="sana"/>
             </div>
