@@ -22,6 +22,7 @@ pub struct SearchField {
     scopes: Option<(Signal<usize>, Rc<[String]>)>,
     on_submit: Callback<(String,)>,
     on_key_down: Option<KeyHandler>,
+    autofocus: bool,
     style: StyleDelta,
 }
 
@@ -32,6 +33,7 @@ pub fn search_field(value: Signal<String>) -> SearchField {
         placeholder: None,
         scopes: None,
         on_key_down: None,
+        autofocus: false,
         on_submit: Callback::default(),
         style: StyleDelta::default(),
     }
@@ -50,6 +52,11 @@ impl SearchField {
 
     pub fn on_key_down(mut self, on_key_down: impl Fn(&KeyEvent) + 'static) -> Self {
         self.on_key_down = Some(Rc::new(on_key_down));
+        self
+    }
+
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
         self
     }
 
@@ -89,6 +96,7 @@ impl View for SearchField {
             .when_some(self.placeholder, |field, hint| {
                 field.placeholder(hint, Role::TextMuted)
             })
+            .when(self.autofocus, Editable::autofocus)
             .when_some(id.part("input"), Editable::test_id);
         let clear = show(move || filled.get(), {
             let id = id.part("clear");

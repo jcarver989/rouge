@@ -2,8 +2,8 @@ use rouge_core::testing::TestResult;
 use rouge_core::view;
 use rouge_core::{InputKind, Styled, div};
 use rouge_reactive::signal;
-use rouge_widgets::search_field;
 use rouge_widgets::testing::component_test;
+use rouge_widgets::{modal, search_field};
 
 #[rouge_core::test]
 fn on_touch_focus_brings_cancel_and_scopes_and_cancel_clears_and_leaves() -> TestResult {
@@ -79,5 +79,22 @@ fn with_a_pointer_the_field_is_compact_and_has_no_cancel_button() -> TestResult 
     assert_eq!(ui.bounds_of("search-cancel"), None);
     ui.click_on("search-clear")?;
     assert_eq!(query.get(), "");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_autofocused_search_field_takes_typing_when_its_modal_opens() -> TestResult {
+    let (open, query) = (signal(false), signal(String::new()));
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        view! {
+            <modal open=open title="New direct message">
+                <search_field value=query autofocus placeholder="Find people"/>
+            </modal>
+        }
+    });
+    open.set(true);
+    ui.run(1.0);
+    ui.type_text("ada");
+    assert_eq!(query.get(), "ada");
     Ok(())
 }
