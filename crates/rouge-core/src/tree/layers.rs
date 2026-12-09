@@ -32,7 +32,7 @@ pub(super) type LayerRef = (ElementId, Slot);
 struct Linked {
     leader: Leader,
     link: Link,
-    committed: Option<(Lead, Link)>,
+    committed: Option<(Lead, Link, Leader)>,
     shown: bool,
 }
 
@@ -357,9 +357,11 @@ impl Tree {
         id: ElementId,
         slot: EffectSlot,
         effect: Option<EffectInstance>,
+        clock: Option<MotionId>,
     ) {
         if let Some(layer) = self.layer_id(id, Slot::Own) {
             self.layers.write().set_effect(layer, slot, effect, true);
+            self.layers.write().drive_effect(layer, slot, clock);
             self.mark(Dirty::Composite);
         }
     }
@@ -438,14 +440,17 @@ impl Tree {
                 .or_else(|| self.window_lead(Rect::ZERO)),
         };
         let next = lead.map(|lead| (lead, linked.link));
-        if linked.committed != next {
-            let animate = linked.committed.is_some() && next.is_some() && linked.shown && shown;
+        if linked.committed.map(|(lead, link, _)| (lead, link)) != next {
+            let retargeted = linked.committed.is_some_and(|(_, prev_link, prev_leader)| {
+                prev_leader != linked.leader || prev_link != linked.link
+            });
+            let animate = retargeted && next.is_some() && linked.shown && shown;
             self.layers.write().set_link(layer, next, animate);
             self.mark(Dirty::Composite);
         }
         if let Some(state) = self.own_mut(id) {
             state.linked = Some(Linked {
-                committed: next,
+                committed: next.map(|(lead, link)| (lead, link, linked.leader)),
                 shown,
                 ..linked
             });

@@ -1,4 +1,4 @@
-use crate::common::spin;
+use crate::common::{Sweep, spin};
 use rouge_core::testing::{
     BLUE, GREEN, LINEAR, RED, TestError, TestResult, TestUi, TestUiBuilder, WHITE, assert_near,
 };
@@ -1006,19 +1006,6 @@ fn overlapping() -> Div {
                 .size(40.0)
                 .bg(Color::BLUE),
         )
-}
-
-struct Sweep;
-
-impl ShaderEffect for Sweep {
-    const WGSL: &'static str = "
-        fn effect(in: EffectInput) -> vec4<f32> {
-            let swept = step(in.uv.x, param(0).x);
-            return mix(sample_content(in.local), vec4<f32>(0.0, 0.0, 1.0, 1.0), swept);
-        }
-    ";
-    const INPUTS: Inputs = Inputs::CONTENT;
-    const CLOCK: Option<usize> = Some(0);
 }
 
 struct Stripes {

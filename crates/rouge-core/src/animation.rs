@@ -218,6 +218,14 @@ impl Tween {
         self.ease = ease;
         self
     }
+
+    pub const fn seconds(self) -> f32 {
+        self.duration
+    }
+
+    pub const fn easing(self) -> Ease {
+        self.ease
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -276,6 +284,7 @@ impl Decay {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutTransition {
     pub(crate) timing: Timing,
+    pub(crate) trailing: Option<Timing>,
     pub(crate) size: bool,
 }
 
@@ -283,8 +292,14 @@ impl LayoutTransition {
     pub fn new(timing: impl Into<Timing>) -> Self {
         LayoutTransition {
             timing: timing.into(),
+            trailing: None,
             size: false,
         }
+    }
+
+    pub fn trailing(mut self, timing: impl Into<Timing>) -> Self {
+        self.trailing = Some(timing.into());
+        self
     }
 
     pub const fn size(mut self) -> Self {
@@ -732,10 +747,6 @@ impl Animated {
 
     pub(crate) fn shift(&mut self, delta: f32, at: f64) {
         self.rebase(at, |value, velocity| (value + delta, velocity));
-    }
-
-    pub(crate) fn stretch(&mut self, factor: f32, at: f64) {
-        self.rebase(at, |value, velocity| (value * factor, velocity * factor));
     }
 
     fn rebase(&mut self, at: f64, f: impl Fn(f32, f32) -> (f32, f32)) {

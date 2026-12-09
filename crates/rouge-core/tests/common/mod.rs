@@ -3,8 +3,8 @@
 use rouge_core::access::Role;
 use rouge_core::testing::{TestUi, TestUiBuilder, Work, WorkError};
 use rouge_core::{
-    FrameStats, ImeEvent, Keyframes, Placed, Placement, Point, Rect, Size, Styled, div, editable,
-    show, text,
+    FrameStats, ImeEvent, Inputs, Keyframes, Placed, Placement, Point, Rect, ShaderEffect, Size,
+    Styled, div, editable, show, text,
 };
 use rouge_reactive::{Signal, signal};
 
@@ -112,4 +112,17 @@ pub(crate) fn below(target: Rect) -> Placed {
         4.0,
         &[],
     )
+}
+
+pub(crate) struct Sweep;
+
+impl ShaderEffect for Sweep {
+    const WGSL: &'static str = "
+        fn effect(in: EffectInput) -> vec4<f32> {
+            let swept = step(in.uv.x, param(0).x);
+            return mix(sample_content(in.local), vec4<f32>(0.0, 0.0, 1.0, 1.0), swept);
+        }
+    ";
+    const INPUTS: Inputs = Inputs::CONTENT;
+    const CLOCK: Option<usize> = Some(0);
 }

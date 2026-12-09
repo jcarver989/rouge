@@ -1,8 +1,8 @@
 use crate::common::below;
 use rouge_core::testing::{RED, TestResult, TestUi, TestUiBuilder, WHITE, counter};
 use rouge_core::{
-    Color, Leader, Link, Point, Pose, Rect, ScrollHandle, Scrollable, Size, Styled, Tween, anchor,
-    div, scroll, scroll_handle, show,
+    Color, LayoutTransition, Leader, Link, Point, Pose, Rect, ScrollHandle, Scrollable, Size,
+    Styled, Tween, anchor, div, scroll, scroll_handle, show,
 };
 use rouge_reactive::signal;
 
@@ -281,6 +281,61 @@ fn a_fixed_link_holds_a_child_still_on_x_while_its_scroller_pans() -> TestResult
     assert_eq!(ui.rect_of("gutter")?.origin, Point::new(0.0, -10.0));
     ui.click(Point::new(10.0, -5.0 + 10.0));
     assert_eq!(clicks.get(), 1, "hits land where it is drawn");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_linked_follower_glides_when_retargeted_but_stays_glued_when_its_leader_moves() -> TestResult {
+    let (picked, first, second) = (signal(0usize), anchor(), anchor());
+    let mut ui = TestUiBuilder::default().size(400.0, 100.0).build(move || {
+        let cell = |id: &'static str, spot| div().test_id(id).w(60.0).h(24.0).anchor(spot);
+        let indicator = div()
+            .test_id("indicator")
+            .absolute()
+            .left(0.0)
+            .top(0.0)
+            .w(60.0)
+            .h(24.0)
+            .layout_transition(LayoutTransition::new(Tween::new(0.4)).size())
+            .linked(
+                move || if picked.get() == 0 { first } else { second },
+                Link::Align { x: 0.0, y: 0.0 },
+            );
+        div().size_full().flex().justify_end().child(
+            div()
+                .relative()
+                .flex()
+                .child(indicator)
+                .child(cell("first", first))
+                .child(cell("second", second)),
+        )
+    });
+    ui.run(0.5);
+    assert_eq!(ui.rect_of("indicator")?, ui.rect_of("first")?);
+
+    ui.set_size(Size::new(260.0, 100.0));
+    ui.advance(0.05);
+    assert_eq!(
+        ui.rect_of("indicator")?,
+        ui.rect_of("first")?,
+        "resizing keeps the indicator glued to the same leader"
+    );
+    assert!(!ui.is_animating());
+
+    picked.set(1);
+    ui.advance(0.0);
+    ui.advance(0.1);
+    let mid = ui.rect_of("indicator")?.origin.x;
+    let (from, to) = (
+        ui.rect_of("first")?.origin.x,
+        ui.rect_of("second")?.origin.x,
+    );
+    assert!(
+        from < mid && mid < to,
+        "switching leaders still glides smoothly: {mid} between {from} and {to}"
+    );
+    ui.run(0.6);
+    assert_eq!(ui.rect_of("indicator")?, ui.rect_of("second")?);
     Ok(())
 }
 

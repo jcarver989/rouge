@@ -13,7 +13,7 @@ use std::mem::{replace, take};
 const RUBBER_BAND: f32 = 0.25;
 const BOUNCE: Spring = Spring::new(220.0, 30.0);
 const CLOCK_PERIOD: f64 = 3600.0;
-const FLIP: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+const FLIP: [f32; 4] = [0.0; 4];
 const LINK_DEPTH: u8 = 8;
 
 new_key_type! {
@@ -96,6 +96,7 @@ pub(crate) enum Channel {
     Flip(usize),
     Scroll(usize),
     Effect(EffectSlot, usize),
+    Clock(EffectSlot),
     Ambient,
     Keyframes,
 }
@@ -630,15 +631,26 @@ impl LayerModel {
     }
 
     fn posed(&self, id: LayerId, layer: &Layer, at: f64, depth: u8) -> Look {
-        let (props, [x, y, width, height]) = self.values(id, layer, at);
+        let (props, [left, top, right, bottom]) = self.values(id, layer, at);
         let value = |prop: LayerProp| props[prop as usize];
+        let size = layer.core.frame.map_or(Size::ZERO, |frame| frame.size);
+        let stretched = |length: f32, near: f32, far: f32| {
+            if length > 0.0 {
+                (length + far - near) / length
+            } else {
+                1.0
+            }
+        };
         let mut pose = LayerPose {
             translate: Point::new(
-                value(LayerProp::TranslateX) + x,
-                value(LayerProp::TranslateY) + y,
+                value(LayerProp::TranslateX) + left,
+                value(LayerProp::TranslateY) + top,
             ),
             scroll: self.scroll_offset(id, at).unwrap_or(Point::ZERO),
-            stretch: Size::new(width, height),
+            stretch: Size::new(
+                stretched(size.width, left, right),
+                stretched(size.height, top, bottom),
+            ),
             scale: value(LayerProp::Scale),
             rotate: value(LayerProp::Rotate),
             opacity: value(LayerProp::Opacity).clamp(0.0, 1.0),
@@ -734,8 +746,13 @@ impl LayerModel {
                 values[index] = curve.value(at);
             }
         }
-        let elapsed = (at - applied.clock).max(0.0) % CLOCK_PERIOD;
-        applied.effect.with_values(values).at(elapsed as f32)
+        let seconds = match self.tracks.get(&Key::Layer(id, Channel::Clock(slot))) {
+            Some(Track::Bound(motion, map)) => {
+                (self.motion(*motion, at)).map_or(0.0, |value| map.apply(value))
+            }
+            _ => ((at - applied.clock).max(0.0) % CLOCK_PERIOD) as f32,
+        };
+        applied.effect.with_values(values).at(seconds)
     }
 
     pub(crate) fn effect_margin(&self, id: LayerId, layer: &Layer, at: f64, scale: f32) -> f32 {
@@ -919,6 +936,33 @@ impl LayerModel {
         }
     }
 
+    fn glide_edges(
+        &mut self,
+        id: LayerId,
+        near: Point,
+        far: Point,
+        ahead: Point,
+        transition: LayoutTransition,
+    ) {
+        let timing = transition.timing;
+        let trailing = transition.trailing.unwrap_or(timing);
+        let axes = [
+            (0, 2, near.x, far.x, ahead.x),
+            (1, 3, near.y, far.y, ahead.y),
+        ];
+        for (near_edge, far_edge, near, far, ahead) in axes {
+            let (near_timing, far_timing) = if ahead < 0.0 {
+                (trailing, timing)
+            } else if ahead > 0.0 {
+                (timing, trailing)
+            } else {
+                (timing, timing)
+            };
+            self.glide(id, near_edge, near, near_timing);
+            self.glide(id, far_edge, far, far_timing);
+        }
+    }
+
     fn mark(&mut self, id: LayerId, whole: bool) {
         let whole = whole || self.touched.get(id).copied().unwrap_or(false);
         self.touched.insert(id, whole);
@@ -1059,13 +1103,44 @@ impl LayerModel {
                 Some(effect) => effects.insert(slot, Applied { effect, clock }),
                 None => effects.remove(&slot),
             };
-            let ambient = effects.values().any(Applied::is_ambient);
-            model.put(
-                Key::Layer(id, Channel::Ambient),
-                ambient.then_some(Track::Ambient),
-            );
+            if effect.is_none() {
+                model.put(Key::Layer(id, Channel::Clock(slot)), None);
+            }
+            model.refresh_ambient(id);
             model.touch(id, true);
         });
+    }
+
+    pub(crate) fn drive_effect(&mut self, id: LayerId, slot: EffectSlot, driver: Option<MotionId>) {
+        let key = Key::Layer(id, Channel::Clock(slot));
+        let track = driver.map(|motion| Track::Bound(motion, MotionMap::IDENTITY));
+        let same = match (self.tracks.get(&key), &track) {
+            (Some(Track::Bound(old, _)), Some(Track::Bound(new, _))) => old == new,
+            (None, None) => true,
+            _ => false,
+        };
+        let applied = (self.layers.get(id)).is_some_and(|layer| layer.effects.contains_key(&slot));
+        if same || !applied {
+            return;
+        }
+        self.update(id, |model, _| {
+            model.put(key, track);
+            model.refresh_ambient(id);
+        });
+    }
+
+    fn refresh_ambient(&mut self, id: LayerId) {
+        let effects = &self.layers[id].effects;
+        let ambient = effects.iter().any(|(slot, applied)| {
+            applied.is_ambient()
+                && !self
+                    .tracks
+                    .contains_key(&Key::Layer(id, Channel::Clock(*slot)))
+        });
+        self.put(
+            Key::Layer(id, Channel::Ambient),
+            ambient.then_some(Track::Ambient),
+        );
     }
 
     pub(crate) fn set_rasterize(&mut self, id: LayerId, rasterize: bool) {
@@ -1093,8 +1168,7 @@ impl LayerModel {
                 return;
             };
             let moved = before - model.follow(&model.layers[id], at, 0);
-            model.glide(id, 0, moved.x, transition.timing);
-            model.glide(id, 1, moved.y, transition.timing);
+            model.glide_edges(id, moved, moved, moved, transition);
         });
     }
 
@@ -1129,23 +1203,17 @@ impl LayerModel {
                 return;
             };
             let pinned = core.link.is_some_and(|(_, link)| link.is_spatial());
-            let (moved, timing) = (old.origin - frame.origin, transition.timing);
-            if !pinned {
-                model.glide(id, 0, moved.x, timing);
-                model.glide(id, 1, moved.y, timing);
-            }
-            let sizes = [
-                (old.size.width, frame.size.width),
-                (old.size.height, frame.size.height),
-            ];
-            for (axis, (old, new)) in [2, 3].into_iter().zip(sizes) {
-                if transition.size && old > 0.0 && new > 0.0 && old != new {
-                    model.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
-                        flip.stretch(old / new, at);
-                        flip.animate_to(1.0, timing, at);
-                    });
-                }
-            }
+            let sized = transition.size && !old.is_empty() && !frame.is_empty();
+            let moved = old.origin - frame.origin;
+            let near = if pinned { Point::ZERO } else { moved };
+            let grown = if sized {
+                old.max() - frame.max() - moved
+            } else {
+                Point::ZERO
+            };
+            let far = near + grown;
+            let ahead = old.center() - frame.center();
+            model.glide_edges(id, near, far, ahead, transition);
         });
     }
 

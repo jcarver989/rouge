@@ -5,6 +5,7 @@ use crate::prop::{IntoProp, Prop};
 use crate::text::{TextStyle, TextWrap};
 use crate::theme::Fill;
 use crate::tree::Interaction;
+use rouge_reactive::untrack;
 use rouge_render::{Color, Corners, Point};
 use std::borrow::Cow;
 use std::fmt::{Display as FmtDisplay, Formatter, Result as FmtResult};
@@ -651,6 +652,26 @@ impl Styled for StyleDelta {
 }
 
 impl StyleDelta {
+    pub fn corners(&self) -> Option<Prop<Corners>> {
+        self.declarations
+            .iter()
+            .rev()
+            .find_map(|declaration| match declaration {
+                Prop::Static(Declaration::Rounded(corners)) => Some(Prop::Static(*corners)),
+                Prop::Static(_) => None,
+                Prop::Dynamic(compute) => {
+                    let Declaration::Rounded(_) = untrack(|| compute()) else {
+                        return None;
+                    };
+                    let compute = compute.clone();
+                    Some(Prop::Dynamic(Rc::new(move || match compute() {
+                        Declaration::Rounded(corners) => corners,
+                        _ => Corners::default(),
+                    })))
+                }
+            })
+    }
+
     pub fn apply<T: Styled>(self, target: T) -> T {
         let target = self.declarations.into_iter().fold(target, Styled::declare);
         let target = self
