@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.15.0...rouge-widgets-v0.16.0) - 2026-12-09
+
+### Added
+
+- *(widgets)* [**breaking**] Give boards the web card's header, footer and full screen ([#67](https://github.com/jcarver989/rouge/pull/67))
+
+### Other
+
+- *(core)* [**breaking**] Resolve colours against the ground they sit on ([#68](https://github.com/jcarver989/rouge/pull/68))
+
 ## [0.15.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.14.0...rouge-widgets-v0.15.0) - 2026-12-09
 
 ### Added

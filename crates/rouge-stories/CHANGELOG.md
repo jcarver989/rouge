@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.2.0...rouge-stories-v0.3.0) - 2026-12-09
+
+### Other
+
+- *(core)* [**breaking**] Resolve colours against the ground they sit on ([#68](https://github.com/jcarver989/rouge/pull/68))
+
 ## [0.2.0](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.1.7...rouge-stories-v0.2.0) - 2026-12-09
 
 ### Added

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.11.1...rouge-webview-v0.12.0) - 2026-12-09
+
+### Added
+
+- *(widgets)* [**breaking**] Give boards the web card's header, footer and full screen ([#67](https://github.com/jcarver989/rouge/pull/67))
+
 ## [0.11.1](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.11.0...rouge-webview-v0.11.1) - 2026-12-09
 
 ### Other
