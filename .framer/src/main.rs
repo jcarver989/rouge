@@ -17,6 +17,8 @@ const ALLOWED_PEDANTIC_LINTS: [&str; 8] = [
     "unreadable_literal",
 ];
 
+const SYSTEM_LIBRARIES: [&str; 2] = ["libfontconfig-dev", "libwebkit2gtk-4.1-dev"];
+
 const TEST_ON_LINUX: &str = "github.job == 'test' && runner.os == 'Linux'";
 
 fn main() -> ExitCode {
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
             )
             .tools(Tools::new().mise_toml())
             .ci(Ci::new()
-                .setup(install_system_libraries())
+                .apt_packages(SYSTEM_LIBRARIES)
                 .setup(
                     Step::run("sudo apt-get install -y libvulkan1 mesa-vulkan-drivers")
                         .name("Install Vulkan software rendering")
@@ -54,7 +56,7 @@ fn main() -> ExitCode {
                         ReleasePlz::new()
                             .publish_to_crates_io()
                             .set("semver_check", true)
-                            .setup(install_system_libraries()),
+                            .apt_packages(SYSTEM_LIBRARIES),
                     )
                     .dist(
                         Dist::new()
@@ -77,11 +79,4 @@ fn main() -> ExitCode {
         ]),
     );
     project.synth()
-}
-
-fn install_system_libraries() -> Step {
-    Step::run(
-        "sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwebkit2gtk-4.1-dev",
-    )
-    .name("Install Fontconfig and WebKitGTK development files")
 }

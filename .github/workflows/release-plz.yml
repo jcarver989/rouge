@@ -17,27 +17,45 @@ jobs:
     steps:
       - name: Generate release automation app token
         id: app-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ secrets.RELEASE_AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_AUTOMATION_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: read
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: "0"
           persist-credentials: "false"
           token: ${{ steps.app-token.outputs.token }}
       - name: Cache Rust builds
-        uses: Swatinem/rust-cache@v2
-      - name: Install Fontconfig and WebKitGTK development files
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwebkit2gtk-4.1-dev
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Resolve apt packages
+        id: apt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          apt-get install --print-uris -qq libfontconfig-dev libwebkit2gtk-4.1-dev > "$RUNNER_TEMP/apt-packages"
+          echo "key=apt-$(cut -d ' ' -f 2 "$RUNNER_TEMP/apt-packages" | sort | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache downloaded apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install apt packages
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install --yes -o Dir::Cache::Archives="$HOME/apt-archives" libfontconfig-dev libwebkit2gtk-4.1-dev
       - name: Authenticate with crates.io
         id: crates-io-auth
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
       - name: Run release-plz release
-        uses: release-plz/action@v0.5.148
+        uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b
         with:
           command: release
         env:
@@ -53,24 +71,42 @@ jobs:
     steps:
       - name: Generate release automation app token
         id: app-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ secrets.RELEASE_AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_AUTOMATION_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: "0"
           persist-credentials: "false"
           token: ${{ steps.app-token.outputs.token }}
       - name: Cache Rust builds
-        uses: Swatinem/rust-cache@v2
-      - name: Install Fontconfig and WebKitGTK development files
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libwebkit2gtk-4.1-dev
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Resolve apt packages
+        id: apt
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          apt-get install --print-uris -qq libfontconfig-dev libwebkit2gtk-4.1-dev > "$RUNNER_TEMP/apt-packages"
+          echo "key=apt-$(cut -d ' ' -f 2 "$RUNNER_TEMP/apt-packages" | sort | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache downloaded apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install apt packages
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install --yes -o Dir::Cache::Archives="$HOME/apt-archives" libfontconfig-dev libwebkit2gtk-4.1-dev
       - name: Run release-plz release-pr
-        uses: release-plz/action@v0.5.148
+        uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b
         with:
           command: release-pr
         env:
