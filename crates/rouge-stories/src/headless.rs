@@ -1,54 +1,122 @@
+use crate::controls::{ControlInfo, ControlKind, Store};
 use crate::error::StoriesError;
+use crate::frame::Frame;
 use crate::stories::{Stories, Story};
 use crate::workbench::Workbench;
 use rouge::core::InputKind;
 use rouge::core::access::{Action, Role};
-use rouge::core::testing::{Shot, TestUi};
+use rouge::core::testing::{Shot, TestError, TestUi};
 use rouge::reactive::Runtime;
 use rouge::widgets::testing::component_test;
+use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 const SETTLE: f64 = 1.0;
+const TALLEST: f32 = 4000.0;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Listed {
+    pub id: String,
+    pub name: String,
+    pub source: String,
+    pub play: bool,
+    pub desktop_only: bool,
+    pub states: Vec<String>,
+    pub controls: Vec<ControlInfo>,
+}
+
+#[derive(Default)]
+struct Values {
+    used: BTreeSet<String>,
+    rejected: BTreeSet<String>,
+    known: BTreeSet<String>,
+}
+
+impl Values {
+    fn note(&mut self, store: Store) {
+        store
+            .used
+            .with(|used| self.used.extend(used.iter().cloned()));
+        store
+            .rejected
+            .with(|rejected| self.rejected.extend(rejected.iter().cloned()));
+        store.declared.with(|declared| {
+            let named = declared
+                .iter()
+                .filter(|control| control.kind != ControlKind::Action);
+            self.known.extend(named.map(|control| control.name.clone()));
+        });
+    }
+
+    fn finish(self, stories: &Stories) -> Result<(), StoriesError> {
+        let unknown = stories
+            .values
+            .iter()
+            .find(|(name, _)| !self.used.contains(name));
+        if let Some((name, _)) = unknown {
+            return Err(StoriesError::UnknownControl {
+                name: name.clone(),
+                known: self.known.into_iter().collect(),
+            });
+        }
+        if !self.rejected.is_empty() {
+            return Err(StoriesError::BadControlValue(
+                self.rejected.into_iter().collect(),
+            ));
+        }
+        Ok(())
+    }
+}
 
 impl Stories {
     pub fn shots(&self, dir: impl Into<PathBuf>) -> Result<Vec<Shot>, StoriesError> {
-        self.validate()?;
         let dir = dir.into();
-        let mut shots = Vec::new();
-        for story in &self.list {
+        let shoot = |ui: &mut TestUi, name: String| {
+            ui.shots_into(dir.clone());
+            ui.shot(&name)
+        };
+        let shots = self.each(|story, values| {
+            let mut shots = Vec::new();
             for dark in self.dark.map_or(vec![false, true], |dark| vec![dark]) {
-                let _entered = Runtime::new().enter();
-                let mut ui = self.ui(story, dark);
-                ui.shots_into(dir.clone());
                 let appearance = if dark { "dark" } else { "light" };
-                shots.push(ui.shot(&format!("{}-{appearance}", story.slug))?);
+                let lit = self.clone().dark(dark);
+                shots.push(lit.clone().with_ui(story, false, |ui, store| {
+                    values.note(store);
+                    shoot(ui, format!("{}-{appearance}", story.slug))
+                })?);
+                if !story.states.is_empty() {
+                    let name = format!("{}-states-{appearance}", story.slug);
+                    shots.push(lit.states_shot(story, |ui| shoot(ui, name.clone()))?);
+                }
             }
-        }
-        Ok(shots)
+            Ok(shots)
+        })?;
+        Ok(shots.into_iter().flatten().collect())
     }
 
     pub fn check(&self) -> Result<(), StoriesError> {
-        self.validate()?;
-        let mut failures = Vec::new();
-        for story in &self.list {
-            let _entered = Runtime::new().enter();
-            let mut ui = self.ui(story, self.dark.unwrap_or(false));
-            let mut problems = unnamed(&mut ui);
-            let stale: Vec<String> = ui.stale_reads().iter().map(ToString::to_string).collect();
-            if !stale.is_empty() {
-                problems.push(format!(
-                    "a signal read while a view was built will not update that view: {}",
-                    stale.join(", ")
-                ));
+        let problems = self.each(|story, values| {
+            let mut problems = self.clone().with_ui(story, false, |ui, store| {
+                values.note(store);
+                problems(ui, story)
+            });
+            if !story.desktop_only {
+                problems.extend(self.phone_problems(story));
             }
-            let transcript = ui.run_script(story.play.as_deref().unwrap_or_default());
-            problems.extend(transcript.entries.iter().filter_map(|entry| {
-                let error = entry.error.as_ref()?;
-                Some(format!("the step `{}` failed: {error}", entry.step))
-            }));
+            if !story.states.is_empty() {
+                problems.extend(self.clone().with_ui(story, true, |ui, _| {
+                    let inside = |problem| format!("in the states, {problem}");
+                    match ui.text_of("wb-states-problem") {
+                        Some(problem) => vec![problem],
+                        None => problems_of(ui).into_iter().map(inside).collect(),
+                    }
+                }));
+            }
             let named = |problem| format!("{}: {problem}", story.name);
-            failures.extend(problems.into_iter().map(named));
-        }
+            Ok(problems.into_iter().map(named).collect::<Vec<_>>())
+        })?;
+        let failures: Vec<String> = problems.into_iter().flatten().collect();
         if failures.is_empty() {
             Ok(())
         } else {
@@ -56,26 +124,125 @@ impl Stories {
         }
     }
 
-    fn ui(&self, story: &Story, dark: bool) -> TestUi {
-        let size = self.window();
-        let only = Stories {
-            list: vec![story.clone()],
-            ..self.clone()
-        };
-        let solo = Workbench::new(only.dark(dark), false);
+    pub fn listing(&self) -> Result<Vec<Listed>, StoriesError> {
+        self.each(|story, values| {
+            Ok(self.clone().with_ui(story, false, |_, store| {
+                values.note(store);
+                Listed {
+                    id: story.slug.clone(),
+                    name: story.name.clone(),
+                    source: format!("{}:{}", story.source.file(), story.source.line()),
+                    play: story.play.is_some(),
+                    desktop_only: story.desktop_only,
+                    states: story.states.clone(),
+                    controls: store.declared.with(Clone::clone),
+                }
+            }))
+        })
+    }
+
+    fn each<T>(
+        &self,
+        mut visit: impl FnMut(&Story, &mut Values) -> Result<T, StoriesError>,
+    ) -> Result<Vec<T>, StoriesError> {
+        self.validate()?;
+        let mut values = Values::default();
+        let visited = self.list.iter().map(|story| visit(story, &mut values));
+        let visited = visited.collect::<Result<_, _>>()?;
+        values.finish(self)?;
+        Ok(visited)
+    }
+
+    fn states_shot(
+        self,
+        story: &Story,
+        shoot: impl Fn(&mut TestUi) -> Result<Shot, TestError>,
+    ) -> Result<Shot, TestError> {
+        let window = self.window();
+        let fitted = self.clone().with_ui(story, true, |ui, _| {
+            let grid = ui
+                .bounds_of("wb-states")
+                .map_or(0.0, |grid| grid.size.height);
+            if grid > window.height {
+                Err(Frame::Sized(window.width, grid.min(TALLEST)))
+            } else {
+                Ok(shoot(ui))
+            }
+        });
+        fitted.unwrap_or_else(|tall| self.frame(tall).with_ui(story, true, |ui, _| shoot(ui)))
+    }
+
+    fn phone_problems(&self, story: &Story) -> Vec<String> {
+        if self.frame == Frame::Phone && self.touch {
+            return Vec::new();
+        }
+        let phone = self.clone().frame(Frame::Phone).touch(true);
+        let size = phone.window();
+        let cut = phone.with_ui(story, false, |ui, _| {
+            ui.outline().within("wb-stage").cut_off()
+        });
+        if cut.is_empty() {
+            return Vec::new();
+        }
+        vec![format!(
+            "on a phone ({} by {} with touch) the window cuts off: {}; mark a story that only \
+             makes sense on a desktop with Stories::desktop_only",
+            size.width,
+            size.height,
+            cut.join(", ")
+        )]
+    }
+
+    fn with_ui<T>(
+        self,
+        story: &Story,
+        states: bool,
+        read: impl FnOnce(&mut TestUi, Store) -> T,
+    ) -> T {
+        let _entered = Runtime::new().enter();
+        let (size, kept) = (self.window(), Store::new(self.values.clone()));
         let input = if self.touch {
             InputKind::Touch
         } else {
             InputKind::Pointer
         };
-        let mut ui = component_test()
+        let builder = component_test()
             .size(size.width, size.height)
+            .scale(self.scale)
             .input(input)
-            .fonts(self.fonts.iter().cloned())
-            .build(move || solo);
+            .fonts(self.fonts.iter().cloned());
+        let alone = Stories {
+            list: vec![story.clone()],
+            dark: Some(self.dark.unwrap_or(false)),
+            show_states: states,
+            ..self
+        };
+        let mut ui = builder.build(move || Workbench::with_store(alone, kept));
         ui.run(SETTLE);
-        ui
+        read(&mut ui, kept)
     }
+}
+
+fn problems(ui: &mut TestUi, story: &Story) -> Vec<String> {
+    let mut problems = problems_of(ui);
+    let transcript = ui.run_script(story.play.as_deref().unwrap_or_default());
+    problems.extend(transcript.entries.iter().filter_map(|entry| {
+        let error = entry.error.as_ref()?;
+        Some(format!("the step `{}` failed: {error}", entry.step))
+    }));
+    problems
+}
+
+fn problems_of(ui: &mut TestUi) -> Vec<String> {
+    let mut problems = unnamed(ui);
+    let stale: Vec<String> = ui.stale_reads().iter().map(ToString::to_string).collect();
+    if !stale.is_empty() {
+        problems.push(format!(
+            "a signal read while a view was built will not update that view: {}",
+            stale.join(", ")
+        ));
+    }
+    problems
 }
 
 fn unnamed(ui: &mut TestUi) -> Vec<String> {
