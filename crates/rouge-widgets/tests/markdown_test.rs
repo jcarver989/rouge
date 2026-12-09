@@ -92,6 +92,20 @@ fn compact_code_blocks_are_highlighted_without_the_copy_header() -> TestResult {
 }
 
 #[rouge_core::test]
+fn compact_prose_is_set_in_reading_type_like_the_full_document() -> TestResult {
+    let source = "Body text\n\n# Big heading\n\n#### Small heading\n";
+    let full = set_in(source, false)?;
+    let compact = set_in(source, true)?;
+    assert_eq!(compact[0], full[0], "body text keeps its size");
+    assert_eq!(
+        compact[1], full[2],
+        "headings all take the smallest heading's size"
+    );
+    assert_eq!(compact[2], full[2]);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn appending_a_block_to_a_stream_builds_only_that_block() -> TestResult {
     let mut streamed = Streamed::new("# Title\n\nFirst paragraph.\n\n");
     let appended = streamed.push("Second paragraph.\n\n");
@@ -204,6 +218,24 @@ fn every_kind_of_block_and_the_gap_before_it_is_a_whole_number_of_units_tall() -
     }
     assert!(astray.is_empty(), "off the unit: {astray:#?}");
     Ok(())
+}
+
+fn set_in(source: &str, compact: bool) -> Result<[f32; 3], String> {
+    let document = MarkdownDocument::parse(source);
+    let ui = component_test().size(600.0, 400.0).build(move || {
+        let view = markdown(document).palette(palette());
+        if compact { view.compact() } else { view }
+    });
+    let height = |text: &str| {
+        ui.text_bounds(text)
+            .map(|bounds| bounds.size.height)
+            .ok_or(text.to_owned())
+    };
+    Ok([
+        height("Body text")?,
+        height("Big heading")?,
+        height("Small heading")?,
+    ])
 }
 
 fn rendered(source: &str) -> (TestUi, Rc<RefCell<Vec<String>>>) {

@@ -2,7 +2,7 @@ use crate::fonts::{FontRole, UI_FONT};
 use crate::progress::rail;
 use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
 use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
-use crate::typography::{BODY_STRONG, CODE, READING, TypeScale, apply_preset, preset};
+use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, preset};
 use crate::{IconName, UiStyle, UiStyles, icon_button};
 use rouge_core::Role;
 use rouge_core::{
@@ -94,7 +94,7 @@ impl MarkdownPaint {
 
     fn prose(&self) -> Div {
         if self.compact {
-            prose().px(0.0).body()
+            prose().px(0.0)
         } else {
             prose()
         }
@@ -438,7 +438,7 @@ impl MarkdownRow {
             Kind::Heading { level, .. } => apply_preset(
                 paint.prose(),
                 if paint.compact {
-                    TypeScale::current().title
+                    heading(MINOR_HEADING)
                 } else {
                     heading(*level)
                 },
@@ -555,6 +555,8 @@ const BLOCK_PADDING_Y: f32 = Space::X1.px();
 const TABLE_CELL_PADDING_Y: f32 = Space::X2.px();
 const CODE_HEADER_HEIGHT: f32 = Space::X8.px();
 const TABLE: Typography = preset(UI_FONT, 14.0, 20.0, 400.0);
+
+const MINOR_HEADING: u8 = 4;
 
 const fn heading(level: u8) -> Typography {
     match level {
