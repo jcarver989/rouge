@@ -1,8 +1,10 @@
 use framer::Project;
-use framer::github::Step;
+use framer::github::{self, Step};
 use framer::rust::CargoWorkspace;
 use framer::toml_edit::Array;
-use framer_presets::{Ci, Dist, Release, ReleasePlz, Rust, RustMonorepo, Tools, Workspace};
+use framer_presets::{
+    Ci, CompilingJob, Dist, Release, ReleasePlz, Rust, RustMonorepo, Tools, Workspace,
+};
 use std::mem;
 use std::process::ExitCode;
 
@@ -20,6 +22,9 @@ const ALLOWED_PEDANTIC_LINTS: [&str; 8] = [
 const SYSTEM_LIBRARIES: [&str; 2] = ["libfontconfig-dev", "libwebkit2gtk-4.1-dev"];
 
 const TEST_ON_LINUX: &str = "github.job == 'test' && runner.os == 'Linux'";
+
+const ONE_RUN_PER_PULL_REQUEST: &str =
+    "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}";
 
 fn main() -> ExitCode {
     let mut project = Project::new();
@@ -49,6 +54,10 @@ fn main() -> ExitCode {
                     )
                     .name("Start a virtual X display")
                     .condition(TEST_ON_LINUX),
+                )
+                .compiling_job(
+                    CompilingJob::new("lint", "Clippy and docs", "lint")
+                        .step(Step::run("mise run doc-check").condition("!cancelled()")),
                 ))
             .release(
                 Release::new()
@@ -70,13 +79,31 @@ fn main() -> ExitCode {
         let lints = workspace.lints_mut();
         *lints = mem::take(lints).allow_clippy(ALLOWED_PEDANTIC_LINTS);
     }
-    project.toml("mise.toml").set(
-        "tasks.test-ci.run",
-        Array::from_iter([
-            "cargo test --locked -p rouge-syntax --no-default-features --test integration features_test::",
-            "cargo test --locked -p rouge-syntax --no-default-features --features lang-rust --test integration features_test::",
-            "cargo test --locked -p rouge-syntax --no-default-features --features lang-sql --test integration features_test::",
-        ]),
-    );
+    if let Some(ci) = project.get_mut::<github::Ci>() {
+        shorten_ci(ci);
+    }
+    project
+        .toml("mise.toml")
+        .set(
+            "tasks.test-ci.description",
+            "Run tests with nextest's CI profile, which writes JUnit results, against dependencies built with the ci Cargo profile",
+        )
+        .set("tasks.test-ci.depends", Array::new())
+        .set(
+            "tasks.test-ci.run",
+            Array::from_iter([
+                r#""$(mise which cargo-nextest)" nextest run --locked --profile ci --cargo-profile ci --workspace --all-features --no-tests pass"#,
+                "cargo test --locked --profile ci --doc --workspace --all-features",
+                "cargo test --locked --profile ci -p rouge-syntax --no-default-features --test integration features_test::",
+                "cargo test --locked --profile ci -p rouge-syntax --no-default-features --features lang-rust --test integration features_test::",
+                "cargo test --locked --profile ci -p rouge-syntax --no-default-features --features lang-sql --test integration features_test::",
+            ]),
+        );
     project.synth()
+}
+
+fn shorten_ci(ci: &mut github::Ci) {
+    let workflow = ci.workflow_mut();
+    *workflow = workflow.clone().concurrency(ONE_RUN_PER_PULL_REQUEST, true);
+    workflow.remove_job("docs");
 }

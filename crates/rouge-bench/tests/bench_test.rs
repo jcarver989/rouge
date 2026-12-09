@@ -17,11 +17,16 @@ fn setup_frames_count_towards_nothing() -> TestResult {
 }
 
 #[test]
-fn glass_scenarios_build_no_pipelines_once_the_bundled_effects_are_warmed() -> TestResult {
-    for name in ["glass_panels", "glass_scroll"] {
-        let metrics = play(&Case::exact(name)?)?;
-        assert!(metrics["frames"] > 0.0, "{name}");
-    }
+fn glass_panels_build_no_pipelines_once_the_bundled_effects_are_warmed() -> TestResult {
+    let metrics = play(&Case::exact("glass_panels")?)?;
+    assert!(metrics["frames"] > 0.0);
+    Ok(())
+}
+
+#[test]
+fn glass_scroll_builds_no_pipelines_once_the_bundled_effects_are_warmed() -> TestResult {
+    let metrics = play(&Case::exact("glass_scroll")?)?;
+    assert!(metrics["frames"] > 0.0);
     Ok(())
 }
 

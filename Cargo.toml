@@ -85,6 +85,13 @@ panic = "abort"
 inherits = "release"
 debug = "line-tables-only"
 
+[profile.ci]
+inherits = "test"
+
+[profile.ci.package."*"]
+opt-level = 2
+debug = false
+
 [profile.dev]
 debug = "line-tables-only"
 
