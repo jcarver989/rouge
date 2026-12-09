@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.0...rouge-widgets-v0.16.1) - 2026-12-09
+
+### Added
+
+- *(widgets)* Let a composer take focus and edit the last message ([#69](https://github.com/jcarver989/rouge/pull/69))
+
 ## [0.16.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.15.0...rouge-widgets-v0.16.0) - 2026-12-09
 
 ### Added

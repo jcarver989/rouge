@@ -2852,9 +2852,9 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hybrid-array"
-version = "0.4.15"
+version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
+checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
 dependencies = [
  "typenum",
 ]
@@ -4820,7 +4820,7 @@ dependencies = [
 
 [[package]]
 name = "rouge"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "accesskit_android",
  "accesskit_winit",
@@ -4902,7 +4902,7 @@ dependencies = [
 
 [[package]]
 name = "rouge-core"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -5034,7 +5034,7 @@ dependencies = [
 
 [[package]]
 name = "rouge-stories"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "rouge",
  "serde",
@@ -5147,7 +5147,7 @@ dependencies = [
 
 [[package]]
 name = "rouge-webview"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "android-activity",
  "block2 0.6.2",
@@ -5174,7 +5174,7 @@ dependencies = [
 
 [[package]]
 name = "rouge-widgets"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "emojis",
  "kurbo",
