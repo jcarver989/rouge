@@ -1,12 +1,15 @@
 use crate::fixtures::scenery;
 use crate::support::page;
 use rouge::core::access::Role as AccessRole;
-use rouge::core::{Point, Role, Styled, View, anchor, div, dynamic, pct, show, text, view};
+use rouge::core::{
+    Appearance, Point, Role, Scheme, Styled, Theme, View, anchor, div, dynamic, focus_handle, pct,
+    show, text, view,
+};
 use rouge::reactive::{signal, untrack};
 use rouge::widgets::tokens::{CARD_WIDTH, FLOATING_INSET, MENU_WIDTH, MotionScale, Radius, Space};
 use rouge::widgets::{
-    ButtonVariant, Icon, IconName, Material, MaterialExt, Slotted, Stream, UiStyles, button,
-    drained, list_row, poured, rippling, skeleton,
+    ButtonVariant, Caustics, Icon, IconName, Material, MaterialExt, Slotted, Stream, UiStyles,
+    afloat, button, drained, list_row, poured, rippling, skeleton,
 };
 use rouge_stories::{Controls, Stories};
 
@@ -23,6 +26,12 @@ const MENU: [(IconName, &str); 7] = [
     (IconName::Folder, "Move to"),
     (IconName::Trash, "Delete site"),
 ];
+const THEMES: [(&str, Scheme, Appearance); 4] = [
+    ("Nisene light", Scheme::Nisene, Appearance::Light),
+    ("Nisene dark", Scheme::Nisene, Appearance::Dark),
+    ("Rio light", Scheme::Rio, Appearance::Light),
+    ("Rio dark", Scheme::Rio, Appearance::Dark),
+];
 const READINGS: [(&str, &str); 6] = [
     ("Aptos Creek at the trestle", "8.6 cfs"),
     ("Trout Gulch", "4.2 cfs"),
@@ -38,6 +47,76 @@ pub(crate) fn stories(stories: Stories) -> Stories {
         .story("Foundations/Effects/Pour", pour)
         .states(["open"])
         .story("Foundations/Effects/Ripple", ripple)
+        .story("Foundations/Effects/Caustics", caustics)
+        .states(["afloat"])
+}
+
+fn caustics(controls: Controls) -> impl View {
+    let held = controls.bool("afloat", false);
+    let reach = controls.number("reach", 8.0, 4.0..=16.0);
+    let light = controls.number("light", 1.0, 0.0..=1.5);
+    let line = controls.number("line", 0.9, 0.0..=1.0);
+    let drift = controls.number("drift", 0.45, 0.0..=2.0);
+    let ring = move || {
+        Caustics::new()
+            .reach(reach.get())
+            .light(light.get())
+            .line(line.get())
+            .drift(drift.get())
+    };
+    let scenes = THEMES.map(|(name, scheme, appearance)| {
+        dynamic(move || {
+            Theme::provide(scheme.palette(appearance));
+            let field_focus = focus_handle();
+            let field = view! {
+                <div flex items_center px=Space::X3 h=Space::X8 w_full rounded=Radius::Control bg=Role::Elevated
+                     border=1.0 border_color=Role::Border focusable track_focus=field_focus
+                     role=AccessRole::TextInput access_label={format!("{name} field")}
+                     test_id={format!("field-{}", slug(name))}>
+                    <text body primary>"Aptos Creek at the trestle"</text>
+                </div>
+            };
+            let composer_focus = focus_handle();
+            let composer = view! {
+                <div flex col justify_between p=Space::X3 h=Space::X16 w_full material=Material::SeaGlass
+                     focusable track_focus=composer_focus
+                     role=AccessRole::TextInput access_label={format!("{name} composer")}
+                     test_id={format!("composer-{}", slug(name))}>
+                    <text body muted>"Message #creeks"</text>
+                    <text caption muted>"Sea glass over a picture"</text>
+                </div>
+            };
+            let field = afloat(field, Radius::Control, ring, move || {
+                held.get() || field_focus.is_focused()
+            });
+            let composer = afloat(composer, Radius::Panel, ring, move || {
+                held.get() || composer_focus.is_focused()
+            });
+            view! {
+                <div flex col gap=Space::X4 p=Space::X4 w=CARD_WIDTH max_w={pct(100.0)} rounded=Radius::Panel
+                     bg=Role::Canvas border=1.0 border_color=Role::BorderSubtle>
+                    <text label secondary>{name}</text>
+                    {field}
+                    <div relative flex items_end p=Space::X3 h=SCENERY_HEIGHT>
+                        {scenery()}
+                        {composer}
+                    </div>
+                </div>
+            }
+        })
+    });
+    page(view! {
+        <div flex col gap=Space::X6>
+            <text small secondary>
+                "A focused field floats: caustic light in the accent colour dances along its edge and glows a few pixels onto the page around it."
+            </text>
+            <div flex flex_wrap gap=Space::X4>{..scenes}</div>
+        </div>
+    })
+}
+
+fn slug(name: &str) -> String {
+    name.to_lowercase().replace(' ', "-")
 }
 
 fn bundled(controls: Controls) -> impl View {
