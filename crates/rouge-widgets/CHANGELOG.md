@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.1...rouge-widgets-v0.16.2) - 2026-12-09
+
+### Other
+
+- updated the following local packages: rouge-core, rouge-webview
+
 ## [0.16.1](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.0...rouge-widgets-v0.16.1) - 2026-12-09
 
 ### Added
