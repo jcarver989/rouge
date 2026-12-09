@@ -215,6 +215,7 @@ fn fill_name(fill: Fill) -> String {
 fn ink_name(ink: Ink) -> String {
     match ink {
         Ink::Color(color) => hex(color),
+        Ink::Hue(color) => format!("Hue {}", hex(color)),
         named => format!("{named:?}"),
     }
 }
