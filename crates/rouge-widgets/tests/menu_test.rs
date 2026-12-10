@@ -286,6 +286,23 @@ fn menu_items_can_be_given_their_own_test_id() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_dropdown_opens_with_a_given_signal_and_clears_it_on_choosing() -> TestResult {
+    let (mut ui, open) = component_test().size(320.0, 220.0).build_with(|| {
+        let open = signal(false);
+        let items = [MenuItem::callback("Archive", || {}).id("archive")];
+        (
+            view! { <context_menu items dropdown open=open><button label="Menu"/></context_menu> },
+            open,
+        )
+    });
+    open.set(true);
+    ui.run_until_idle()?;
+    ui.click_on("archive")?;
+    assert!(!open.get());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn hovering_a_dropdown_item_highlights_its_row() -> TestResult {
     let mut ui = two_rows();
     ui.click_on("trigger")?;

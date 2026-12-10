@@ -192,6 +192,7 @@ pub struct ContextMenu {
     items: Rc<[MenuItem]>,
     focus: MenuFocus,
     dropdown: bool,
+    open: Option<Signal<bool>>,
     role: AccessRole,
     style: StyleDelta,
 }
@@ -203,12 +204,18 @@ pub fn context_menu(children: impl View, items: impl IntoIterator<Item = MenuIte
         items: items.into_iter().collect(),
         focus: MenuFocus::Take,
         dropdown: false,
+        open: None,
         role: AccessRole::Button,
         style: StyleDelta::default(),
     }
 }
 
 impl ContextMenu {
+    pub fn open(mut self, open: Signal<bool>) -> Self {
+        self.open = Some(open);
+        self
+    }
+
     pub fn focus_policy(mut self, focus: MenuFocus) -> Self {
         self.focus = focus;
         self
@@ -230,7 +237,7 @@ impl DelegateStyle for ContextMenu {
 impl View for ContextMenu {
     fn build(mut self, cx: &mut BuildCx<'_>) {
         let (items, focus, dropdown) = (self.items, self.focus, self.dropdown);
-        let open = signal(false);
+        let open = self.open.unwrap_or_else(|| signal(false));
         let body =
             move |panel| render_items(panel, &items, open, focus, Rc::new(move || open.set(false)));
         let name = self.style.access_label.take();
