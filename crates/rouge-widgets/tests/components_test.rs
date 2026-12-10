@@ -775,10 +775,26 @@ fn a_trailing_label_keeps_the_row_edge_and_gives_way_to_the_actions_on_hover() -
 
 #[rouge_core::test]
 fn a_selected_rows_marks_and_actions_stand_out_from_its_fill() -> TestResult {
+    let light = UiPalette::light().map(Color::from);
+    let (mut ancestor, _) = component_test()
+        .size(300.0, 120.0)
+        .clear(Color::WHITE)
+        .build_with(|| aged_row(SelectionState::Ancestor));
+    let (row, dot) = (ancestor.rect_of("row")?, ancestor.rect_of("dot")?);
+    assert_near(
+        ancestor.pixel(row.origin.x as u32 + 3, row.center().y as u32)?,
+        light.accent_tint.over(Color::WHITE).to_rgba8(),
+        "ancestor fill",
+    );
+    assert_near(
+        ancestor.pixel(dot.center().x as u32, dot.center().y as u32)?,
+        light.accent_ink.to_rgba8(),
+        "ancestor dot",
+    );
+
     let (mut ui, _) = component_test()
         .size(300.0, 120.0)
         .build_with(|| aged_row(SelectionState::Selected));
-    let light = UiPalette::light().map(Color::from);
     let (accent, ink) = (light.accent.to_rgba8(), light.accent_foreground.to_rgba8());
     let (row, dot, count) = (ui.rect_of("row")?, ui.rect_of("dot")?, ui.rect_of("count")?);
     let fill = ui.pixel(row.origin.x as u32 + 3, row.center().y as u32)?;

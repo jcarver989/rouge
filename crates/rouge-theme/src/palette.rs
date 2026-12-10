@@ -113,14 +113,16 @@ pub enum SelectionState {
     None,
     Selected,
     Focused,
+    Ancestor,
     Disabled,
 }
 
 impl SelectionState {
-    pub const ALL: [SelectionState; 4] = [
+    pub const ALL: [SelectionState; 5] = [
         SelectionState::None,
         SelectionState::Selected,
         SelectionState::Focused,
+        SelectionState::Ancestor,
         SelectionState::Disabled,
     ];
 }
@@ -217,6 +219,11 @@ impl<T: Copy> UiPalette<T> {
                 foreground: self.accent_foreground,
                 background: Some(self.accent),
                 emphasized: true,
+            },
+            SelectionState::Ancestor => SemanticStyle {
+                foreground: self.accent_ink,
+                background: Some(self.accent_tint),
+                emphasized: false,
             },
             SelectionState::Disabled => SemanticStyle {
                 foreground: self.text_muted,

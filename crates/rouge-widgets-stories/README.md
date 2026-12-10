@@ -45,7 +45,7 @@ The categories are, in this order:
 | Inputs | Toggles, checkboxes, radios, segments, text fields, pickers of values, sliders |
 | Feedback | Alerts, badges, notifications, progress, skeletons, toasts, empty states |
 | Overlays | Popovers, tooltips, menus, sheets, modals, pickers that float |
-| Navigation | Tabs, breadcrumbs, bars, stacks, pagers, menu bars |
+| Navigation | Tabs, breadcrumbs, column browsers, bars, stacks, pagers, menu bars |
 | Layout | Split views, panels, scroll views, window chrome, separators |
 | Collections | Tables, lists, trees, sortable lists, avatars, chips, attachments, cards |
 | Content | Markdown, transcripts, the composer, the code editor, boards, web cards |

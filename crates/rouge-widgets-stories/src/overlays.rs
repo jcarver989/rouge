@@ -7,14 +7,15 @@ use rouge::core::{
 };
 use rouge::reactive::{Callback, Signal, signal};
 use rouge::widgets::tokens::{
-    CARD_WIDTH, GROUP_HEIGHT, Hold, PICKER_LIST_HEIGHT, PICKER_WIDTH, Radius, Space,
+    CARD_WIDTH, GROUP_HEIGHT, Hold, PICKER_LIST_HEIGHT, PICKER_SPOTLIGHT_WIDTH, PICKER_WIDTH,
+    Radius, Space,
 };
 use rouge::widgets::{
     AvatarSize, Backdrop, ButtonVariant, Detent, Icon, IconName, Material, MaterialExt, MenuFocus,
-    MenuItem, Modal, ModalSize, PickerItem, SearchPickerEvent, SearchPickerHandle, Slotted,
-    UiStyles, avatar, backdrop, button, context_menu, emoji_picker, fuzzy_filter, hover_card,
-    icon_button, keyboard_bar, list_row, modal, muted_text, picker_list, popover, search_field,
-    search_picker, select, sheet, text_input, tooltip, transient,
+    MenuItem, Modal, ModalSize, PickerItem, SearchPicker, SearchPickerEvent, SearchPickerHandle,
+    Slotted, UiStyles, avatar, backdrop, button, context_menu, emoji_picker, fuzzy_filter,
+    hover_card, icon_button, keyboard_bar, list_row, modal, muted_text, picker_list, popover,
+    search_field, search_picker, select, sheet, text_input, tooltip, transient,
 };
 use rouge_stories::{Controls, Stories};
 use std::time::Duration;
@@ -31,7 +32,7 @@ pub(crate) fn stories(stories: Stories) -> Stories {
         .story("Overlays/Context menu", context_menu_playground)
         .story("Overlays/Select", select_playground)
         .story("Overlays/Search picker", search_picker_playground)
-        .states(["preview"])
+        .states(["preview", "spotlight"])
         .story("Overlays/Picker list", picker_list_playground)
         .states(["empty"])
         .story("Overlays/Fuzzy filter", fuzzy_filter_playground)
@@ -273,6 +274,8 @@ fn search_picker_playground(controls: Controls) -> impl View {
     let searchable = controls.bool("searchable", true);
     let titled = controls.bool("title", false);
     let previewed = controls.bool("preview", false);
+    let spotlight = controls.bool("spotlight", false);
+    let scoped = controls.bool("scopes", false);
     let footer = controls.bool("footer", true);
     let warned = controls.bool("status", false);
     let height = controls.number(
@@ -296,6 +299,12 @@ fn search_picker_playground(controls: Controls) -> impl View {
             }
         });
         search_picker(handle)
+            .when(spotlight.get(), SearchPicker::spotlight)
+            .when(scoped.get(), |picker| {
+                picker
+                    .scopes(signal(0_usize), ["All", "Recent", "Library"])
+                    .accessory(view! { <text caption muted no_wrap>"2 shelves"</text> })
+            })
             .empty("No matching albums")
             .status(status)
             .max_list_height(px(height.get()))
@@ -313,7 +322,13 @@ fn search_picker_playground(controls: Controls) -> impl View {
     });
     with_status(picker, "chosen", chosen)
         .w_full()
-        .max_w(PICKER_WIDTH)
+        .max_w(move || {
+            if spotlight.get() {
+                PICKER_SPOTLIGHT_WIDTH
+            } else {
+                PICKER_WIDTH
+            }
+        })
         .px(Space::X4)
 }
 
@@ -324,7 +339,8 @@ fn albums() -> Vec<PickerItem> {
         .map(|(index, track)| {
             PickerItem::new(track.title, track.title)
                 .icon(IconName::AudioLines)
-                .detail(track.artist)
+                .context(track.artist)
+                .detail(track.length)
                 .group(if index < 2 { "Recent" } else { "Library" })
         })
         .collect()

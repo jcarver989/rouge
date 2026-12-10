@@ -1,21 +1,25 @@
+use crate::fixtures::TRACKS;
 use crate::support::{message_list, window_mock, with_status};
 use rouge::core::{
-    Apply, Chord, Ground, Ink, Key, Menu, MenuItem, Modifiers, Scrollable, Styled, View, div,
-    dynamic, pct, scroll, scroll_handle, text, view, window_handle,
+    Apply, Chord, Ground, Ink, Key, Menu, MenuItem, Modifiers, Scrollable, Styled, View,
+    container_size, div, dynamic, pct, scroll, scroll_handle, text, view, window_handle,
 };
-use rouge::reactive::{Callback, Signal, signal};
-use rouge::widgets::tokens::{Radius, Space};
+use rouge::reactive::{Callback, Signal, memo, signal};
+use rouge::widgets::tokens::{COLUMN_WIDTH, ROW_HEIGHT, Radius, Space};
 use rouge::widgets::{
-    ButtonVariant, IconName, Material, MaterialExt, NavBar, NavParams, Slotted, Tabs, UiStyles,
-    breadcrumb, button, icon_button, icon_tile, list_group, list_row, menu_bar, nav_bar, nav_stack,
-    page_dots, pager, tabs, text_input,
+    ButtonVariant, IconName, Material, MaterialExt, NavBar, NavParams, NoticeTone, PickerItem,
+    PickerMarker, Slotted, Tabs, UiStyles, breadcrumb, button, column_browser, icon_button,
+    icon_tile, list_group, list_row, menu_bar, nav_bar, nav_stack, page_dots, pager, tabs,
+    text_input,
 };
 use rouge_stories::{Controls, Stories};
 
 pub(crate) fn stories(stories: Stories) -> Stories {
     stories
         .story("Navigation/Breadcrumb", breadcrumb_playground)
-        .states(["links"])
+        .states(["links", "icons"])
+        .story("Navigation/Column browser", column_browser_playground)
+        .states(["columns"])
         .story("Navigation/Menu bar", menu_bar_playground)
         .desktop_only()
         .story("Navigation/Nav bar", nav_bar_playground)
@@ -32,21 +36,138 @@ const TRAIL: [&str; 4] = ["Home", "Projects", "Rouge", "Docs"];
 const TRAIL_WIDTH: f32 = 360.0;
 
 fn breadcrumb_playground(controls: Controls) -> impl View {
-    let depth = controls.choice("links", [0_usize, 1, 2, 3], 2);
+    let depth = controls.choice("links", [0_usize, 1, 2, 3, 4], 2);
+    let icons = controls.bool("icons", false);
+    let fold = controls.choice("max links", [0_usize, 1, 2, 3], 0);
     let current = controls.text("current", "Guides");
     let width = controls.number("width", TRAIL_WIDTH, 120.0..=TRAIL_WIDTH);
     let visit = controls.action("visit");
     let path = dynamic(move || {
-        let shown = current.get();
+        let (shown, icons) = (current.get(), icons.get());
         TRAIL[..depth.get()]
             .iter()
-            .fold(breadcrumb(), |crumbs, label| crumbs.link(*label, visit))
-            .when(!shown.is_empty(), |crumbs| crumbs.current(shown))
+            .enumerate()
+            .fold(breadcrumb(), |crumbs, (index, label)| {
+                let icon = if index == 0 {
+                    IconName::Globe
+                } else {
+                    IconName::Folder
+                };
+                crumbs
+                    .link(*label, visit)
+                    .when(icons, |crumbs| crumbs.icon(icon))
+            })
+            .when(!shown.is_empty(), |crumbs| {
+                crumbs
+                    .current(shown)
+                    .when(icons, |crumbs| crumbs.icon(IconName::FileText))
+            })
+            .when(fold.get() > 0, |crumbs| crumbs.max_links(fold.get()))
             .test_id("path")
             .min_w(0.0)
     });
     view! {
         <div flex w=width max_w=TRAIL_WIDTH overflow_hidden>{path}</div>
+    }
+}
+
+const BROWSER_HEIGHT: f32 = 10.0 * ROW_HEIGHT;
+
+fn column_browser_playground(controls: Controls) -> impl View {
+    let columns = controls.choice("columns", [1_usize, 2, 3], 3);
+    let chosen = controls.action("select");
+    let path = signal(vec![
+        "playlists".to_owned(),
+        "late-night".to_owned(),
+        "glasswork".to_owned(),
+    ]);
+    let room = container_size();
+    let fit = memo(move || {
+        let room = (room.get().width / COLUMN_WIDTH).floor().max(1.0) as usize;
+        columns.get().min(room)
+    });
+    let browser = column_browser(path, library)
+        .max_columns(fit)
+        .empty("Nothing in here")
+        .on_select(move |next| {
+            path.set(next);
+            chosen.call();
+        })
+        .test_id("browser")
+        .h_full();
+    let body = view! {
+        <div flex size_full bg=Ground::Canvas>
+            <div flex flex_none bg=Ground::Chrome when=(move || fit.get() == 1, Styled::flex_1)>
+                {browser}
+            </div>
+        </div>
+    };
+    let frame = window_mock(
+        3.0 * COLUMN_WIDTH,
+        BROWSER_HEIGHT,
+        Radius::Panel,
+        Ink::BorderSubtle,
+        body,
+    );
+    with_status(frame, "path", move || {
+        let path = path.get();
+        if path.is_empty() {
+            "Nothing open".to_owned()
+        } else {
+            path.join(" / ")
+        }
+    })
+    .w_full()
+}
+
+fn library(parent: Option<&str>) -> Vec<PickerItem> {
+    let shelf = |id: &str, label: &str, icon| PickerItem::new(id, label).icon(icon).branch(true);
+    let track = |i: usize| {
+        PickerItem::new(TRACKS[i].title, TRACKS[i].title)
+            .icon(IconName::AudioLines)
+            .detail(TRACKS[i].length)
+            .group("Tracks")
+    };
+    match parent {
+        None => vec![
+            shelf("playlists", "Playlists", IconName::List).badge("2", NoticeTone::Error),
+            shelf("albums", "Albums", IconName::Folder),
+            PickerItem::new("downloads", "Downloads").icon(IconName::Download),
+        ],
+        Some("playlists") => vec![
+            shelf("late-night", "Late night", IconName::Headphones)
+                .badge("2", NoticeTone::Error)
+                .strong(),
+            shelf("focus", "Focus", IconName::Headphones),
+            PickerItem::new("offline", "Offline")
+                .icon(IconName::Headphones)
+                .disabled(true),
+        ],
+        Some("late-night") => vec![
+            shelf("glasswork", TRACKS[0].title, IconName::AudioLines)
+                .detail(TRACKS[0].length)
+                .group("Tracks"),
+            track(2),
+            PickerItem::new("clipping", "Fix the clipping")
+                .marker(PickerMarker::Halo(Ink::Warning))
+                .detail("22m")
+                .group("Mixes")
+                .strong(),
+            PickerItem::new("master", "Master Glasswork")
+                .marker(PickerMarker::Busy)
+                .group("Mixes"),
+            PickerItem::new("rough", "Rough cut")
+                .marker(PickerMarker::Pending)
+                .group("Mixes")
+                .quiet(),
+        ],
+        Some("glasswork") => vec![
+            shelf("takes", "Takes", IconName::Folder),
+            PickerItem::new("liner-notes", "Liner notes").icon(IconName::FileText),
+        ],
+        Some("focus") => vec![track(1), track(3)],
+        Some("albums") => (4..7).map(track).collect(),
+        _ => Vec::new(),
     }
 }
 
