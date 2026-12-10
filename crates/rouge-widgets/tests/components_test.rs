@@ -777,10 +777,26 @@ fn a_trailing_label_keeps_the_row_edge_and_gives_way_to_the_actions_on_hover() -
 
 #[rouge_core::test]
 fn a_selected_rows_marks_and_actions_stand_out_from_its_fill() -> TestResult {
+    let light = UiPalette::light().map(Color::from);
+    let (mut ancestor, _) = component_test()
+        .size(300.0, 120.0)
+        .clear(Color::WHITE)
+        .build_with(|| aged_row(SelectionState::Ancestor));
+    let (row, dot) = (ancestor.rect_of("row")?, ancestor.rect_of("dot")?);
+    assert_near(
+        ancestor.pixel(row.origin.x as u32 + 3, row.center().y as u32)?,
+        light.accent_tint.over(Color::WHITE).to_rgba8(),
+        "ancestor fill",
+    );
+    assert_near(
+        ancestor.pixel(dot.center().x as u32, dot.center().y as u32)?,
+        light.accent_ink.to_rgba8(),
+        "ancestor dot",
+    );
+
     let (mut ui, _) = component_test()
         .size(300.0, 120.0)
         .build_with(|| aged_row(SelectionState::Selected));
-    let light = UiPalette::light().map(Color::from);
     let (accent, ink) = (light.accent.to_rgba8(), light.accent_foreground.to_rgba8());
     let (row, dot, count) = (ui.rect_of("row")?, ui.rect_of("dot")?, ui.rect_of("count")?);
     let fill = ui.pixel(row.origin.x as u32 + 3, row.center().y as u32)?;
@@ -1270,6 +1286,17 @@ fn a_backdrop_presents_any_panel_over_a_scrim_or_below_an_anchor_and_reports_dis
     open.set(false);
     ui.run_until_idle()?;
     assert!(ui.rect_of("panel").is_err(), "it leaves when it closes");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_labelled_backdrop_is_a_named_dialog() -> TestResult {
+    let mut ui = component_test().size(600.0, 400.0).build(|| {
+        let panel = || view! { <div test_id="panel" w=120.0 h=80.0/> };
+        backdrop(|| true, panel).access_label("Jump to")
+    });
+    ui.run_until_idle()?;
+    ui.access_node(Role::Dialog, "Jump to")?;
     Ok(())
 }
 

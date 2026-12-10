@@ -1,11 +1,8 @@
-use crate::components::{
-    Button, ControlSize, IconButton, SegmentedControl, button, icon_button, segment,
-    segmented_control,
-};
+use crate::components::{Button, ControlSize, IconButton, button, icon_button, scope_bar};
 use crate::icon::{Icon, IconName};
 use crate::popover::POPPED;
 use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, Pace, Space};
-use crate::util::{Slotted, TestId, entry, entry_frame, is_touch};
+use crate::util::{TestId, entry, entry_frame, is_touch};
 use rouge_core::{
     Apply, BuildCx, DelegateStyle, Editable, Ink, KeyEvent, StyleDelta, Styled, View, component,
     div, focus_handle, show, view,
@@ -136,17 +133,7 @@ impl View for SearchField {
             let id = id.part("scopes");
             show(
                 move || active.get(),
-                move || {
-                    let segments = labels.iter().cloned().enumerate().map(|(index, label)| {
-                        segment(label)
-                            .selected(move || selected.get() == index)
-                            .on_click(move || selected.set(index))
-                            .flex_1()
-                    });
-                    segmented_control()
-                        .children(segments)
-                        .when_some(id.clone(), SegmentedControl::test_id)
-                },
+                move || scope_bar(selected, &labels, id.clone()),
             )
         });
         let root = view! {

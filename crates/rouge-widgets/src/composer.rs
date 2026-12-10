@@ -202,6 +202,7 @@ pub struct Composer {
     material: Material,
     toolbar: bool,
     autofocus: bool,
+    focus: Option<FocusHandle>,
     chips: Option<AnyView>,
     leading: Vec<AnyView>,
     trailing: Vec<AnyView>,
@@ -224,6 +225,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         material: Material::SeaGlass,
         toolbar: false,
         autofocus: false,
+        focus: None,
         chips: None,
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -260,6 +262,11 @@ impl Composer {
 
     pub fn toolbar(mut self) -> Self {
         self.toolbar = true;
+        self
+    }
+
+    pub fn focus(mut self, focus: FocusHandle) -> Self {
+        self.focus = Some(focus);
         self
     }
 
@@ -421,7 +428,7 @@ impl View for Composer {
             self.on_escape,
             self.on_edit_last,
         );
-        let (focus, touch) = (focus_handle(), is_touch());
+        let (focus, touch) = (self.focus.unwrap_or_else(focus_handle), is_touch());
         let busy = memo(move || self.busy.get());
         let attached = memo(move || self.attached.get());
         let blank = memo(move || draft.editor.with(|model| blank(model.document())));

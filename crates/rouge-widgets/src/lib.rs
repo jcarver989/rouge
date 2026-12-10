@@ -11,6 +11,7 @@ mod choice;
 #[cfg(feature = "syntax")]
 mod code_editor;
 mod code_input;
+mod column_browser;
 mod completion;
 mod components;
 mod composer;
@@ -90,6 +91,7 @@ pub use choice::{Radio, Toggle, radio, toggle};
 #[cfg(feature = "syntax")]
 pub use code_editor::{CodeEditor, code_editor};
 pub use code_input::{CodeInput, code_input};
+pub use column_browser::{ColumnBrowser, column_browser};
 pub use completion::Trigger;
 pub use components::{
     Backdrop, Button, CheckModel, CheckState, Checkbox, ControlSize, Disclosure, IconButton,

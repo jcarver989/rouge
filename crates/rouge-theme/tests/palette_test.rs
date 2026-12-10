@@ -42,6 +42,11 @@ fn semantic_states_resolve_before_renderer_conversion() {
     assert_eq!(focused.background, Some(ui.accent));
     assert!(focused.emphasized);
 
+    let ancestor = ui.selection_style(SelectionState::Ancestor);
+    assert_eq!(ancestor.background, Some(ui.accent_tint));
+    assert_eq!(ancestor.foreground, ui.accent_ink);
+    assert!(!ancestor.emphasized);
+
     let warning = ui.notice_style(NoticeTone::Warning);
     assert_eq!(warning.foreground, ui.warning);
     assert!(warning.emphasized);

@@ -12,6 +12,7 @@ mod chip_test;
 mod choice_test;
 mod code_editor_test;
 mod code_input_test;
+mod column_browser_test;
 mod components_test;
 mod composer_test;
 mod data_table_test;

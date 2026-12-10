@@ -1,6 +1,6 @@
 use rouge_core::access::Role;
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
-use rouge_core::{Color, Length, Point, Styled, UiPalette, View, div, pct, px, text, view};
+use rouge_core::{Color, Ink, Length, Point, Styled, UiPalette, View, div, pct, px, text, view};
 use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::*;
@@ -156,6 +156,37 @@ fn replacing_items_keeps_the_query_and_regroups() -> TestResult {
     assert!(ui.text_bounds("Later").is_some() && ui.text_bounds("Sooner").is_none());
     handle.query().set(String::new());
     assert_eq!(visible(&mut ui, ids)?, ["delta", "alpha", "gamma"]);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn control_with_j_k_n_or_p_moves_the_highlight_from_the_query() -> TestResult {
+    let (mut ui, events) = component_test().size(780.0, 360.0).build_with(|| {
+        let events = signal(Vec::new());
+        let handle = SearchPickerHandle::new(
+            ["alpha", "beta", "gamma"]
+                .map(|id| PickerItem::new(id, id))
+                .to_vec(),
+            move |event| events.update(|events| events.push(event)),
+        );
+        (
+            view! { <search_picker handle test_id="picker" searchable="Find"/> },
+            events,
+        )
+    });
+    ui.click_on("picker-query")?;
+    for chord in ["ctrl-j", "ctrl-n", "ctrl-k", "ctrl-p"] {
+        ui.press(chord);
+    }
+    assert_eq!(
+        events.get(),
+        vec![
+            Highlighted(1),
+            Highlighted(2),
+            Highlighted(1),
+            Highlighted(0)
+        ]
+    );
     Ok(())
 }
 
@@ -416,10 +447,141 @@ fn the_highlight_snaps_to_a_hovered_row_and_slides_for_the_keyboard() -> TestRes
     Ok(())
 }
 
+#[rouge_core::test]
+fn context_sits_beside_label_and_matched_letters_render_heavier() -> TestResult {
+    let (mut ui, handle, _) = SearchPickerTest::new(places()).build();
+    let plain = ui.text_bounds("release").ok_or("label")?.size.width;
+    handle.query().set("desk".to_owned());
+    assert_eq!(
+        visible(&mut ui, ["release", "crates", "notes"])?,
+        ["release"]
+    );
+    let (label, context) = (ui.rect_of("release-label")?, ui.rect_of("release-context")?);
+    assert!(
+        label.max().x <= context.origin.x
+            && context.origin.y < label.max().y
+            && label.origin.y < context.max().y
+    );
+    handle.query().set("rel".to_owned());
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("release").ok_or("label")?.size.width > plain);
+    handle.query().set(String::new());
+    ui.run_until_idle()?;
+    assert_eq!(ui.text_bounds("release").map(|r| r.size.width), Some(plain));
+    Ok(())
+}
+
+#[rouge_core::test]
+fn markers_badges_and_branch_arrows_align_leading_and_trailing_edges() -> TestResult {
+    let mut ui = component_test().size(400.0, 240.0).build(|| {
+        let items = vec![
+            PickerItem::new("release", "release")
+                .icon(IconName::Hash)
+                .badge("1", NoticeTone::Error)
+                .branch(true),
+            PickerItem::new("waiting", "Fix archive").marker(PickerMarker::Halo(Ink::Warning)),
+            PickerItem::new("failed", "Notarize").marker(PickerMarker::Diamond(Ink::Destructive)),
+            PickerItem::new("running", "Draft notes").marker(PickerMarker::Busy),
+            PickerItem::new("notes", "notes"),
+        ];
+        view! { <picker_list items test_id="list" on_choose={|_: usize| {}}/> }
+    });
+    let (label, badge, arrow) = (
+        ui.rect_of("release-label")?,
+        ui.rect_of("release-badge")?,
+        ui.rect_of("release-branch")?,
+    );
+    assert!(label.max().x <= badge.origin.x && badge.max().x <= arrow.origin.x);
+    assert!(
+        ui.bounds_of("notes-branch").is_none()
+            && ui.rect_of("notes-label")?.max().x <= arrow.origin.x
+    );
+    for row in ["waiting", "failed", "running", "notes"] {
+        assert_eq!(
+            ui.rect_of(&format!("{row}-label"))?.origin.x,
+            label.origin.x,
+            "{row}"
+        );
+    }
+    assert!(ui.access_node(Role::ProgressIndicator, "Loading").is_ok());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn spotlight_widens_picker_and_cycles_scopes_with_tab_and_click() -> TestResult {
+    let (mut plain, _, _) = SearchPickerTest::new(places())
+        .configure(|p| p.searchable("Find"))
+        .build();
+    let scope = signal(0_usize);
+    let (mut ui, _, _) = SearchPickerTest::new(places())
+        .width(800.0)
+        .configure(move |p| {
+            p.searchable("Find")
+                .spotlight()
+                .scopes(scope, ["All", "Channels", "Sessions"])
+                .accessory(view! { <div test_id="only"><text label>"Only here"</text></div> })
+        })
+        .build();
+    assert_eq!(plain.rect_of("picker")?.size.width, tokens::PICKER_WIDTH);
+    assert_eq!(
+        ui.rect_of("picker")?.size.width,
+        tokens::PICKER_SPOTLIGHT_WIDTH
+    );
+    assert!(ui.rect_of("picker-query")?.size.height > plain.rect_of("picker-query")?.size.height);
+    assert!(ui.rect_of("picker-query")?.max().y <= ui.rect_of("picker-scopes")?.origin.y);
+    assert!(ui.rect_of("picker-scopes")?.max().x <= ui.rect_of("only")?.origin.x);
+    ui.click_on("picker-query")?;
+    ui.press("tab");
+    assert_eq!(scope.get(), 1);
+    ui.press("shift+tab");
+    ui.press("shift+tab");
+    assert_eq!(scope.get(), 2);
+    ui.click_text("Channels")?;
+    assert_eq!(scope.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn people_lead_with_their_avatar_and_icons_share_its_column() -> TestResult {
+    let mut ui = component_test().size(400.0, 200.0).build(|| {
+        let items = vec![
+            PickerItem::new("maya", "Maya Okafor").avatar("maya"),
+            PickerItem::new("here", "@here").icon(IconName::Users),
+        ];
+        view! { <picker_list items test_id="list" on_choose={|_: usize| {}}/> }
+    });
+    ui.run_until_idle()?;
+    assert!(
+        ui.text_bounds("M").is_some(),
+        "a person shows their initial"
+    );
+    assert_eq!(
+        ui.rect_of("maya-label")?.origin.x,
+        ui.rect_of("here-label")?.origin.x,
+        "labels start on one edge"
+    );
+    Ok(())
+}
+
+fn places() -> Vec<PickerItem> {
+    vec![
+        PickerItem::new("release", "release")
+            .context("contextbridge / desktop")
+            .badge("1", NoticeTone::Error)
+            .branch(true),
+        PickerItem::new("crates", "crates")
+            .context("rouge-ui")
+            .branch(true),
+        PickerItem::new("notes", "notes"),
+    ]
+}
+
 struct SearchPickerTest {
     items: Vec<PickerItem>,
     unfiltered: bool,
     max_matches: Option<usize>,
+    width: f32,
+    configure: Option<Box<dyn FnOnce(SearchPicker) -> SearchPicker>>,
 }
 
 impl SearchPickerTest {
@@ -428,6 +590,8 @@ impl SearchPickerTest {
             items,
             unfiltered: false,
             max_matches: None,
+            width: 600.0,
+            configure: None,
         }
     }
 
@@ -441,23 +605,37 @@ impl SearchPickerTest {
         self
     }
 
+    fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    fn configure(mut self, f: impl FnOnce(SearchPicker) -> SearchPicker + 'static) -> Self {
+        self.configure = Some(Box::new(f));
+        self
+    }
+
     fn build(self) -> (TestUi, SearchPickerHandle, Signal<Vec<SearchPickerEvent>>) {
-        let (ui, (handle, events)) = component_test().size(600.0, 400.0).build_with(|| {
-            let events = signal(Vec::new());
-            let mut handle = SearchPickerHandle::new(self.items, move |event| {
-                events.update(|events| events.push(event));
-            });
-            if self.unfiltered {
-                handle = handle.unfiltered();
-            }
-            if let Some(limit) = self.max_matches {
-                handle = handle.max_matches(limit);
-            }
-            (
-                view! { <search_picker handle test_id="picker"/> },
-                (handle, events),
-            )
-        });
+        let (ui, (handle, events)) =
+            component_test()
+                .size(self.width, 400.0)
+                .build_with(move || {
+                    let events = signal(Vec::new());
+                    let mut handle = SearchPickerHandle::new(self.items, move |event| {
+                        events.update(|events| events.push(event));
+                    });
+                    if self.unfiltered {
+                        handle = handle.unfiltered();
+                    }
+                    if let Some(limit) = self.max_matches {
+                        handle = handle.max_matches(limit);
+                    }
+                    let mut picker = search_picker(handle).test_id("picker");
+                    if let Some(f) = self.configure {
+                        picker = f(picker);
+                    }
+                    (picker, (handle, events))
+                });
         (ui, handle, events)
     }
 }
@@ -482,26 +660,4 @@ fn visible<const N: usize>(
         .collect();
     shown.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(shown.into_iter().map(|(_, id)| id).collect())
-}
-
-#[rouge_core::test]
-fn people_lead_with_their_avatar_and_icons_share_its_column() -> TestResult {
-    let mut ui = component_test().size(400.0, 200.0).build(|| {
-        let items = vec![
-            PickerItem::new("maya", "Maya Okafor").avatar("maya"),
-            PickerItem::new("here", "@here").icon(IconName::Users),
-        ];
-        view! { <picker_list items test_id="list" on_choose={|_: usize| {}}/> }
-    });
-    ui.run_until_idle()?;
-    assert!(
-        ui.text_bounds("M").is_some(),
-        "a person shows their initial"
-    );
-    assert_eq!(
-        ui.rect_of("maya-label")?.origin.x,
-        ui.rect_of("here-label")?.origin.x,
-        "labels start on one edge"
-    );
-    Ok(())
 }

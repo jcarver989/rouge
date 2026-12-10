@@ -645,6 +645,21 @@ pub fn segmented_control() -> SegmentedControl {
     }
 }
 
+pub(crate) fn scope_bar(
+    selected: Signal<usize>,
+    labels: &[String],
+    id: Option<Prop<String>>,
+) -> SegmentedControl {
+    segmented_control()
+        .children(labels.iter().cloned().enumerate().map(|(index, label)| {
+            segment(label)
+                .selected(move || selected.get() == index)
+                .on_click(move || selected.set(index))
+                .flex_1()
+        }))
+        .when_some(id, SegmentedControl::test_id)
+}
+
 impl SegmentedControl {
     pub fn indicator(mut self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
         self.indicator = f(self.indicator);
@@ -1169,6 +1184,7 @@ pub struct ListRow {
     trailing: Option<AnyView>,
     chevron: bool,
     role: Option<AccessRole>,
+    focus: FocusPolicy,
     style: StyleDelta,
     children: Vec<AnyView>,
 }
@@ -1188,6 +1204,7 @@ pub fn list_row() -> ListRow {
         trailing: None,
         chevron: false,
         role: None,
+        focus: FocusPolicy::Tab,
         style: StyleDelta::default(),
         children: Vec::new(),
     }
@@ -1196,6 +1213,11 @@ pub fn list_row() -> ListRow {
 impl ListRow {
     pub fn role(mut self, role: AccessRole) -> Self {
         self.role = Some(role);
+        self
+    }
+
+    pub fn focus_policy(mut self, focus: FocusPolicy) -> Self {
+        self.focus = focus;
         self
     }
 
@@ -1257,7 +1279,7 @@ impl View for ListRow {
         let selection = self.selection.memo();
         let shown = selection
             .clone()
-            .map(|state| matches!(state, SelectionState::Selected | SelectionState::Focused));
+            .map(|state| !matches!(state, SelectionState::None | SelectionState::Disabled));
         let background = selection
             .clone()
             .map(|state| Theme::selection_style(state).background.unwrap_or_default());
@@ -1322,7 +1344,7 @@ impl View for ListRow {
             activate(
                 root.children(trailing.map(resting)),
                 self.on_click,
-                FocusPolicy::Tab,
+                self.focus,
             )
         } else if is_touch() {
             swiped(
@@ -1331,7 +1353,7 @@ impl View for ListRow {
                 self.on_click,
             )
         } else {
-            hovered(root, trailing, self.actions, self.on_click)
+            hovered(root, trailing, self.actions, self.on_click, self.focus)
         };
         self.style.apply(root).build(cx);
     }
@@ -1342,6 +1364,7 @@ fn hovered(
     trailing: Option<AnyView>,
     actions: Vec<RowAction>,
     on_click: Callback,
+    focus: FocusPolicy,
 ) -> Div {
     let (over, within) = (signal(false), signal(0u32));
     let focused = move |on: bool| {
@@ -1366,7 +1389,7 @@ fn hovered(
         },
         None => tray.ml(auto()),
     };
-    activate(root, on_click, FocusPolicy::Tab)
+    activate(root, on_click, focus)
         .on_hover(move |inside| over.set(inside))
         .child(edge)
 }
@@ -1431,6 +1454,7 @@ pub struct Backdrop {
     dismiss_outside: bool,
     on_dismiss: Callback,
     test_id: Option<Prop<String>>,
+    access_label: Option<String>,
     content: Rc<dyn Fn() -> AnyView>,
 }
 
@@ -1447,6 +1471,7 @@ pub fn backdrop<T: View>(
         dismiss_outside: true,
         on_dismiss: Callback::default(),
         test_id: None,
+        access_label: None,
         content: Rc::new(move || children().into_any()),
     }
 }
@@ -1476,6 +1501,11 @@ impl Backdrop {
         self.test_id = Some(id.into_prop());
         self
     }
+
+    pub fn access_label(mut self, label: impl Into<String>) -> Self {
+        self.access_label = Some(label.into());
+        self
+    }
 }
 
 impl View for Backdrop {
@@ -1488,6 +1518,7 @@ impl View for Backdrop {
             dismiss_outside,
             on_dismiss,
             test_id,
+            access_label,
             content,
         } = self;
         let scrim = move || {
@@ -1506,6 +1537,7 @@ impl View for Backdrop {
             };
             let root = view! {
                 <div flex col focus_scope autofocus tab_index=-1 test_id?={test_id.clone()}
+                     when:role=(access_label.is_some(), AccessRole::Dialog) access_label?={access_label.clone()}
                      on_key_down={move |event| {
                          if event.key != Key::Tab {
                              event.stop_propagation();
