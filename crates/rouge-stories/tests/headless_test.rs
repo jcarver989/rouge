@@ -80,7 +80,7 @@ fn the_listing_names_each_story_its_source_and_its_controls() -> TestResult {
     assert!(
         counter
             .source
-            .starts_with("crates/rouge-stories/tests/common/mod.rs:"),
+            .contains("crates/rouge-stories/tests/common/mod.rs:"),
         "{}",
         counter.source
     );

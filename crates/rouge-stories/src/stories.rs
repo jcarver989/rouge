@@ -23,6 +23,10 @@ pub(crate) struct Story {
     pub(crate) slug: String,
     pub(crate) build: Rc<dyn Fn(Controls) -> AnyView>,
     pub(crate) play: Option<String>,
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "only native runs report it")
+    )]
     pub(crate) source: &'static Location<'static>,
     pub(crate) desktop_only: bool,
     pub(crate) states: Vec<String>,
