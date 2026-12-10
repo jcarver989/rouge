@@ -310,6 +310,7 @@ fn desktop_platforms_build_downloads_for_dist_releases() -> TestResult {
             .starts_with("    if: ${{ startsWith(github.ref, 'refs/tags/app-desktop-v') }}\n")
     );
     job.has(&["    environment: rouge-macos-production\n"]);
+    dist.job("tag")?.lacks(&["if:", "environment:"]);
     job.lacks(&["inputs.channel", "contents: write"]);
     job.ordered(&[
         "name: Custom setup",

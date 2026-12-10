@@ -62,7 +62,7 @@ To ship a desktop download in the GitHub release [dist](https://opensource.axo.d
 local-artifacts-jobs = ["./rouge-macos-dist"]
 ```
 
-`rouge-<platform>-dist.yml` builds and signs the production package only for tags with that prefix, checks the tag matches the package version, and hands the package and its checksum to dist, which publishes them with its own artifacts in one release. Its job runs in the `rouge-<platform>-production` environment, so keep the signing secrets there.
+`rouge-<platform>-dist.yml` builds and signs the production package only for tags with that prefix, checks the tag matches the package version, and hands the package and its checksum to dist, which publishes them with its own artifacts in one release. Its job runs in the `rouge-<platform>-production` environment, so keep the signing secrets there. A second job runs for every tag, so that on another package's tag the workflow succeeds instead of being skipped: GitHub skips each job after a skipped one unless its condition uses `always()`, and dist's `build-global-artifacts` and post-announce jobs don't.
 
 The macOS download is a disk image holding `<name>.app` next to a link to `/Applications`. The app is signed with the hardened runtime, then the disk image is signed, notarized and stapled. Publishing needs a Developer ID Application certificate exported as a `.p12` (`APPLE_CERTIFICATE_BASE64`, base64-encoded, and `APPLE_CERTIFICATE_PASSWORD`) and an App Store Connect API key for notarization (`APPLE_API_KEY`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`).
 

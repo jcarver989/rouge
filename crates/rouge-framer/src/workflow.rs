@@ -206,13 +206,21 @@ fn dist_workflow(
 ) -> (String, String) {
     let id = job.id().to_owned();
     let file = format!("rouge-{target}-{kind}");
-    let mut document = Workflow::new(&file, title)
+    let mut workflow = Workflow::new(&file, title)
         .on(Triggers::new().workflow_dispatch())
         .env("ROUGE_CHANNEL", "production")
         .env("ROUGE_BUILD_NUMBER", "${{ github.run_number }}")
         .permission("contents", "read")
-        .job(job)
-        .to_yaml();
+        .job(job);
+    if kind == "dist" {
+        workflow = workflow.job(
+            Job::new("tag")
+                .name("Release tag")
+                .timeout_minutes(5)
+                .step(Step::run("echo \"$GITHUB_REF_NAME\"").name("Print the release tag")),
+        );
+    }
+    let mut document = workflow.to_yaml();
     if let Some(on) = child(&mut document, "on") {
         let plan = Yaml::map().with("required", true).with("type", "string");
         *on = Yaml::map().with(
