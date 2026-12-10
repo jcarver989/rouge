@@ -21,16 +21,16 @@ fn a_pressed_state_lifts_an_element_into_a_layer_only_while_it_is_posed() -> Tes
     let (_, work) = ui.measure(|ui| {
         ui.pointer_moved(Point::new(20.0, 20.0));
         ui.pointer_down(PointerButton::Primary);
-        ui.run(0.5);
+        ui.advance(0.5);
         assert_eq!(ui.stats().layers, 2, "pressing lifts it");
         assert_eq!((ui.pixel(3, 20)?, ui.pixel(8, 20)?), (WHITE, RED));
-        ui.run(0.6);
+        ui.run_until_idle()?;
         assert_eq!((ui.pixel(8, 20)?, ui.pixel(12, 20)?), (WHITE, RED));
         assert_eq!(ui.stats().layers, 2, "it stays lifted while held");
         ui.pointer_up(PointerButton::Primary);
-        ui.run(0.5);
+        ui.advance(0.5);
         assert_eq!((ui.pixel(3, 20)?, ui.pixel(8, 20)?), (WHITE, RED));
-        ui.wait_for_idle()?;
+        ui.run_until_idle()?;
         TestResult::Ok(())
     })?;
     work.at_most(&[("layouts", 0), ("reactive.effects_run", 0)])?;
@@ -80,12 +80,12 @@ fn a_transition_fades_a_state_fill_and_then_releases_its_layer() -> TestResult {
     assert_eq!(ui.stats().layers, 2, "the root and the explicit layer");
 
     ui.pointer_moved(Point::new(60.0, 60.0));
-    ui.run(0.5);
+    ui.advance(0.5);
     let [red, _, blue, _] = ui.pixel(60, 60)?;
     assert!(red > 100 && blue > 100, "halfway between the two fills");
     assert_eq!((ui.stats().layers, ui.pixel(30, 30)?), (3, GREEN));
 
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((ui.pixel(60, 60)?, ui.pixel(30, 30)?), (BLUE, GREEN));
     assert_eq!(ui.stats().layers, 2, "the fade is over");
     Ok(())
@@ -141,14 +141,15 @@ fn a_moved_element_glides_in_a_layer_that_lasts_as_long_as_the_glide() -> TestRe
     assert_eq!(ui.stats().layers, 1);
 
     pushed.set(true);
-    ui.run(0.5);
+    ui.advance(0.0);
+    ui.advance(0.5);
     assert_eq!(
         ui.stats().layers,
         2,
         "only the element that moved is lifted"
     );
     assert_eq!((ui.first_x(RED, 30)?, ui.first_x(BLUE, 5)?), (50, 50));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((ui.first_x(RED, 30)?, ui.first_x(BLUE, 5)?), (100, 100));
     assert_eq!(ui.stats().layers, 1);
     Ok(())
@@ -166,7 +167,7 @@ fn a_bound_motion_keeps_its_layer_at_rest() -> TestResult {
     ui.update();
     assert_eq!(ui.first_x(RED, 20)?, 50);
     x.set(0.0);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((ui.stats().layers, ui.first_x(RED, 20)?), (2, 0));
     Ok(())
 }
@@ -190,17 +191,17 @@ fn a_faded_out_element_rests_without_a_layer_and_fades_back_from_its_pose() -> T
     shown.set(true);
     ui.advance(0.0);
     assert_eq!((ui.stats().layers, ui.pixel(40, 20)?), (2, WHITE));
-    ui.run(0.5);
+    ui.advance(0.5);
     let [_, green, _, _] = ui.pixel(40, 20)?;
     assert!((100..=155).contains(&green), "halfway faded in");
     assert_eq!(ui.pixel(23, 20)?, WHITE, "and halfway grown");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((ui.stats().layers, ui.pixel(40, 20)?), (1, RED));
 
     shown.set(false);
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.stats().layers, 2);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((ui.stats().layers, ui.pixel(40, 20)?), (1, WHITE));
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())
@@ -229,7 +230,7 @@ fn lifting_and_dropping_a_clipped_shadowed_element_changes_no_pixel() -> TestRes
     assert!(flat == ui.render()?, "the first lifted frame matches");
     ui.pointer_up(PointerButton::Primary);
     ui.pointer_left();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.stats().layers, 1);
     assert!(flat == ui.render()?, "and so does the first flat one after");
     Ok(())
@@ -251,7 +252,7 @@ fn a_posed_state_moves_hit_testing_outline_and_accessibility_with_it() -> TestRe
     });
     let rest = ui.rect_of("card")?;
     ui.press("tab");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let posed = Rect::new(20.0, -10.0, 80.0, 80.0);
     assert_eq!(ui.rect_of("card")?, posed);
     let outline = ui.outline();
@@ -285,27 +286,27 @@ fn interrupted_presses_and_removal_leave_no_layer_behind() -> TestResult {
     for round in 0..12 {
         ui.pointer_moved(Point::new(20.0, 20.0));
         ui.pointer_down(PointerButton::Primary);
-        ui.run(0.05 + f64::from(round % 3) * 0.1);
+        ui.advance(0.05 + f64::from(round % 3) * 0.1);
         if round % 4 == 0 {
             enabled.set(false);
-            ui.run(0.1);
+            ui.advance(0.1);
             enabled.set(true);
         }
         ui.pointer_up(PointerButton::Primary);
-        ui.run(0.05 * f64::from(round % 4));
+        ui.advance(0.05 * f64::from(round % 4));
     }
     ui.pointer_left();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.stats().layers, 1);
     assert!(flat == ui.render()?, "every press settled back flat");
 
     ui.pointer_moved(Point::new(20.0, 20.0));
     ui.pointer_down(PointerButton::Primary);
-    ui.run(0.3);
+    ui.advance(0.3);
     shown.set(false);
-    ui.run(0.1);
+    ui.run_until_idle()?;
     ui.pointer_up(PointerButton::Primary);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((ui.stats().layers, ui.next_frame()), (1, Wake::Idle));
     Ok(())
 }
@@ -325,12 +326,14 @@ fn a_state_pose_only_paints_when_it_lifts_and_drops() -> TestResult {
             ui.pointer_moved(Point::new(20.0, 30.0));
             ui.advance(0.0);
         })?;
-        let ((), pose) = ui.measure(|ui| {
-            ui.run(0.5);
+        let (idle, pose) = ui.measure(|ui| {
+            let idle = ui.run_until_idle();
             ui.pointer_left();
-            ui.run(0.5);
+            ui.advance(0.5);
+            idle
         })?;
-        let (idle, drop) = ui.measure(TestUi::wait_for_idle)?;
+        idle?;
+        let (idle, drop) = ui.measure(TestUi::run_until_idle)?;
         idle?;
         let edges = u64::from(!held);
         for (work, paints) in [(lift, edges), (pose, 0), (drop, edges)] {

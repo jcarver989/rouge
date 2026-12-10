@@ -92,10 +92,10 @@ fn rows_removed_together_inside_a_show_animate_out_while_the_rest_close_the_gap(
     );
     assert_eq!(ui.stats().elements, 4, "root, container, row and sibling");
     assert_eq!(ui.first_x(RED, 5)?, 0, "the removed row is still drawn");
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(RED, 5)?, 50, "running its exit animation");
     assert_eq!(ui.pixel(75, 5)?, RED, "the second row is leaving too");
-    ui.run(0.55);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 5)?, 200, "until it is done");
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())

@@ -156,7 +156,7 @@ fn bounds_follow_layout_transforms_and_scrolling() -> TestResult {
     assert_eq!(bounds(&mut ui, "Moved")?, Rect::new(30.0, 0.0, 20.0, 40.0));
     let before = ui.stats();
     ui.scroll_on("Tile 0", Point::new(0.0, -50.0))?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(bounds(&mut ui, "Tile 1")?, Rect::new(0.0, 30.0, 20.0, 40.0));
     assert_eq!((ui.stats() - before).access_nodes, 2);
     assert!(
@@ -164,7 +164,7 @@ fn bounds_follow_layout_transforms_and_scrolling() -> TestResult {
         "clipped rows are left out"
     );
     assert!(ui.perform(Role::Button, "Tile 3", Action::ScrollIntoView)?);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(bounds(&mut ui, "Tile 3")?, Rect::new(0.0, 60.0, 20.0, 40.0));
     assert_eq!(handle.offset(), Point::new(0.0, 100.0));
     Ok(())

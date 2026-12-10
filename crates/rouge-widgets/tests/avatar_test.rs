@@ -18,7 +18,7 @@ fn an_avatar_shows_initials_or_an_image() -> TestResult {
             </div>
         }
     });
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("ines")?.size.width, 28.0);
     assert!(ui.text_bounds("IO").is_some(), "two upper-case initials");
     let marek = ui.rect_of("marek")?;
@@ -60,7 +60,7 @@ fn a_group_overlaps_its_avatars_and_counts_the_overflow() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let (first, second) = (ui.rect_of("person-0")?, ui.rect_of("person-1")?);
     assert_eq!(
         second.origin.x,
@@ -109,7 +109,7 @@ fn an_identity_tints_the_avatar_the_same_for_a_person_and_follows_the_theme() ->
         "the fill is Priya's swatch, not the accent, tinted over the canvas"
     );
     theme.set(UiPalette::dark());
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_ne!(
         fill_of(&mut ui, "first")?,
         first,
@@ -129,7 +129,7 @@ fn presence_sits_on_the_edge_of_the_circle_in_a_gap_cut_from_the_avatar() -> Tes
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let (at, dot) = (ui.rect_of("sana")?, ui.rect_of("sana-presence")?);
     assert_eq!(dot.size.width, 12.0, "a large avatar wears a 12 px dot");
     let radius = at.size.width / 2.0;
@@ -150,7 +150,7 @@ fn presence_sits_on_the_edge_of_the_circle_in_a_gap_cut_from_the_avatar() -> Tes
     );
     ui.access_node(AccessRole::Image, "Sana Haddad, Active")?;
     presence.set(Presence::DoNotDisturb);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let destructive = UiPalette::light().map(Color::from).destructive.to_rgba8();
     assert_near(
         ui.pixel(x, y)?,
@@ -158,11 +158,11 @@ fn presence_sits_on_the_edge_of_the_circle_in_a_gap_cut_from_the_avatar() -> Tes
         "do not disturb is destructive",
     );
     presence.set(Presence::Away);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_near(ui.pixel(x, y)?, chrome, "away is hollow");
     ui.access_node(AccessRole::Image, "Sana Haddad, Away")?;
     presence.set(Presence::Offline);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_ne!(
         ui.pixel(dot.origin.x as u32 - 1, y)?,
         chrome,
@@ -195,7 +195,7 @@ fn a_small_avatar_shows_one_initial() -> TestResult {
             </div>
         }
     });
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("M").is_some());
     assert!(ui.text_bounds("MO").is_none());
     Ok(())

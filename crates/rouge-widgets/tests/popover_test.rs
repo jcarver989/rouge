@@ -44,7 +44,7 @@ fn hover_card_floats_below_its_anchor_without_blocking_the_page() -> TestResult 
             )
             .child(card)
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let card = ui.rect_of("card")?;
     assert_eq!(card.origin.x, anchor.get().origin.x);
     assert!(card.origin.y > anchor.get().max().y);
@@ -54,7 +54,7 @@ fn hover_card_floats_below_its_anchor_without_blocking_the_page() -> TestResult 
     assert_eq!(behind.get(), 1, "the page behind stays interactive");
     assert!(open.get(), "only its owner closes it");
     anchor.set(Rect::new(100.0, 10.0, 20.0, 16.0));
-    ui.run(0.1);
+    ui.run_until_idle()?;
     let moved = ui.rect_of("card")?;
     assert_eq!(
         moved.origin.x,
@@ -63,7 +63,7 @@ fn hover_card_floats_below_its_anchor_without_blocking_the_page() -> TestResult 
     );
     assert!(moved.origin.y > anchor.get().max().y);
     open.set(false);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("card"), None);
     Ok(())
 }
@@ -77,7 +77,7 @@ fn a_hover_card_can_open_at_a_point_at_the_window_origin() -> TestResult {
             || div().test_id("card").size(40.0),
         ))
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let card = ui.rect_of("card")?;
     assert_eq!(card.origin.x, 0.0);
     assert!(card.origin.y > 0.0);
@@ -113,7 +113,7 @@ fn an_open_hover_card_stays_at_its_last_position_when_its_trigger_unmounts() -> 
                 .child(show(move || mounted.get(), lead))
                 .child(card)
         });
-        ui.run(0.6);
+        ui.run_until_idle()?;
         let placed = ui.rect_of("card")?;
         assert_eq!(placed.origin.x, 140.0);
         mounted.set(false);
@@ -123,7 +123,7 @@ fn an_open_hover_card_stays_at_its_last_position_when_its_trigger_unmounts() -> 
         }
         left.set(80.0);
         mounted.set(true);
-        ui.run(0.6);
+        ui.run_until_idle()?;
         assert_eq!(ui.rect_of("card")?.origin.x, 80.0);
     }
     Ok(())
@@ -142,7 +142,7 @@ fn a_labelled_popover_is_a_named_button_that_reports_whether_it_is_open() -> Tes
         Some(false)
     );
     ui.perform(access::Role::Button, "Emoji", access::Action::Click)?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(open.get());
     assert_eq!(
         ui.access_node(access::Role::Button, "Emoji")?.expanded,
@@ -178,7 +178,7 @@ fn popover_opens_below_its_trigger_and_closes_on_outside_click_or_escape() -> Te
             )
     });
     ui.click_on("trigger")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let panel = ui.rect_of("panel")?;
     let trigger = ui.rect_of("trigger")?;
     assert_eq!(panel.origin.x, trigger.origin.x);
@@ -189,19 +189,19 @@ fn popover_opens_below_its_trigger_and_closes_on_outside_click_or_escape() -> Te
     click_over(&mut ui, "behind")?;
     assert!(!open.get(), "an outside click dismisses it");
     assert_eq!(behind.get(), 0, "and is swallowed");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     click_over(&mut ui, "behind")?;
     assert_eq!(behind.get(), 1, "the page is interactive again");
 
     ui.click_on("trigger")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(open.get());
     assert!(
         ui.press("escape"),
         "focus moved into the popover, so escape reaches it"
     );
     assert!(!open.get());
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(ui.press("enter"), "focus returned to the trigger");
     assert!(open.get());
     Ok(())
@@ -223,7 +223,7 @@ fn popover_can_be_placed_on_any_side_of_its_trigger() -> TestResult {
                 .placement(placement),
             )
         });
-        ui.run(0.6);
+        ui.run_until_idle()?;
         let panel = ui.rect_of("panel")?;
         let trigger = ui.rect_of("trigger")?;
         let gap = match placement {
@@ -252,7 +252,7 @@ fn popover_keeps_its_preferred_side_when_it_only_needs_to_shift() -> TestResult 
             .top(100.0),
         )
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let trigger = ui.rect_of("trigger")?;
     let panel = ui.rect_of("panel")?;
     let viewport = ui.rect_of("viewport")?;
@@ -280,7 +280,7 @@ fn a_popover_held_at_the_window_edge_opens_where_it_rests() -> TestResult {
     ui.advance(FRAME);
     assert!(ui.is_animating());
     let opening = ui.rect_of("panel")?.origin;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let resting = ui.rect_of("panel")?;
     assert_eq!(resting.max().x, ui.rect_of("viewport")?.max().x);
     let drift = (opening.x - resting.origin.x).hypot(opening.y - resting.origin.y);
@@ -307,7 +307,7 @@ fn an_oversized_popover_scrolls_on_the_roomier_side_and_returns_below_after_resi
             .top(120.0),
         )
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let trigger = ui.rect_of("trigger")?;
     let first = ui.visible_rect_of("first")?;
     let last = ui.rect_of("last")?;
@@ -325,9 +325,9 @@ fn an_oversized_popover_scrolls_on_the_roomier_side_and_returns_below_after_resi
     assert!(!clicked.get(), "overflow must not intercept the trigger");
     assert!(!open.get(), "the trigger lies outside the panel");
 
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.click_on("trigger")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.scroll_on("first", Point::new(0.0, first.max().y - last.max().y))?;
     assert_eq!(ui.visible_rect_of("last")?, ui.rect_of("last")?);
     ui.click_on("last")?;
@@ -352,7 +352,7 @@ fn an_oversized_popover_opens_flipped_and_sized_in_the_frame_it_appears() -> Tes
     opening.at_most(&[("paints", 1)])?;
     let ((), after) = ui.measure(|_| ())?;
     after.at_most(&[("layouts", 0), ("paints", 0), ("reactive.memos_run", 0)])?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let panel = ui.visible_rect_of("panel")?;
     assert_eq!(
         (panel.origin.y, panel.max().y),
@@ -376,7 +376,7 @@ fn an_oversized_side_popover_stays_clear_of_its_trigger_and_scrolls_horizontally
             .bottom(0.0),
         )
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let trigger = ui.rect_of("trigger")?;
     let content = ui.rect_of("content")?;
     let visible = ui.visible_rect_of("content")?;
@@ -412,7 +412,7 @@ fn a_glass_popover_lets_what_is_behind_it_show_through_its_panel() -> TestResult
                 popover(open, trigger(), || div().test_id("panel").size(80.0)).material(material),
             )
         });
-        ui.run(0.6);
+        ui.run_until_idle()?;
         let point = ui.center_of("panel")?;
         ui.pixel(point.x as u32, point.y as u32)
     };
@@ -442,7 +442,7 @@ fn tooltip_appears_after_hovering_for_the_delay_and_hides_on_leave() -> TestResu
     ui.hover_on("trigger")?;
     ui.hover_on("outside")?;
     sleep(delay * 2);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(
         ui.text_bounds("Helpful").is_none(),
         "leaving before the delay cancels it"
@@ -463,7 +463,7 @@ fn a_tooltip_label_follows_a_signal() -> TestResult {
     ui.hover_on("trigger")?;
     assert!(ui.wait_until(|ui| ui.text_bounds("Send").is_some()));
     label.set("Stop".to_owned());
-    ui.run(0.1);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("Stop").is_some() && ui.text_bounds("Send").is_none());
     Ok(())
 }
@@ -477,7 +477,7 @@ fn any_view_takes_an_optional_hint_and_none_adds_nothing() -> TestResult {
     });
     let idle = ui.stats().elements;
     ui.hover_on("plain")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(ui.stats().elements, idle, "no hint, no tooltip");
     ui.hover_on("trigger")?;
     assert!(ui.wait_until(|ui| ui.text_bounds("Helpful").is_some()));
@@ -543,7 +543,7 @@ fn a_tooltip_is_the_one_inverted_surface() -> TestResult {
     });
     ui.hover_on("trigger")?;
     assert!(ui.wait_until(|ui| ui.text_bounds("Helpful").is_some()));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let label = ui
         .text_bounds("Helpful")
         .ok_or("the tooltip label is drawn")?;
@@ -621,7 +621,7 @@ fn a_popover_scales_in_from_its_trigger_and_then_idles() -> TestResult {
         Color::RED.to_rgba8(),
         "it starts smaller and faint"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.pixel(x, y)?,
         Color::RED.to_rgba8(),
@@ -644,7 +644,7 @@ fn tooltip_unmounted_while_pending_never_opens() -> TestResult {
     mounted.set(false);
     ui.advance(0.0);
     sleep(Duration::from_millis(40));
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("Helpful").is_none());
     Ok(())
 }
@@ -654,7 +654,7 @@ fn a_popover_is_a_bottom_sheet_on_a_handheld() -> TestResult {
     let (mut ui, open) = adaptive_popover(handheld_test());
     ui.tap_on("trigger")?;
     assert!(open.get());
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let panel = ui.rect_of("panel")?;
     let window = ui.rect_of("viewport")?;
     assert_eq!(panel.origin.x, window.origin.x);
@@ -666,12 +666,12 @@ fn a_popover_is_a_bottom_sheet_on_a_handheld() -> TestResult {
         .bounds
         .center();
     ui.swipe_over(grip, Point::new(grip.x, panel.center().y), 0.3);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(!open.get(), "dragging it off the bottom closes it");
     assert_eq!(ui.bounds_of("panel"), None);
     ui.set_size(Size::new(window.size.width * 2.0, window.size.height));
     open.set(true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let trigger = ui.rect_of("trigger")?;
     let panel = ui.rect_of("panel")?;
     assert_eq!(panel.origin.x, trigger.origin.x);
@@ -686,7 +686,7 @@ fn a_popover_is_a_bottom_sheet_on_a_handheld() -> TestResult {
 fn a_popover_follows_the_width_of_the_window_and_not_the_kind_of_input() -> TestResult {
     let (mut ui, open) = adaptive_popover(component_test().size(390.0, 700.0));
     ui.click_on("trigger")?;
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let (panel, window) = (ui.rect_of("panel")?, ui.rect_of("viewport")?);
     assert_eq!(
         (panel.size.width, panel.max().y),
@@ -694,11 +694,11 @@ fn a_popover_follows_the_width_of_the_window_and_not_the_kind_of_input() -> Test
         "a sheet in a narrow window, even with a mouse"
     );
     open.set(false);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     ui.play("size 900 700")?;
     ui.play("input touch")?;
     open.set(true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let (panel, trigger) = (ui.rect_of("panel")?, ui.rect_of("trigger")?);
     assert!(
         panel.origin.y >= trigger.max().y && panel.max().y < 700.0,
@@ -809,7 +809,7 @@ fn a_popover_flips_and_fits_the_room_as_its_trigger_scrolls_and_sleeps_through_t
         for (index, (y, (top, bottom), quiet)) in steps.into_iter().enumerate() {
             let ((), work) = ui.measure(|_| handle.scroll_to(Point::new(0.0, y)))?;
             if index == 0 {
-                ui.run(0.6);
+                ui.run_until_idle()?;
             }
             if quiet {
                 work.at_most(&[
@@ -846,7 +846,7 @@ fn a_popover_open_in_a_row_that_scrolls_out_of_a_virtual_list_leaves_with_it() -
         viewport().child(rows.size_full())
     });
     ui.click_on("trigger")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     handle.scroll_to(Point::new(0.0, 400.0));
     ui.advance(FRAME);
     assert_eq!(ui.rect_of("panel")?.origin, Point::new(100.0, 0.0));

@@ -12,7 +12,6 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-const SETTLE: f64 = 1.0;
 const TALLEST: f32 = 4000.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -84,7 +83,7 @@ impl Stories {
                 shots.push(lit.clone().with_ui(story, false, |ui, store| {
                     values.note(store);
                     shoot(ui, format!("{}-{appearance}", story.slug))
-                })?);
+                })??);
                 if !story.states.is_empty() {
                     let name = format!("{}-states-{appearance}", story.slug);
                     shots.push(lit.states_shot(story, |ui| shoot(ui, name.clone()))?);
@@ -100,9 +99,9 @@ impl Stories {
             let mut problems = self.clone().with_ui(story, false, |ui, store| {
                 values.note(store);
                 problems(ui, story)
-            });
+            })?;
             if !story.desktop_only {
-                problems.extend(self.phone_problems(story));
+                problems.extend(self.phone_problems(story)?);
             }
             if !story.states.is_empty() {
                 problems.extend(self.clone().with_ui(story, true, |ui, _| {
@@ -111,7 +110,7 @@ impl Stories {
                         Some(problem) => vec![problem],
                         None => problems_of(ui).into_iter().map(inside).collect(),
                     }
-                }));
+                })?);
             }
             let named = |problem| format!("{}: {problem}", story.name);
             Ok(problems.into_iter().map(named).collect::<Vec<_>>())
@@ -137,7 +136,7 @@ impl Stories {
                     states: story.states.clone(),
                     controls: store.declared.with(Clone::clone),
                 }
-            }))
+            })?)
         })
     }
 
@@ -168,29 +167,32 @@ impl Stories {
             } else {
                 Ok(shoot(ui))
             }
-        });
-        fitted.unwrap_or_else(|tall| self.frame(tall).with_ui(story, true, |ui, _| shoot(ui)))
+        })?;
+        match fitted {
+            Ok(shot) => shot,
+            Err(tall) => self.frame(tall).with_ui(story, true, |ui, _| shoot(ui))?,
+        }
     }
 
-    fn phone_problems(&self, story: &Story) -> Vec<String> {
+    fn phone_problems(&self, story: &Story) -> Result<Vec<String>, TestError> {
         if self.frame == Frame::Phone && self.touch {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let phone = self.clone().frame(Frame::Phone).touch(true);
         let size = phone.window();
         let cut = phone.with_ui(story, false, |ui, _| {
             ui.outline().within("wb-stage").cut_off()
-        });
+        })?;
         if cut.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        vec![format!(
+        Ok(vec![format!(
             "on a phone ({} by {} with touch) the window cuts off: {}; mark a story that only \
              makes sense on a desktop with Stories::desktop_only",
             size.width,
             size.height,
             cut.join(", ")
-        )]
+        )])
     }
 
     fn with_ui<T>(
@@ -198,7 +200,7 @@ impl Stories {
         story: &Story,
         states: bool,
         read: impl FnOnce(&mut TestUi, Store) -> T,
-    ) -> T {
+    ) -> Result<T, TestError> {
         let _entered = Runtime::new().enter();
         let (size, kept) = (self.window(), Store::new(self.values.clone()));
         let input = if self.touch {
@@ -218,8 +220,8 @@ impl Stories {
             ..self
         };
         let mut ui = builder.build(move || Workbench::with_store(alone, kept));
-        ui.run(SETTLE);
-        read(&mut ui, kept)
+        ui.run_until_idle()?;
+        Ok(read(&mut ui, kept))
     }
 }
 

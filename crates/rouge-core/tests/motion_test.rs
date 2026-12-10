@@ -36,7 +36,7 @@ fn animate_to_runs_in_the_compositor_and_can_be_sampled_and_awaited() -> TestRes
     let mut settled = pin!(x.animate_to(100.0, LINEAR));
     assert_eq!(poll(settled.as_mut()), Poll::Pending);
 
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(RED, 10)?, 50);
     assert!(
         (x.get() - 50.0).abs() < 0.01,
@@ -45,7 +45,7 @@ fn animate_to_runs_in_the_compositor_and_can_be_sampled_and_awaited() -> TestRes
     );
     assert_eq!(poll(settled.as_mut()), Poll::Pending);
 
-    ui.run(0.55);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 10)?, 100);
     assert_eq!(poll(settled.as_mut()), Poll::Ready(true));
     assert_eq!(ui.next_frame(), Wake::Idle, "idle once settled");
@@ -63,7 +63,7 @@ fn a_motion_read_in_a_prop_drives_layout_on_every_frame() -> TestResult {
     assert_eq!(ui.rect_of("bar")?.size.width, 20.0);
     assert_eq!(ui.next_frame(), Wake::Idle);
     drop(width.animate_to(120.0, LINEAR));
-    ui.run(0.5);
+    ui.advance(0.5);
     let halfway = ui.rect_of("bar")?.size.width;
     assert!(
         (halfway - 70.0).abs() < 1.0,
@@ -74,7 +74,7 @@ fn a_motion_read_in_a_prop_drives_layout_on_every_frame() -> TestResult {
         Wake::Now,
         "nothing draws with this motion, but its reader must see every frame"
     );
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("bar")?.size.width, 120.0);
     assert_eq!(ui.next_frame(), Wake::Idle, "idle once settled");
     Ok(())
@@ -96,7 +96,7 @@ fn get_subscribes_inside_an_effect_and_samples_outside_one() -> TestResult {
         (div().size_full(), (x, seen))
     });
     drop(x.animate_to(100.0, LINEAR));
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(
         ui.next_frame(),
         Wake::At(1.0),
@@ -106,7 +106,7 @@ fn get_subscribes_inside_an_effect_and_samples_outside_one() -> TestResult {
 
     watching.set(true);
     assert_eq!(ui.next_frame(), Wake::Now, "a tracked read follows");
-    ui.run(0.25);
+    ui.advance(0.25);
     assert!(
         (seen.get_untracked() - 75.0).abs() < 1.0,
         "and sees every frame: {}",
@@ -187,7 +187,7 @@ fn fling_to_starts_a_spring_from_the_release_velocity() -> TestResult {
         "the value leaves its target in the direction of the velocity: {}",
         x.get()
     );
-    ui.run(3.0);
+    ui.run_until_idle()?;
     assert_eq!(x.get(), 50.0, "and settles back on it");
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())
@@ -204,7 +204,7 @@ fn handlers_can_drive_motions() -> TestResult {
     });
     ui.click(Point::new(10.0, 10.0));
     assert!(ui.is_animating());
-    ui.run(1.25);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 10)?, 100);
     assert!(!ui.is_animating());
     Ok(())
@@ -273,7 +273,7 @@ fn a_drag_moves_a_motion_and_flings_it_with_decay() -> TestResult {
         Wake::Now,
         "released at 2000px/s, it keeps going"
     );
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(
         (x.get() - 90.0).abs() < 0.1,
         "coasting 2000/40 further: {}",
@@ -331,17 +331,17 @@ fn a_motion_drives_the_clock_of_an_effect_and_the_effect_rests_when_it_does() ->
             let swept = div().size_full().bg(Color::RED).effect_at(Sweep, seconds);
             (div().size_full().child(swept), seconds)
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.pixel(10, 20)?, RED, "at zero nothing is swept");
     assert_eq!(ui.next_frame(), Wake::Idle, "a driven clock does not tick");
     let stats = ui.stats();
 
     let mut settled = pin!(seconds.animate_to(1.0, LINEAR));
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.pixel(25, 20)?, BLUE, "halfway, the first half is swept");
     assert_eq!(ui.pixel(75, 20)?, RED);
     assert_eq!(poll(settled.as_mut()), Poll::Pending);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(ui.pixel(75, 20)?, BLUE);
     assert_eq!(
         poll(settled.as_mut()),

@@ -421,18 +421,13 @@ impl TestUi {
         commands
     }
 
-    pub fn run(&mut self, seconds: f64) {
-        self.advance(0.0);
-        self.advance_frames((seconds / STEP).round() as usize);
-    }
-
     pub fn advance_frames(&mut self, frames: usize) {
         for _ in 0..frames {
             self.advance(STEP);
         }
     }
 
-    pub fn wait_for_idle(&mut self) -> Result<(), TestError> {
+    pub fn run_until_idle(&mut self) -> Result<(), TestError> {
         self.advance(0.0);
         for _ in 0..MAX_IDLE_FRAMES {
             let at = match self.ui.activity() {
@@ -630,7 +625,7 @@ impl TestUi {
     }
 
     pub fn drop_files_on(&mut self, name: &str, paths: Vec<PathBuf>) -> Result<(), TestError> {
-        self.wait_for_idle()?;
+        self.run_until_idle()?;
         let point = self.center_of(name)?;
         self.ui.pointer_moved(point);
         self.ui.file_drop(FileDropPhase::Hover, paths.clone());
@@ -965,11 +960,12 @@ impl Stage for TestUi {
     }
 
     async fn run(&mut self, seconds: f64) {
-        TestUi::run(self, seconds);
+        TestUi::advance(self, 0.0);
+        self.advance_frames((seconds / STEP).round() as usize);
     }
 
     fn idle(&mut self, _strict: bool) -> impl Future<Output = Result<(), TestError>> {
-        ready(self.wait_for_idle())
+        ready(self.run_until_idle())
     }
 
     fn resize(&mut self, size: Size) -> impl Future<Output = Result<(), TestError>> {

@@ -1,6 +1,6 @@
 #![cfg(feature = "markdown")]
 
-use rouge_core::testing::{TestResult, TestUi, assert_near, counter};
+use rouge_core::testing::{TestError, TestResult, TestUi, assert_near, counter};
 use rouge_core::view;
 use rouge_core::{Color, InputKind, Point, Styled, UiPalette, Wake, div, text};
 use rouge_markdown::MarkdownStream;
@@ -25,7 +25,7 @@ fn a_transcript_draws_bubbles_and_follows_a_growing_reply_to_the_end() -> TestRe
             };
             view! { <div size_full p=10.0 flex col>{list}</div> }
         });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let asked = ui
         .text_bounds("Play something quiet")
         .ok_or("the user bubble is drawn")?;
@@ -42,7 +42,7 @@ fn a_transcript_draws_bubbles_and_follows_a_growing_reply_to_the_end() -> TestRe
     reply.update(|reply| {
         reply.push("Here is **Soft Machinery**.\n\n");
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let answer = ui
         .text_bounds("Soft Machinery")
         .ok_or("the reply is drawn")?;
@@ -53,7 +53,7 @@ fn a_transcript_draws_bubbles_and_follows_a_growing_reply_to_the_end() -> TestRe
         });
         ui.advance(1.0 / 60.0);
     }
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(following.get());
     let last = ui
         .text_bounds("Track 39")
@@ -81,10 +81,10 @@ fn prepending_history_keeps_the_visible_message_in_place() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.pointer_moved(Point::new(200.0, 100.0));
     ui.scroll(Point::new(0.0, 300.0));
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(!following.get());
     let (id, anchor) = (0..500)
         .rev()
@@ -94,7 +94,7 @@ fn prepending_history_keeps_the_visible_message_in_place() -> TestResult {
         })
         .ok_or("a message is fully visible")?;
     thread.prepend((500, Message::user("older history")));
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(!following.get());
     assert_eq!(ui.rect_of(&format!("thread-message-{}", id + 1))?, anchor);
     assert!(ui.text_bounds(&format!("message {id}")).is_some());
@@ -116,21 +116,21 @@ fn scrolling_away_offers_a_jump_back_that_names_what_arrived() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("feed-jump").is_none(),
         "at the end there is nothing to jump to"
     );
     ui.pointer_moved(Point::new(200.0, 150.0));
     ui.scroll(Point::new(0.0, 600.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(!following.get());
     assert!(ui.bounds_of("feed-jump").is_some());
     unread.set(3);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("3 new").is_some());
     ui.click_on("feed-jump")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(following.get(), "jumping follows the end again");
     assert!(ui.text_bounds("message 199").is_some());
     Ok(())
@@ -138,7 +138,7 @@ fn scrolling_away_offers_a_jump_back_that_names_what_arrived() -> TestResult {
 
 #[rouge_core::test]
 fn flinging_back_through_a_long_transcript_leaves_the_ui_thread_asleep() -> TestResult {
-    let (mut ui, following) = long_feed(Earlier::None);
+    let (mut ui, following) = long_feed(Earlier::None)?;
     ui.swipe_over(Point::new(200.0, 60.0), Point::new(200.0, 260.0), 0.04);
     assert!(!following.get(), "flinging back stops following");
     assert_ne!(ui.next_frame(), Wake::Now, "{:?}", ui.busy());
@@ -151,7 +151,7 @@ fn flinging_back_through_a_long_transcript_leaves_the_ui_thread_asleep() -> Test
 
 #[rouge_core::test]
 fn a_transcript_with_earlier_history_wakes_for_its_top_edge_and_not_for_each_frame() -> TestResult {
-    let (mut ui, _) = long_feed(Earlier::More);
+    let (mut ui, _) = long_feed(Earlier::More)?;
     assert!(ui.bounds_of("feed-earlier").is_none(), "far from the top");
     ui.swipe_over(Point::new(200.0, 60.0), Point::new(200.0, 260.0), 0.04);
     ui.advance(0.0);
@@ -177,14 +177,14 @@ fn the_top_of_the_feed_offers_earlier_history_and_an_empty_feed_says_so() -> Tes
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.text_bounds("This is the start of #design-system")
             .is_some()
     );
     thread.extend((0..3).map(|id| (id, format!("message {id}"))));
     earlier.set(Earlier::More);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(
         ui.text_bounds("This is the start of #design-system")
             .is_none()
@@ -192,7 +192,7 @@ fn the_top_of_the_feed_offers_earlier_history_and_an_empty_feed_says_so() -> Tes
     ui.click_on("feed-earlier")?;
     assert_eq!(loads.get(), 1);
     earlier.set(Earlier::None);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("feed-earlier").is_none(),
         "nothing more to load"
@@ -213,11 +213,11 @@ fn revealing_a_key_scrolls_its_row_into_the_middle_and_reading_follows_the_end()
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let read_at_start = reads.get();
     assert!(read_at_start > 0, "the end is read while in view");
     reveal.set(Some(40));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let row = ui
         .text_bounds("message 40")
         .ok_or("the revealed row is drawn")?;
@@ -226,7 +226,7 @@ fn revealing_a_key_scrolls_its_row_into_the_middle_and_reading_follows_the_end()
         "near the middle: {row:?}"
     );
     thread.push((200, "message 200".to_owned()));
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(
         reads.get(),
         read_at_start,
@@ -247,12 +247,12 @@ fn content_insets_keep_the_last_message_above_the_bottom_inset() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("thread-message-49")?.max().y, 176.0);
     Ok(())
 }
 
-fn long_feed(earlier: Earlier) -> (TestUi, Signal<bool>) {
+fn long_feed(earlier: Earlier) -> Result<(TestUi, Signal<bool>), TestError> {
     let thread = keyed_list(|(id, _): &(usize, String)| *id);
     thread.extend((0..500).map(|id| (id, format!("message {id}"))));
     let following = signal(true);
@@ -269,6 +269,6 @@ fn long_feed(earlier: Earlier) -> (TestUi, Signal<bool>) {
                 </div>
             }
         });
-    ui.run(0.5);
-    (ui, following)
+    ui.run_until_idle()?;
+    Ok((ui, following))
 }

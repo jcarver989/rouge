@@ -16,7 +16,7 @@ fn a_link_preview_names_the_site_and_title_beside_an_image() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let (card, image) = (ui.rect_of("preview")?, ui.rect_of("preview-image")?);
     assert!(card.size.width <= 480.0);
     assert_eq!(image.size.width, 64.0);

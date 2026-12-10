@@ -10,14 +10,14 @@ use rouge_widgets::{Slotted, page_dots, pager};
 #[rouge_core::test]
 fn a_pager_reports_its_page_and_turns_by_accessibility_actions() -> TestResult {
     let (mut ui, page) = cards();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let node = ui.access_node(Role::Slider, "Pages")?;
     assert_eq!(node.value.as_deref(), Some("Page 1 of 3"));
     assert!(ui.perform(Role::Slider, "Pages", Action::Increment)?);
     assert_eq!(page.get(), 1);
     assert!(ui.perform(Role::Button, "Page 3", Action::Click)?);
     assert_eq!(page.get(), 2);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.access_node(Role::Slider, "Pages")?.value.as_deref(),
         Some("Page 3 of 3")
@@ -28,7 +28,7 @@ fn a_pager_reports_its_page_and_turns_by_accessibility_actions() -> TestResult {
 #[rouge_core::test]
 fn pages_snap_under_a_swipe_one_at_a_time_and_stop_at_the_ends() -> TestResult {
     let (mut ui, page) = cards();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (first, second) = (ui.rect_of("cards-page-0")?, ui.rect_of("cards-page-1")?);
     assert_eq!((first.origin.x, first.size.width), (24.0, 342.0));
     assert_eq!(
@@ -38,20 +38,20 @@ fn pages_snap_under_a_swipe_one_at_a_time_and_stop_at_the_ends() -> TestResult {
     );
     ui.swipe_over(Point::new(300.0, 80.0), Point::new(120.0, 80.0), 0.2);
     assert_eq!(page.get(), 1);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("cards-page-1")?.origin.x,
         24.0,
         "it settles in place"
     );
     ui.swipe_over(Point::new(200.0, 80.0), Point::new(170.0, 80.0), 0.4);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(page.get(), 1, "a short drag springs back");
     ui.swipe_over(Point::new(380.0, 80.0), Point::new(10.0, 80.0), 0.05);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(page.get(), 2, "even a fast fling moves one page");
     ui.swipe_over(Point::new(300.0, 80.0), Point::new(60.0, 80.0), 0.2);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(page.get(), 2, "the last page is the end");
     assert_eq!(ui.rect_of("cards-page-2")?.origin.x, 24.0);
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
@@ -61,7 +61,7 @@ fn pages_snap_under_a_swipe_one_at_a_time_and_stop_at_the_ends() -> TestResult {
 #[rouge_core::test]
 fn the_dots_follow_the_page_and_set_it() -> TestResult {
     let (mut ui, page) = cards();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let dots = ui.rect_of("dots")?;
     assert_eq!(dots.size.height, 24.0);
     let wide = |ui: &mut TestUi| -> Vec<f32> {
@@ -76,7 +76,7 @@ fn the_dots_follow_the_page_and_set_it() -> TestResult {
         "the current page's dot is a pill"
     );
     page.set(2);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(wide(&mut ui), [8.0, 8.0, 20.0]);
     assert_eq!(
         ui.rect_of("cards-page-2")?.origin.x,

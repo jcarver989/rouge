@@ -57,14 +57,14 @@ fn build_with_hands_back_what_the_root_closure_made() -> TestResult {
 }
 
 #[rouge_core::test]
-fn run_and_wait_until_advance_the_clock_in_steps() -> TestResult {
+fn advance_and_wait_until_move_the_clock() -> TestResult {
     let x = signal(0.0);
     let mut ui = TestUi::canvas(move || {
         let moving = div().size(20.0).bg(Color::RED).translate_x(x);
         div().size_full().child(moving.transition(LINEAR))
     });
     x.set(100.0);
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(RED, 10)?, 50);
     assert!(ui.wait_until(|ui| ui.first_x(RED, 10).is_ok_and(|x| x == 100)));
     assert_eq!(ui.draw()?.damaged, 0, "the settled frame is already drawn");

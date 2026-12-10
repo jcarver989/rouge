@@ -21,7 +21,7 @@ fn mentions_are_tinted_pills_the_readers_own_in_the_warning_colour_and_clicks_na
         .size(600.0, 100.0)
         .clear(Color::WHITE)
         .build(move || markdown(document).me("me".to_owned()).on_link(link));
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let (you, sana, plain) = (
         ui.text_bounds("@You").ok_or("@You")?,
         ui.text_bounds("@Sana Haddad").ok_or("@Sana")?,

@@ -87,7 +87,7 @@ fn a_formatted_slider_shows_a_value_tip_while_hovered_or_dragged() -> TestResult
     );
     let center = ui.center_of("volume")?;
     ui.pointer_moved(center);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let tip = ui.rect_of("volume-tip")?;
     assert!(
         tip.max().y <= ui.rect_of("volume")?.origin.y,
@@ -100,14 +100,14 @@ fn a_formatted_slider_shows_a_value_tip_while_hovered_or_dragged() -> TestResult
     assert!(ui.text_bounds("50%").is_some());
     ui.pointer_down(PointerButton::Primary);
     ui.pointer_moved(center + Point::new(50.0, 80.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("75%").is_some(), "the tip follows the value");
     assert!(
         ui.bounds_of("volume-tip").is_some(),
         "it stays while dragging outside"
     );
     ui.pointer_up(PointerButton::Primary);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("volume-tip").is_none());
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
@@ -116,7 +116,7 @@ fn a_formatted_slider_shows_a_value_tip_while_hovered_or_dragged() -> TestResult
 #[rouge_core::test]
 fn a_dragged_thumb_is_a_clear_drop_that_shows_the_track_through_it() -> TestResult {
     let (mut ui, _) = stepped_slider(50.0);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let thumb = ui.rect_of("volume-thumb")?;
     let centre = thumb.center();
     let at = |ui: &mut TestUi| ui.pixel(centre.x as u32, centre.y as u32);
@@ -124,7 +124,7 @@ fn a_dragged_thumb_is_a_clear_drop_that_shows_the_track_through_it() -> TestResu
 
     ui.pointer_moved(centre);
     ui.pointer_down(PointerButton::Primary);
-    ui.run(1.5);
+    ui.run_until_idle()?;
     assert_ne!(
         at(&mut ui)?,
         [255; 4],
@@ -133,7 +133,7 @@ fn a_dragged_thumb_is_a_clear_drop_that_shows_the_track_through_it() -> TestResu
     assert_eq!(ui.compositor_frames(1.0)?, 0, "a held drop is still");
 
     ui.pointer_up(PointerButton::Primary);
-    ui.run(0.8);
+    ui.run_until_idle()?;
     assert_eq!(at(&mut ui)?, [255; 4], "let go, it is a bead again");
     Ok(())
 }

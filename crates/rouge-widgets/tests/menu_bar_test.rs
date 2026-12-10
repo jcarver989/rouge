@@ -21,7 +21,7 @@ fn application_menu_preserves_editor_focus_and_dispatches_the_shared_action() ->
     ui.click(Point::new(20.0, 40.0));
     assert!(focus.is_focused());
     ui.click_on("menu-Edit")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.click_on("menu-item-Select All")?;
     assert!(focus.is_focused());
     for command in ui.take_window_commands() {
@@ -48,11 +48,11 @@ fn application_submenus_share_callbacks_and_close_the_parent() -> TestResult {
     });
     let closed = ui.stats().elements;
     ui.click_on("menu-File")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.click_on("menu-More")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.click_on("menu-item-Run")?;
-    ui.run(0.4);
+    ui.run_until_idle()?;
     assert!(called.get());
     assert_eq!(
         ui.stats().elements,

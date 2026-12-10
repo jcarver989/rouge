@@ -38,7 +38,7 @@ fn a_web_view_is_placed_where_layout_puts_it_and_shows_its_content() -> TestResu
     assert_eq!(placed.page_zoom, 1.0);
     assert!(engine.options(0).ok_or("options")?.inspectable);
     ui.hover_on("page")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(self::placed(&engine)?.corners, Corners::all(16.0));
     Ok(())
 }
@@ -56,7 +56,7 @@ fn a_settled_web_view_is_not_placed_or_loaded_again() -> TestResult {
     })?;
     engine.take_calls(0);
     label.set("two".into());
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.calls(0), Vec::new(), "an unrelated repaint");
     Ok(())
 }
@@ -97,12 +97,12 @@ fn a_web_view_follows_its_scroller_and_is_clipped_to_it() -> TestResult {
     let cut = resting.layout(1.0).ok_or("a visible page has a layout")?;
     assert_eq!(cut.corners.bottom_left, 0.0);
     ui.scroll_on("scroller", Point::new(0.0, -160.0))?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let scrolled = placed(&engine)?;
     assert_eq!(scrolled.frame, Rect::new(0.0, -60.0, 300.0, 150.0));
     assert_eq!(scrolled.clip, Rect::new(0.0, 0.0, 300.0, 90.0));
     ui.scroll_on("scroller", Point::new(0.0, -400.0))?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let gone = placed(&engine)?;
     assert!(!gone.visible(), "scrolled out of its scroller: {gone:?}");
     Ok(())
@@ -120,7 +120,7 @@ fn hiding_a_web_view_hides_its_page() -> TestResult {
     })?;
     assert!(placed(&engine)?.visible());
     hidden.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!placed(&engine)?.visible());
     assert!(!engine.closed(0));
     Ok(())
@@ -139,10 +139,10 @@ fn a_page_made_with_its_web_view_closes_with_it() -> TestResult {
         }
     })?;
     mounted.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.closed(0), "the native page outlived its element");
     mounted.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.opened(), 2);
     Ok(())
 }
@@ -165,7 +165,7 @@ fn a_page_outlives_the_web_views_that_show_it() -> TestResult {
         (view, (owner, page, memo(occlusions)))
     })?;
     mounted.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!engine.closed(0), "the page closed with its element");
     assert!(
         !placed(&engine)?.visible(),
@@ -174,13 +174,13 @@ fn a_page_outlives_the_web_views_that_show_it() -> TestResult {
     page.reload();
     engine.emit(0, WebViewEvent::Message("still here".into()));
     mounted.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.opened(), 1);
     assert!(placed(&engine)?.visible());
     assert!(engine.calls(0).contains(&PageCommand::Reload));
     assert_eq!(heard.get(), "still here");
     owner.dispose();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.closed(0), "the page outlived its scope");
     assert!(
         covered.get().is_empty(),
@@ -207,7 +207,7 @@ fn the_newest_web_view_given_a_page_shows_it() -> TestResult {
     })?;
     assert_eq!(placed(&engine)?.frame.size, Size::new(300.0, 200.0));
     inline.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.opened(), 1);
     let loads = engine
         .calls(0)
@@ -237,12 +237,12 @@ fn a_page_returns_to_the_web_view_that_stayed_mounted_beneath_a_newer_one() -> T
     })?;
     assert_eq!(placed(&engine)?.frame.size, Size::new(300.0, 200.0));
     expanded.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(placed(&engine)?.frame.size, Size::new(700.0, 500.0));
     assert_eq!(covered.get(), [placed(&engine)?.clip]);
     let count = engine.calls(0).len();
     wide.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         placed(&engine)?.frame.size,
         Size::new(700.0, 500.0),
@@ -255,7 +255,7 @@ fn a_page_returns_to_the_web_view_that_stayed_mounted_beneath_a_newer_one() -> T
         "a losing mount issued a command"
     );
     expanded.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         placed(&engine)?.frame.size,
         Size::new(400.0, 200.0),
@@ -287,23 +287,23 @@ fn an_exclusive_web_view_hides_the_other_pages_in_its_window() -> TestResult {
     })?;
     assert!(placed(&engine)?.visible());
     covering.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!placed(&engine)?.visible(), "the covered page still shows");
     let front = engine.placement(1).ok_or("the exclusive page")?;
     assert_eq!(front.frame, Rect::new(0.0, 0.0, 800.0, 600.0));
     nested.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let top = engine.placement(2).ok_or("nested page")?;
     assert!(top.visible());
     assert!(!engine.placement(1).ok_or("covered exclusive")?.visible());
     assert_eq!(covered.get(), [top.clip]);
     assert!(placed(&other_window)?.visible());
     nested.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.placement(1), Some(front));
     assert_eq!(covered.get(), [front.clip]);
     covering.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(placed(&engine)?.visible());
     Ok(())
 }
@@ -330,7 +330,7 @@ fn web_views_exclusive_together_show_side_by_side_until_a_newer_one_covers_them(
         }
     })?;
     together.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(
         !placed(&engine)?.visible(),
         "the page outside the group shows"
@@ -342,17 +342,17 @@ fn web_views_exclusive_together_show_side_by_side_until_a_newer_one_covers_them(
     assert_eq!(left.frame, Rect::new(0.0, 0.0, 400.0, 600.0));
     assert_eq!(right.frame, Rect::new(400.0, 0.0, 400.0, 600.0));
     nested.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(3).ok_or("nested page")?.visible());
     for index in 1..3 {
         assert!(!engine.placement(index).ok_or("covered")?.visible());
     }
     nested.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.placement(1), Some(left));
     assert_eq!(engine.placement(2), Some(right));
     together.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(placed(&engine)?.visible());
     Ok(())
 }
@@ -371,13 +371,13 @@ fn window_zoom_scales_the_frame_and_the_page_together() -> TestResult {
             };
             (view, (zoom(), memo(occlusions)))
         });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let unzoomed = placed(&engine)?;
     assert_eq!(unzoomed.device_scale, 2.0);
     assert_eq!(unzoomed.frame, Rect::new(10.0, 10.0, 200.0, 100.0));
     assert_eq!(unzoomed.page_zoom, 0.5);
     window_zoom.set(2.0);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let zoomed = placed(&engine)?;
     assert_eq!(zoomed.frame, Rect::new(20.0, 20.0, 400.0, 200.0));
     assert_eq!(zoomed.page_zoom, 1.0);
@@ -397,7 +397,7 @@ fn a_page_that_is_not_interactive_is_placed_that_way() -> TestResult {
     })?;
     assert!(!placed(&engine)?.interactive);
     awake.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(placed(&engine)?.interactive);
     Ok(())
 }
@@ -414,13 +414,13 @@ fn a_fading_page_takes_no_input_and_a_transparent_one_covers_nothing() -> TestRe
     assert!(!hidden.visible() && hidden.layout(1.0).is_some());
     assert_eq!(covered.get(), Vec::<Rect>::new());
     opacity.set(0.5);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let fading = placed(&engine)?;
     assert_eq!(fading.opacity, 0.5);
     assert!(fading.visible() && !fading.interactive);
     assert_eq!(covered.get(), [fading.clip]);
     opacity.set(1.0);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(placed(&engine)?.interactive);
     Ok(())
 }
@@ -440,7 +440,7 @@ fn the_page_reports_what_it_does() -> TestResult {
             forward: false,
         },
     );
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let loading = PageState {
         url: SITE.into(),
         title: "Example Domain".into(),
@@ -452,7 +452,7 @@ fn the_page_reports_what_it_does() -> TestResult {
     };
     assert_eq!(page.state().get(), loading);
     engine.emit(0, WebViewEvent::Failed("offline".into()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let failed = PageState {
         loading: false,
         failure: Some("offline".into()),
@@ -460,7 +460,7 @@ fn the_page_reports_what_it_does() -> TestResult {
     };
     assert_eq!(page.state().get(), failed, "a failed load has stopped");
     engine.emit(0, WebViewEvent::Loading(true));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(page.state().get().failure, None, "a new load starts clean");
     Ok(())
 }
@@ -501,7 +501,7 @@ fn messages_from_the_page_reach_its_listener() -> TestResult {
     page.on_message(move |message: String| heard.update(|heard| heard.push(message)));
     engine.emit(0, WebViewEvent::Message("ready".into()));
     engine.emit(0, WebViewEvent::Message("{\"height\":420}".into()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(heard.get(), vec!["ready", "{\"height\":420}"]);
     Ok(())
 }
@@ -527,7 +527,7 @@ fn a_content_script_hears_its_host_and_reaches_only_its_own_listener() -> TestRe
     );
     assert!(page.has_content_script());
     engine.emit(0, WebViewEvent::ScriptMessage("ready".into()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(script_heard.get(), vec!["ready"]);
     assert_eq!(page_heard.get(), Vec::<String>::new());
     page.post_to_script("hello");
@@ -546,7 +546,7 @@ fn a_window_without_a_web_view_shows_the_fallback() -> TestResult {
         let view = view! { <web_view page fallback={|error| view! { <text>{error.to_string()}</text> }}/> };
         (view, page)
     });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(engine.opened(), 0);
     assert_eq!(page.error(), Some(WebViewError::Unsupported));
     assert!(
@@ -567,7 +567,7 @@ fn an_engine_without_isolated_worlds_shows_the_page_without_its_script() -> Test
                 .open(WebContent::url(SITE));
             (web_view(page), page)
         });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((page.error(), engine.opened()), (None, 1));
     assert!(!page.has_content_script());
     Ok(())
@@ -607,7 +607,7 @@ fn stage_with<T: View, U>(
         .size(800.0, 600.0)
         .setup(engine.install())
         .build_with(root);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     Ok((engine, ui, made))
 }
 

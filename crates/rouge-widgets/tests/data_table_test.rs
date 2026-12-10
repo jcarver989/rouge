@@ -16,7 +16,7 @@ fn rows_select_by_pointer_and_keyboard_and_open_on_enter() -> TestResult {
     assert!(ui.text_bounds("Title").is_some() && ui.text_bounds("Glasswork").is_some());
     ui.click_on("tracks-row-1")?;
     assert_eq!(selection.get(), Some("Harmattan"));
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let row = ui.rect_of("tracks-row-1")?;
     let (x, other) = (row.origin.x as u32 + 2, ui.rect_of("tracks-row-0")?);
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
@@ -73,7 +73,7 @@ fn a_sortable_header_writes_the_sort_signal_and_a_keyed_list_reorders_in_place()
         .ok_or("the first row is drawn")?;
     assert!(first.contains(top.center()));
     list.move_to(&"Low Tide", 0);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let top = ui.text_bounds("Low Tide").ok_or("the moved row is drawn")?;
     assert!(first.contains(top.center()), "rows follow the list's order");
     ui.click_on("tracks-row-0")?;
@@ -103,7 +103,7 @@ fn a_column_width_is_a_signal_that_its_grip_drags() -> TestResult {
     let grip = ui.center_of("grid-resize-0")?;
     ui.drag(grip, grip + Point::new(40.0, 0.0));
     assert_eq!(width.get(), 160.0);
-    ui.run(0.2);
+    ui.run_until_idle()?;
     let moved = ui
         .text_bounds("Double")
         .ok_or("the header is drawn")?
@@ -152,7 +152,7 @@ fn a_hundred_thousand_rows_mount_only_what_is_visible_while_scrolling() -> TestR
         ui.scroll(Point::new(0.0, -400.0));
         ui.advance(1.0 / 60.0);
     }
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("grid-row-0").is_none(),
         "the first rows were recycled"
@@ -169,7 +169,7 @@ fn a_hundred_thousand_rows_mount_only_what_is_visible_while_scrolling() -> TestR
     );
     ui.press("tab");
     ui.press("end");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(selection.get(), Some(99_999));
     assert!(
         ui.text_bounds("Row 99999").is_some(),
@@ -225,7 +225,7 @@ fn a_signal_of_rows_feeds_a_table_whose_selection_is_the_row_index() -> TestResu
     ui.click_on("titles-row-1")?;
     assert_eq!(selection.get(), Some(1));
     rows.update(|rows| rows.push("Low Tide"));
-    ui.run(0.1);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("Low Tide").is_some(), "a pushed row mounts");
     ui.press("end");
     assert_eq!(selection.get(), Some(2));

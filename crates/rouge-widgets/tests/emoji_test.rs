@@ -17,7 +17,7 @@ fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_cli
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("emoji")?.size.width,
         280.0,
@@ -34,7 +34,7 @@ fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_cli
     ui.click_on("emoji-tada")?;
     assert_eq!(picked.get(), ["🎉"]);
     ui.perform(AccessRole::Button, "Smileys & emotion", Action::Click)?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.text_bounds("Smileys & emotion").is_some(),
         "a tab switches category"
@@ -73,7 +73,7 @@ fn searching_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResu
     });
     ui.click_on("emoji-search-input")?;
     ui.type_text("tada");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("emoji-tada").is_some());
     assert!(
         ui.bounds_of("emoji-dog").is_none(),
@@ -87,13 +87,13 @@ fn searching_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResu
     assert_eq!(picked.get(), ["🎉"]);
     ui.press("cmd-a backspace");
     ui.type_text("heart");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("down");
     ui.press("enter");
     assert_eq!(picked.get().len(), 2, "down moves a row and enter picks it");
     ui.press("cmd-a backspace");
     ui.type_text("zzzzqqq");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("No emoji found").is_some());
     Ok(())
 }
@@ -109,7 +109,7 @@ fn arrow_keys_walk_the_grid_by_cell_and_by_row() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.click_on("emoji-search")?;
     ui.press("right right left enter");
     assert_eq!(picked.get(), ["🎉"]);

@@ -14,16 +14,16 @@ fn dragging_a_row_past_its_neighbours_reorders_the_list_on_release() -> TestResu
     let (first, third) = (ui.center_of("one")?, ui.rect_of("three")?);
     let layers = ui.stats().layers;
     queue.extend(["four", "five"]);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.stats().layers, layers, "a resting row takes no layer");
     queue.remove(&"four");
     queue.remove(&"five");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     ui.pointer_moved(first);
     ui.pointer_down(PointerButton::Primary);
     ui.pointer_moved(first + Point::new(0.0, 30.0));
     ui.pointer_moved(first + Point::new(0.0, 62.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         order(),
         ["one", "two", "three"],
@@ -47,7 +47,7 @@ fn dragging_a_row_past_its_neighbours_reorders_the_list_on_release() -> TestResu
     assert_eq!(order(), ["two", "three", "one"]);
     ui.advance(0.0);
     assert!(ui.is_animating(), "the row settles into its slot");
-    ui.run(1.5);
+    ui.run_until_idle()?;
     assert!((ui.rect_of("one")?.origin.y - third.origin.y).abs() < 0.5);
     assert!((ui.rect_of("two")?.center().y - first.y).abs() < 0.5);
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
@@ -69,7 +69,7 @@ fn a_focused_row_moves_with_alt_and_the_arrow_keys() -> TestResult {
     assert_eq!(order(), ["two", "three", "one"], "it stops at the end");
     ui.press("alt-up");
     assert_eq!(order(), ["two", "one", "three"]);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
 }
@@ -95,7 +95,7 @@ fn a_drop_uses_measured_siblings_and_only_emits_an_intent() -> TestResult {
     model.keys.update(|keys| {
         model.moves.get()[0].apply(keys);
     });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(ui.center_of("grip-a")?.y > ui.center_of("grip-b")?.y);
     Ok(())
 }
@@ -107,7 +107,7 @@ fn leaving_the_group_cancelling_or_losing_a_target_never_commits() -> TestResult
     ui.drag_on("grip-a", below)?;
     for removed in [None, Some('c'), Some('a')] {
         model.keys.set(vec!['a', 'b', 'c']);
-        ui.wait_for_idle()?;
+        ui.run_until_idle()?;
         let to = ui.center_of("grip-b")? + Point::new(0.0, 5.0);
         begin_drag(&mut ui, "grip-a", to)?;
         if let Some(removed) = removed {
@@ -126,7 +126,7 @@ fn leaving_the_group_cancelling_or_losing_a_target_never_commits() -> TestResult
 fn holding_at_a_viewport_edge_retargets_under_a_stationary_pointer() -> TestResult {
     let (mut ui, model) = controlled();
     model.keys.set(('a'..='z').collect());
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let edge = Point::new(
         ui.center_of("grip-a")?.x,
         model.scroll.extent().viewport.height - 2.0,
@@ -134,7 +134,7 @@ fn holding_at_a_viewport_edge_retargets_under_a_stationary_pointer() -> TestResu
     begin_drag(&mut ui, "grip-a", edge)?;
     ui.advance(0.0);
     assert_ne!(ui.next_frame(), Wake::Idle);
-    ui.run(1.5);
+    ui.run_until_idle()?;
     let extent = model.scroll.extent();
     let offset = model.scroll.offset();
     assert!(offset.y > 0.0);
@@ -154,7 +154,7 @@ fn holding_at_a_viewport_edge_retargets_under_a_stationary_pointer() -> TestResu
             before: None
         }]
     );
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())
 }

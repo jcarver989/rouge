@@ -42,7 +42,7 @@ fn a_composer_sends_on_enter_or_its_button_and_turns_into_stop_while_busy() -> T
         "an idle composer draws nothing"
     );
     busy.set(true);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("composer-stop").is_some() && ui.bounds_of("composer-send").is_none(),
         "busy swaps send for stop"
@@ -55,7 +55,7 @@ fn a_composer_sends_on_enter_or_its_button_and_turns_into_stop_while_busy() -> T
     ui.click_on("composer-stop")?;
     assert_eq!(stops.get(), 1, "clicking stop fires on_stop");
     busy.set(false);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("composer-stop").is_none());
     ui.click_on("composer-input")?;
     ui.press("enter");
@@ -84,7 +84,7 @@ fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from
     });
     ui.click_on("composer-input")?;
     ui.type_text("ping @");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let menu = ui.rect_of("composer-completions")?;
     assert!(
         menu.max().y <= ui.rect_of("composer")?.origin.y,
@@ -94,14 +94,14 @@ fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from
         assert!(ui.text_bounds(name).is_some(), "{name} is offered");
     }
     ui.type_text("ma");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("Maya Okafor").is_some());
     assert!(
         ui.text_bounds("Tom Lindqvist").is_none(),
         "it filters as you type"
     );
     ui.press("enter");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(
         draft.markdown(),
         "ping @Maya Okafor ",
@@ -113,31 +113,31 @@ fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from
         "and closes the menu"
     );
     ui.type_text("@");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("down");
     ui.press("tab");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(
         draft.markdown(),
         "ping @Maya Okafor @Tom Lindqvist ",
         "arrows move and tab accepts"
     );
     ui.type_text(":tad");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("escape");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("composer-completions").is_none(),
         "escape dismisses the menu"
     );
     ui.type_text("a");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("composer-completions").is_none(),
         "and it stays away for that word"
     );
     ui.type_text(" :tad");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("enter");
     assert!(
         draft.markdown().ends_with("🎉 "),
@@ -159,13 +159,13 @@ fn the_formatting_toolbar_opens_on_demand_and_formats_the_selection() -> TestRes
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("composer-tool-bold").is_none(),
         "formatting stays out of the way until asked for"
     );
     ui.click_on("composer-format")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.click_on("composer-input")?;
     ui.type_text("ship it");
     ui.press("shift-left shift-left");
@@ -245,9 +245,9 @@ fn a_chosen_mention_is_one_styled_token_that_sends_as_the_hosts_syntax() -> Test
     });
     ui.click_on("composer-input")?;
     ui.type_text("hi @may");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("enter");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(draft.markdown(), "hi <@U2> ");
     ui.press("backspace backspace");
     assert_eq!(
@@ -256,9 +256,9 @@ fn a_chosen_mention_is_one_styled_token_that_sends_as_the_hosts_syntax() -> Test
         "backspace into a mention removes all of it"
     );
     ui.type_text("@pri");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("tab");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("enter");
     assert_eq!(sent.get(), ["hi <@U1>"]);
     Ok(())
@@ -274,17 +274,17 @@ fn a_draft_loads_from_markdown_and_links_wrap_the_selection() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("first").is_some() && ui.text_bounds("•").is_some());
     ui.click_on("composer-input")?;
     draft.set_markdown("see docs")?;
-    ui.run(0.1);
+    ui.run_until_idle()?;
     ui.press("cmd-a");
     ui.press("cmd-k");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.type_text("https://example.com");
     ui.press("enter");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(draft.markdown(), "[see docs](https://example.com)");
     Ok(())
 }
@@ -303,7 +303,7 @@ fn a_docked_composer_keeps_its_extras_in_the_bar_and_a_read_only_one_explains_it
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let (input, also, attach) = (
         ui.rect_of("docked-input")?,
         ui.rect_of("also")?,
@@ -349,7 +349,7 @@ fn an_autofocused_composer_takes_the_keyboard_when_it_mounts_with_the_caret_afte
         show(move || editing.get(), field)
     });
     editing.set(true);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.type_text(" solo");
     assert_eq!(draft.markdown(), "quiet piano solo");
     Ok(())
@@ -365,7 +365,7 @@ fn a_read_only_composer_ignores_autofocus() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.type_text(" solo");
     assert!(ui.bounds_of("locked-input").is_none());
     assert_eq!(draft.markdown(), "quiet piano");
@@ -383,7 +383,7 @@ fn up_in_an_empty_draft_asks_to_edit_the_last_message() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("shift-up");
     assert_eq!(edits.get(), 0, "a modified up is left to the field");
     ui.press("up");
@@ -402,7 +402,7 @@ fn up_in_a_draft_with_text_moves_the_caret_instead_of_editing_the_last_message()
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.press("up");
     ui.type_text("!");
     assert_eq!(edits.get(), 0);
@@ -424,7 +424,7 @@ fn a_sent_draft_lifts_off_the_field_and_then_is_gone() -> TestResult {
         ui.text_bounds("lifting off").is_some(),
         "the sent text lifts off the field"
     );
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(
         ui.text_bounds("lifting off").is_none(),
         "and is gone once it has risen"
@@ -453,7 +453,7 @@ fn the_send_button_is_a_ghost_until_there_is_something_to_send_and_stays_lit_whi
     let mut ui = component_test()
         .size(400.0, 200.0)
         .build(move || bare_composer(draft));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let send = ui
         .outline()
         .find("composer-send")
@@ -469,7 +469,7 @@ fn the_send_button_is_a_ghost_until_there_is_something_to_send_and_stays_lit_whi
 
     ui.click_on("composer-input")?;
     ui.type_text("hello");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let ready = ui
         .outline()
         .find("composer-send")
@@ -487,7 +487,7 @@ fn the_send_button_is_a_ghost_until_there_is_something_to_send_and_stays_lit_whi
         ghost,
         "it stays lit as the message leaves"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.pixel(rim.x as u32, rim.y as u32)?,
         ghost,
@@ -507,7 +507,7 @@ fn a_busy_composer_without_a_stop_handler_shows_a_stop_button_it_cannot_press() 
         }
     });
     busy.set(true);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let stop = ui
         .outline()
         .find("composer-stop")

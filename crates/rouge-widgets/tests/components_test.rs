@@ -55,7 +55,7 @@ fn idle_controls_cost_no_reactive_nodes_and_no_layers() -> TestResult {
                 let lifted = ui.stats().layers;
                 ui.pointer_up(PointerButton::Primary);
                 ui.pointer_left();
-                ui.wait_for_idle()?;
+                ui.run_until_idle()?;
                 Ok::<_, TestError>((widths, lifted))
             })?;
             let (widths, lifted) = widths?;
@@ -115,9 +115,9 @@ fn unchecked_checkboxes_hold_no_layer_and_grow_their_mark_without_remounting() -
     assert!(states[3].get());
     ui.advance(0.0);
     assert!(ui.is_animating(), "the tick animates in");
-    ui.run(0.05);
+    ui.advance(0.05);
     assert_eq!(ui.stats().layers, 2, "the mark lifts while it grows in");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.stats().layers, 1);
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     assert_eq!(ui.stats().elements_created, created, "no remount");
@@ -153,18 +153,18 @@ fn a_loading_button_keeps_its_width_and_fill_and_ignores_input_while_a_disabled_
     );
 
     loading.set(true);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("save")?, rest, "the width is kept");
     assert!(rest.contains(ui.center_of("save-spinner")?));
     assert!(ui.is_animating(), "the spinner turns");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(fill(&mut ui)?, filled, "a busy button keeps its fill");
     ui.click_on("save")?;
     ui.press("tab");
     ui.press("enter");
     assert_eq!(clicks.get(), 0, "it cannot be activated while loading");
     loading.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("save-spinner").is_none());
     assert_eq!(ui.stats().layers, layers, "the spinner left nothing behind");
     ui.click_on("save")?;
@@ -172,11 +172,11 @@ fn a_loading_button_keeps_its_width_and_fill_and_ignores_input_while_a_disabled_
     ui.pointer_moved(Point::new(1.0, 1.0));
 
     disabled.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_ne!(fill(&mut ui)?, filled, "a disabled button is dimmed");
     assert_eq!(ui.stats().layers, layers + 1);
     disabled.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!((fill(&mut ui)?, ui.stats().layers), (filled, layers));
     Ok(())
 }
@@ -341,7 +341,7 @@ fn icon_buttons_share_the_control_heights_and_a_variant_fills_them() -> TestResu
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("plain")?.size.height,
         ICON_BUTTON_SIZE,
@@ -389,7 +389,7 @@ fn the_selected_segment_is_an_accent_chip_on_the_sunken_track() -> TestResult {
             </segmented_control>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let light = UiPalette::light().map(Color::from);
     let (first, second) = (ui.rect_of("first")?, ui.rect_of("second")?);
     let y = first.center().y as u32;
@@ -417,7 +417,7 @@ fn a_labelled_segment_shows_its_label_beside_its_icon_and_holds_a_badge_in_its_c
             </segmented_control>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (files, icon, dot) = (
         ui.rect_of("files")?,
         ui.rect_of("files-icon")?,
@@ -464,16 +464,16 @@ fn the_segment_indicator_hides_without_a_selection_and_returns_with_one() -> Tes
             </segmented_control>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let first = ui.rect_of("first")?;
     let (x, y) = (first.origin.x as u32 + 6, first.center().y as u32);
     assert_eq!(ui.rect_of("segments-indicator")?, first);
     assert!(is_red(ui.pixel(x, y)?));
     selected.set(None);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(!is_red(ui.pixel(x, y)?));
     selected.set(Some(1));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("segments-indicator")?, ui.rect_of("second")?);
     assert!(!is_red(ui.pixel(x, y)?));
     Ok(())
@@ -491,7 +491,7 @@ fn a_selection_stretches_across_the_gap_like_a_drop_and_then_lets_go() -> TestRe
             </segmented_control>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (first, third) = (ui.rect_of("first")?, ui.rect_of("third")?);
     let y = first.origin.y as u32 + 3;
     let between = ui.rect_of("second")?.origin.x as u32 + 6;
@@ -504,7 +504,9 @@ fn a_selection_stretches_across_the_gap_like_a_drop_and_then_lets_go() -> TestRe
     let rest = reds(&mut ui)?;
 
     selected.set(2);
-    let ((), work) = ui.measure(|ui| ui.run(0.1))?;
+    let ((), work) = ui.measure(|ui| {
+        ui.advance(0.1);
+    })?;
     work.at_most(&[("paints", 1)])?;
     assert!(
         reds(&mut ui)? > rest + 40,
@@ -514,7 +516,7 @@ fn a_selection_stretches_across_the_gap_like_a_drop_and_then_lets_go() -> TestRe
         is_red(ui.pixel(between, y)?),
         "so it spans the segment between"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("segments-indicator")?, third);
     assert!(reds(&mut ui)?.abs_diff(rest) <= 2, "then it is whole again");
     assert_eq!(ui.compositor_frames(1.0)?, 0);
@@ -580,7 +582,7 @@ fn an_icon_button_shrinks_while_pressed_and_takes_an_accent_focus_border() -> Te
     let center = ui.center_of("copy")?;
     ui.pointer_moved(center);
     ui.pointer_down(PointerButton::Primary);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let pressed = ui.pixel(x - 1, y)?;
     assert!(
         pressed[0] > rest[0],
@@ -588,12 +590,12 @@ fn an_icon_button_shrinks_while_pressed_and_takes_an_accent_focus_border() -> Te
     );
     ui.pointer_up(PointerButton::Primary);
     ui.pointer_moved(Point::new(5.0, 5.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.pixel(x - 1, y)?, rest, "and springs back on release");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     ui.press("tab");
     assert!(ui.has_focus());
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     assert_near(ui.pixel(x - 1, y)?, accent, "focus border");
     Ok(())
@@ -617,7 +619,7 @@ fn a_disclosure_reveals_its_body_and_an_accordion_keeps_one_open() -> TestResult
             </div>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("playback-body").is_some());
     assert!(ui.bounds_of("downloads-body").is_none());
     let before = ui.rect_of("downloads")?;
@@ -625,7 +627,7 @@ fn a_disclosure_reveals_its_body_and_an_accordion_keeps_one_open() -> TestResult
     assert_eq!(open.get(), Some(1), "opening one closes the other");
     ui.advance(0.0);
     assert!(ui.is_animating(), "the rows below slide");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("playback-body").is_none());
     assert!(ui.bounds_of("downloads-body").is_some());
     assert_eq!(ui.rect_of("downloads")?.origin.y, before.origin.y - 40.0);
@@ -686,7 +688,7 @@ fn empty_states_and_notifications_take_an_action() -> TestResult {
 #[rouge_core::test]
 fn row_actions_appear_on_hover_and_on_keyboard_focus_with_a_pointer() -> TestResult {
     let (mut ui, log) = component_test().size(300.0, 120.0).build_with(action_row);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let row = ui.rect_of("row")?;
     let archive = ui.rect_of("archive")?;
     assert!(
@@ -699,7 +701,7 @@ fn row_actions_appear_on_hover_and_on_keyboard_focus_with_a_pointer() -> TestRes
         "hidden until the row is hovered"
     );
     ui.hover_on("row")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(inked(&mut ui, archive, page)?, "hovering reveals them");
     ui.click_on("archive")?;
     assert_eq!(log.get(), ["archive"], "an action does not click its row");
@@ -707,7 +709,7 @@ fn row_actions_appear_on_hover_and_on_keyboard_focus_with_a_pointer() -> TestRes
     assert_eq!(log.get(), ["archive", "row"]);
     ui.pointer_left();
     ui.clear_focus();
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.press("tab");
     ui.press("tab");
     ui.press("tab");
@@ -729,7 +731,7 @@ fn an_icon_only_row_action_is_a_square_chip_named_by_its_tooltip_but_a_labelled_
             .size(300.0, 120.0)
             .input(input)
             .build_with(icon_only_row);
-        ui.run(1.0);
+        ui.run_until_idle()?;
         let archive = ui.rect_of("archive")?;
         assert_eq!(ui.text_bounds("Archive").is_some(), labelled, "{input:?}");
         if !labelled {
@@ -750,7 +752,7 @@ fn a_trailing_label_keeps_the_row_edge_and_gives_way_to_the_actions_on_hover() -
     let (mut ui, log) = component_test()
         .size(300.0, 120.0)
         .build_with(|| aged_row(SelectionState::None));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let row = ui.rect_of("row")?;
     let age = ui.rect_of("age")?;
     let (archive, delete) = (ui.rect_of("archive")?, ui.rect_of("delete")?);
@@ -767,7 +769,7 @@ fn a_trailing_label_keeps_the_row_edge_and_gives_way_to_the_actions_on_hover() -
         "the actions are hidden at rest"
     );
     ui.hover_on("row")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.click_on("archive")?;
     assert_eq!(log.get(), ["archive"]);
     Ok(())
@@ -801,7 +803,7 @@ fn a_selected_rows_marks_and_actions_stand_out_from_its_fill() -> TestResult {
     );
 
     ui.hover_on("row")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let archive = ui.rect_of("archive")?;
     let behind = ui.pixel(archive.origin.x as u32 + 2, archive.origin.y as u32 + 2)?;
     assert_near(behind, fill, "the actions sit on the row's own fill");
@@ -818,7 +820,7 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
         .size(300.0, 120.0)
         .input(InputKind::Touch)
         .build_with(action_row);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let row = ui.rect_of("row")?;
     assert_eq!(row.size.height, 44.0, "rows are touch sized");
     assert!(
@@ -831,7 +833,7 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
         Point::new(right - 50.0, y),
         0.5,
     );
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("row")?.origin.x,
         row.origin.x,
@@ -842,7 +844,7 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
         Point::new(right - 200.0, y),
         0.5,
     );
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let delete = ui.rect_of("delete")?;
     assert_eq!(
         delete.max().x,
@@ -851,7 +853,7 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
     );
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     ui.tap(Point::new(row.origin.x + 12.0, y));
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(
         (ui.rect_of("row")?.origin.x, log.get().len()),
         (row.origin.x, 0),
@@ -862,9 +864,9 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
         Point::new(right - 200.0, y),
         0.5,
     );
-    ui.run(2.0);
+    ui.run_until_idle()?;
     ui.tap_on("delete")?;
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(log.get(), ["delete"]);
     assert_eq!(
         ui.rect_of("row")?.origin.x,
@@ -939,12 +941,12 @@ fn a_pressed_button_shrinks_until_the_pointer_is_released_even_outside_it() -> T
     let center = ui.center_of("save")?;
     ui.pointer_moved(center);
     ui.pointer_down(PointerButton::Primary);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let pressed = ui.first_x(accent, y)?;
     assert!(pressed >= rest + 3, "pressed edge {pressed} vs rest {rest}");
     ui.pointer_moved(center + Point::new(0.0, 60.0));
     ui.pointer_up(PointerButton::Primary);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(accent, y)?, rest);
     Ok(())
 }
@@ -965,7 +967,7 @@ fn a_button_follows_the_theme_without_remounting() -> TestResult {
     let palette = |palette: UiPalette| palette.map(Color::from).accent.to_rgba8();
     assert_near(ui.pixel(x, y)?, palette(UiPalette::light()), "light accent");
     theme.set(UiPalette::dark());
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_near(ui.pixel(x, y)?, palette(UiPalette::dark()), "dark accent");
     assert_eq!(ui.stats().elements_created, created, "no remount");
     Ok(())
@@ -1013,25 +1015,25 @@ fn both_confirm_buttons_require_a_hold_by_pointer_or_key() -> TestResult {
             at.origin.y as u32 + 4,
         );
         ui.pointer_moved(at.center());
-        ui.run(0.5);
+        ui.run_until_idle()?;
         let rest = ui.pixel(x, low)?;
         ui.click_on("confirm")?;
-        ui.run(if icon { 1.5 } else { 0.5 });
+        ui.run_until_idle()?;
         assert_eq!(clicks.get(), 0, "a click is not enough (icon={icon})");
         if !icon {
             assert_eq!(ui.pixel(x, low)?, rest, "the water drains away");
         }
         ui.pointer_down(PointerButton::Primary);
-        ui.run(0.5);
+        ui.advance(0.5);
         if !icon {
             assert_ne!(ui.pixel(x, low)?, rest, "water rises from the bottom");
             assert_eq!(ui.pixel(x, high)?, rest, "it has not reached the top");
         }
         assert_eq!(clicks.get(), 0);
-        ui.run(0.7);
+        ui.advance(0.7);
         assert_eq!(clicks.get(), 1, "holding to the end fires once");
         ui.pointer_up(PointerButton::Primary);
-        ui.run(0.5);
+        ui.run_until_idle()?;
         if !icon {
             assert_eq!(ui.pixel(x, low)?, rest, "the water drains away");
         }
@@ -1039,13 +1041,13 @@ fn both_confirm_buttons_require_a_hold_by_pointer_or_key() -> TestResult {
         if !icon {
             ui.press("tab");
             ui.key_down(KeyEvent::new(Key::Space));
-            ui.run(0.4);
+            ui.advance(0.4);
             ui.key_up(KeyEvent::new(Key::Space));
-            ui.run(0.5);
+            ui.run_until_idle()?;
             assert_eq!(clicks.get(), 1, "releasing the key early cancels");
         }
         ui.key_down(KeyEvent::new(Key::Enter));
-        ui.run(1.2);
+        ui.advance(1.2);
         ui.key_up(KeyEvent::new(Key::Enter));
         assert_eq!(clicks.get(), 2, "holding a key confirms");
     }
@@ -1103,12 +1105,14 @@ fn a_dialog_pours_from_its_top_edge_and_clouds_into_foam() -> TestResult {
         dialog.origin.y as u32 + 30,
         dialog.max().y as u32 - 10,
     );
-    let ((), work) = ui.measure(|ui| ui.run(0.1))?;
+    let ((), work) = ui.measure(|ui| {
+        ui.advance(0.1);
+    })?;
     work.at_most(&[("layouts", 0), ("paints", 0)])?;
     let foam = Color::from(UiPalette::light().elevated).to_rgba8();
     assert_ne!(ui.pixel(x, top)?, foam, "clear water first, not foam");
     let below = ui.pixel(x, bottom)?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_near(ui.pixel(x, top)?, foam, "then it clouds into foam");
     assert_ne!(below, foam, "and the front had not reached the bottom");
     assert_near(ui.pixel(x, bottom)?, foam, "which it has now");
@@ -1124,7 +1128,7 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
         confirmed,
         behind,
     } = modal_test(component_test().size(600.0, 400.0), true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let dimmed = ui.pixel(590, 390)?;
     assert_ne!(
         dimmed,
@@ -1150,7 +1154,7 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
         "a centered dialog: {dialog:?}"
     );
     ui.set_size(Size::new(390.0, 700.0));
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let sheet = ui.rect_of("dialog")?;
     assert_eq!(
         (sheet.origin.x, sheet.size.width),
@@ -1160,7 +1164,7 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
     ui.click_on("ok")?;
     assert_eq!(confirmed.get(), 3, "its content was rebuilt live");
     ui.set_size(Size::new(600.0, 400.0));
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("dialog")?, dialog, "and the same dialog again");
     assert!(open.get(), "neither switch dismissed it");
 
@@ -1168,7 +1172,7 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
     ui.advance(1.0 / 60.0);
     assert!(ui.is_animating(), "the scrim and the panel animate out");
     let leaving = ui.pixel(590, 390)?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let page = ui.pixel(590, 390)?;
     assert!(
         leaving != page && page != dimmed,
@@ -1182,7 +1186,7 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
     assert!(ui.is_animating(), "the scrim and the panel animate in");
     ui.advance(1.0 / 60.0);
     let entering = ui.pixel(590, 390)?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let settled = ui.pixel(590, 390)?;
     let distance = |pixel: [u8; 4]| {
         (pixel.iter().zip(page))
@@ -1195,13 +1199,13 @@ fn a_modal_traps_focus_turns_into_a_sheet_on_a_narrow_window_fades_and_dismisses
     );
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     ui.press("escape");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(!open.get(), "escape dismisses");
 
     open.set(true);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.click_at(20.0, 370.0);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(
         (open.get(), behind.get()),
         (false, 0),
@@ -1234,7 +1238,7 @@ fn a_backdrop_presents_any_panel_over_a_scrim_or_below_an_anchor_and_reports_dis
             </div>
         }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_ne!(ui.pixel(590, 390)?, [0; 4], "the scrim dims the page");
     let panel = ui.rect_of("panel")?;
     assert!((panel.center().x - 300.0).abs() < 0.5, "centred: {panel:?}");
@@ -1250,7 +1254,7 @@ fn a_backdrop_presents_any_panel_over_a_scrim_or_below_an_anchor_and_reports_dis
     );
 
     anchored.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (panel, spot) = (ui.rect_of("panel")?, ui.rect_of("spot")?);
     assert_eq!(panel.origin.x, spot.origin.x);
     assert!(
@@ -1264,7 +1268,7 @@ fn a_backdrop_presents_any_panel_over_a_scrim_or_below_an_anchor_and_reports_dis
     );
 
     open.set(false);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(ui.rect_of("panel").is_err(), "it leaves when it closes");
     Ok(())
 }
@@ -1277,7 +1281,7 @@ fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
         confirmed,
         ..
     } = modal_test(handheld_test(), true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let sheet = ui.rect_of("dialog")?;
     assert_eq!(
         (sheet.origin.x, sheet.origin.y, sheet.size.width),
@@ -1292,7 +1296,7 @@ fn a_modal_is_a_full_height_sheet_on_a_handheld() -> TestResult {
         ui.is_animating() && ui.bounds_of("dialog").is_some(),
         "the sheet is still animating out"
     );
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("dialog"), None);
     Ok(())
 }

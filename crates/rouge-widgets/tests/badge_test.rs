@@ -37,7 +37,7 @@ fn a_badge_tints_its_tone_and_follows_the_theme_without_remounting() -> TestResu
     assert!(ui.text_bounds("Synced").is_some());
     let created = ui.stats().elements_created;
     theme.set(UiPalette::dark());
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_near(ui.pixel(x, y)?, dot(UiPalette::dark()), "dark tone");
     assert_eq!(ui.stats().elements_created, created, "no remount");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "a badge never animates");
@@ -90,17 +90,17 @@ fn a_count_badge_grows_with_its_count_caps_at_99_and_hides_at_zero() -> TestResu
         "a quiet count is neutral"
     );
     count.set(12);
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(
         ui.rect_of("count")?.size.width > 16.0,
         "two digits widen it"
     );
     count.set(250);
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("99+").is_some());
     let at = ui.rect_of("count")?;
     count.set(0);
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.pixel(at.origin.x as u32 + 2, at.center().y as u32)?,
         ui.pixel(1, 1)?,

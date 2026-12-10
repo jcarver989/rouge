@@ -588,12 +588,12 @@ fn steady_frames_neither_shape_nor_break_text() -> TestResult {
     });
     ui.render()?;
     ui.click_on("field")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.render()?;
     let before = ui.stats().text;
     for color in [Color::BLUE, Color::GREEN, Color::RED] {
         tint.set(color);
-        ui.run(0.6);
+        ui.run_until_idle()?;
         ui.render()?;
     }
     let steady = ui.stats().text - before;

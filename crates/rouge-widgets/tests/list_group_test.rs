@@ -31,7 +31,7 @@ fn a_group_is_a_titled_card_of_touch_rows_that_stays_on_the_grid() -> TestResult
                 </div>
             }
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (group, wifi, alerts_row, passcode) = (
         ui.rect_of("device")?,
         ui.rect_of("wifi")?,
@@ -90,7 +90,7 @@ fn outside_a_group_a_row_gains_the_same_slots_without_changing_its_height() -> T
             </div>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("plain")?.size.height,
         ui.rect_of("chevron")?.size.height

@@ -526,14 +526,16 @@ fn a_trailing_edge_holds_back_so_a_moving_layer_stretches_and_then_lets_go() -> 
     assert_eq!(width(&mut ui)?, 20);
 
     pushed.set(true);
-    ui.run(1.0);
+    ui.advance(0.0);
+    ui.advance(1.0);
     assert_eq!(ui.first_x(RED, 10)?, 50, "the trailing edge is halfway");
     assert_eq!(width(&mut ui)?, 70, "while the leading edge has arrived");
-    ui.run(1.1);
+    ui.run_until_idle()?;
     assert_eq!((ui.first_x(RED, 10)?, width(&mut ui)?), (100, 20));
 
     pushed.set(false);
-    ui.run(1.0);
+    ui.advance(0.0);
+    ui.advance(1.0);
     assert_eq!(
         (ui.first_x(RED, 10)?, width(&mut ui)?),
         (0, 70),
@@ -564,7 +566,7 @@ fn layout_transitions_animate_position_and_size_with_a_single_layout_pass() -> T
     pushed.set(true);
     ui.advance(0.0);
     assert_eq!(ui.first_x(RED, 10)?, 0, "starts where it was on screen");
-    ui.run(1.1);
+    ui.run_until_idle()?;
     assert_eq!((ui.first_x(RED, 10)?, ui.pixel(78, 30)?), (100, RED));
     assert_eq!(
         ui.bounds(110.0, 10.0)?.origin.x,
@@ -652,7 +654,7 @@ fn enter_poses_can_animate_background_and_radius() -> TestResult {
         (BLUE, WHITE),
         "starts from the pose"
     );
-    ui.run(1.1);
+    ui.run_until_idle()?;
     let img = ui.render()?;
     assert_eq!(
         (img.pixel(20, 20), img.pixel(3, 3)),
@@ -727,14 +729,14 @@ fn effect_parameters_follow_the_element_transition() -> TestResult {
         "no blur yet"
     );
     frosted.set(true);
-    ui.run(0.5);
+    ui.advance(0.5);
     assert!(ui.is_animating(), "the radius is still animating");
     assert_eq!(
         ui.next_frame(),
         Wake::Idle,
         "a compositor-only animation does not step the UI"
     );
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(ui.pixel(105, 20)?[1] < 250, "red spreads past the edge");
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())
@@ -1201,9 +1203,9 @@ fn fade_to_blue(
     assert_eq!((img.pixel(20, 20), img.pixel(1, 1)), (RED, RED));
     let stats = ui.stats();
     trigger(&mut ui);
-    ui.run(0.5);
+    ui.advance(0.5);
     assert!(ui.is_animating(), "the change transitions");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let done = ui.render()?;
     assert_eq!(done.pixel(20, 20), BLUE);
     only_composited(ui.stats() - stats)?;
@@ -1223,9 +1225,9 @@ fn x_after_a_second_move(down: bool) -> Result<u32, TestError> {
         div().size_full().child(moved)
     });
     right.set(true);
-    ui.run(0.5);
+    ui.advance(0.5);
     lowered.set(down);
-    ui.run(0.25);
+    ui.advance(0.25);
     ui.first_x(RED, 15)
 }
 

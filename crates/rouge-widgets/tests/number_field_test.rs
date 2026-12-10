@@ -36,12 +36,12 @@ fn a_number_is_typed_stepped_with_arrows_and_scrubbed_by_its_label() -> TestResu
     );
     ui.press("enter");
     assert_eq!(gain.get(), 12.0, "a typed value is clamped to the range");
-    ui.run(0.1);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("12.0").is_some());
     ui.press("secondary-a");
     ui.type_text("loud");
     ui.press("enter");
-    ui.run(0.1);
+    ui.run_until_idle()?;
     assert_eq!(gain.get(), 12.0, "text that is not a number is discarded");
     assert!(ui.text_bounds("12.0").is_some());
     let label = ui.center_of("gain-label")?;

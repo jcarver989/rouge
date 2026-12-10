@@ -144,7 +144,7 @@ mod linux {
             while gtk::events_pending() {
                 gtk::main_iteration_do(false);
             }
-            ui.run(0.02);
+            ui.advance(0.0);
             sleep(Duration::from_millis(5));
         }
         Ok(())

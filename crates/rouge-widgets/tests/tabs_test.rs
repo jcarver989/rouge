@@ -12,7 +12,7 @@ use std::rc::Rc;
 #[rouge_core::test]
 fn tab_headers_are_tabs_that_report_and_change_the_selection() -> TestResult {
     let (mut ui, selected) = three_tabs();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.access_node(Role::Tab, "Tracks")?.selected, Some(true));
     assert_eq!(ui.access_node(Role::Tab, "Notes")?.selected, Some(false));
     assert!(ui.perform(Role::Tab, "Notes", Action::Click)?);
@@ -62,7 +62,7 @@ fn tabs_mount_only_the_selected_panel_and_switch_by_click_and_arrows() -> TestRe
 #[rouge_core::test]
 fn one_underline_slides_without_layout_turns_back_mid_slide_and_idles() -> TestResult {
     let (mut ui, selected) = three_tabs();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let created = ui.stats().elements_created;
     let first = ui.rect_of("tabs-tab-0")?;
     let start = ui.rect_of("tabs-indicator")?;
@@ -94,7 +94,8 @@ fn one_underline_slides_without_layout_turns_back_mid_slide_and_idles() -> TestR
             && (turned.size.width - turning.size.width).abs() < 0.01,
         "it turns back from where it is: {turned:?} {turning:?}"
     );
-    let ((), settling) = ui.measure(|ui| ui.run(1.0))?;
+    let (idle, settling) = ui.measure(TestUi::run_until_idle)?;
+    idle?;
     settling.at_most(&[("layouts", 0)])?;
     let (second, under) = (ui.rect_of("tabs-tab-1")?, ui.rect_of("tabs-indicator")?);
     assert_eq!(
@@ -108,10 +109,10 @@ fn one_underline_slides_without_layout_turns_back_mid_slide_and_idles() -> TestR
 #[rouge_core::test]
 fn tab_reaches_a_header_and_draws_the_accent_focus_border() -> TestResult {
     let (mut ui, _) = three_tabs();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.press("tab");
     assert!(ui.has_focus());
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let at = ui.rect_of("tabs-tab-0")?;
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     assert_near(
@@ -131,7 +132,7 @@ fn tabs_inside_a_page_keep_their_strip_on_a_handheld_test() -> TestResult {
                  tab=("Credits", || view! { <div h=40.0/> })/>
         }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("tabs-bar"), None, "the bar is opt-in");
     assert_eq!(ui.rect_of("tabs-tab-0")?.origin.y, 0.0);
     Ok(())
@@ -147,7 +148,7 @@ fn tabs_present_a_floating_bar_on_a_handheld_and_a_strip_otherwise() -> TestResu
                  tab=("Search", || view! { <div test_id="search"/> }) size_full/>
         }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let bar = ui.rect_of("tabs-bar")?;
     assert_eq!(
         (bar.origin.x, bar.max().y, bar.size.width),
@@ -158,12 +159,12 @@ fn tabs_present_a_floating_bar_on_a_handheld_and_a_strip_otherwise() -> TestResu
     assert!(tab.size.height >= 44.0, "tabs are touch sized: {tab:?}");
     ui.tap_on("tabs-tab-1")?;
     assert_eq!(selected.get(), 1);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let pill = ui.rect_of("tabs-indicator")?;
     assert_eq!(pill, tab, "one highlight slides under the selected tab");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     ui.set_size(Size::new(900.0, 700.0));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("tabs-bar"), None, "a tablet has no bottom bar");
     let rail = ui.rect_of("tabs-rail")?;
     assert_eq!(
@@ -183,7 +184,7 @@ fn tabs_present_a_floating_bar_on_a_handheld_and_a_strip_otherwise() -> TestResu
         "the panel sits beside it"
     );
     ui.set_input(InputKind::Pointer);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("tabs-rail"), None, "a pointer keeps the strip");
     assert_eq!(ui.rect_of("tabs-tab-0")?.origin.y, 0.0);
     assert!(ui.bounds_of("search").is_some(), "the panel stays mounted");
@@ -201,7 +202,7 @@ fn a_tab_counts_in_a_badge_that_caps_and_hides_at_zero_or_shows_a_bare_dot() -> 
                  tab=("You", || view! { <div/> }) size_full/>
         }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (tab, badge) = (ui.rect_of("tabs-tab-0")?, ui.rect_of("tabs-tab-0-badge")?);
     assert_eq!(badge.size.height, 16.0);
     assert!(
@@ -210,15 +211,15 @@ fn a_tab_counts_in_a_badge_that_caps_and_hides_at_zero_or_shows_a_bare_dot() -> 
     );
     assert!(ui.text_bounds("3").is_some());
     unread.set(250);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("99+").is_some(), "large counts are capped");
     unread.set(0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("tabs-tab-0-badge"), None, "zero draws nothing");
     let dot = ui.rect_of("tabs-tab-1-badge")?;
     assert_eq!((dot.size.width, dot.size.height), (8.0, 8.0));
     fresh.set(false);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("tabs-tab-1-badge"), None);
     assert_eq!(ui.bounds_of("tabs-tab-2-badge"), None, "badges are opt-in");
     Ok(())
@@ -234,7 +235,7 @@ fn the_bar_carries_an_accessory_above_its_tabs_and_hides_under_the_keyboard() ->
                  tab=("Inbox", || view! { <div/> }) tab=("You", || view! { <div/> }) size_full/>
         }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (bar, slot, tab) = (
         ui.rect_of("tabs-bar")?,
         ui.rect_of("tabs-accessory")?,
@@ -249,14 +250,14 @@ fn the_bar_carries_an_accessory_above_its_tabs_and_hides_under_the_keyboard() ->
         "the highlight still finds its tab"
     );
     ui.set_keyboard_inset(300.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.bounds_of("tabs-bar"),
         None,
         "the keyboard takes the bar's place"
     );
     ui.set_keyboard_inset(0.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("tabs-bar").is_some());
     Ok(())
 }

@@ -135,7 +135,7 @@ fn tuple_values_spread_into_method_arguments() -> TestResult {
     visible.set(true);
     ui.advance(0.0);
     assert_eq!(ui.first_x(RED, 5)?, 100, "starts at the enter pose");
-    ui.run(1.05);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 5)?, 0);
     Ok(())
 }

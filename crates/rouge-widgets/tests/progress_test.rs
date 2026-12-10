@@ -104,7 +104,7 @@ fn separators_are_whole_device_pixels_wherever_they_sit() -> TestResult {
 #[rouge_core::test]
 fn spinner_animates_in_the_compositor_without_layout_or_paint() -> TestResult {
     let mut ui = builder().build(|| div().size_full().p(10.0).child(spinner()));
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let before = ui.stats();
     let first = ui.render()?;
     assert!(ui.is_animating());

@@ -20,7 +20,7 @@ fn a_profile_card_shows_a_large_avatar_with_presence_and_shares_its_width_betwee
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("card")?.size.width, 280.0);
     ui.access_node(AccessRole::Image, "Priya Nair, Active")?;
     assert!(ui.text_bounds("Design engineer").is_some());

@@ -27,7 +27,7 @@ pub(crate) fn on_desktop(root: impl View) -> Div {
 }
 
 pub(crate) fn click_over(ui: &mut TestUi, name: &str) -> TestResult {
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let over = ui.center_of(name)?;
     ui.click_at(over.x, over.y);
     Ok(())

@@ -145,7 +145,7 @@ fn an_open_signal_collapses_the_panel_with_a_pointer() -> TestResult {
     let mut ui = toggled(open, MotionScale::Full);
     assert_eq!(ui.rect_of("sidebar")?.size.width, 200.0);
     open.set(false);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
     Ok(())
 }
@@ -179,7 +179,7 @@ fn a_toggled_panel_glides_out_with_a_water_edge_and_recedes_to_close() -> TestRe
         WHITE,
         "the meniscus refracts the seam as it glides"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("sidebar")?.size.width, 200.0);
     assert_eq!(ui.pixel(197, 200)?, RED, "it stills into the panel");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "an open panel is still");
@@ -189,7 +189,7 @@ fn a_toggled_panel_glides_out_with_a_water_edge_and_recedes_to_close() -> TestRe
     let edge = ui.rect_of("sidebar")?.max().x;
     assert!(edge > 0.0 && edge < 200.0, "the edge draws back: {edge}");
     assert_eq!(ui.rect_of("page")?.origin.x, edge);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("sidebar")?.size.width, 0.0);
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())

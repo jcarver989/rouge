@@ -20,14 +20,14 @@ fn on_touch_focus_brings_cancel_and_scopes_and_cancel_clears_and_leaves() -> Tes
                 </div>
             }
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let resting = ui.rect_of("search-frame")?;
     assert_eq!((resting.size.height, resting.size.width), (44.0, 358.0));
     assert_eq!(ui.bounds_of("search-cancel"), None);
     assert_eq!(ui.bounds_of("search-scopes"), None);
     assert_eq!(ui.bounds_of("search-clear"), None);
     ui.tap_on("search-input")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (frame, cancel) = (ui.rect_of("search-frame")?, ui.rect_of("search-cancel")?);
     assert!(
         frame.size.width < resting.size.width && frame.max().x <= cancel.origin.x,
@@ -35,12 +35,12 @@ fn on_touch_focus_brings_cancel_and_scopes_and_cancel_clears_and_leaves() -> Tes
     );
     assert_eq!(ui.rect_of("search-scopes")?.size.height, 44.0);
     ui.type_text("invo");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(query.get(), "invo");
     ui.press("enter");
     assert_eq!(sent.get(), "invo");
     ui.tap_on("search-clear")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(query.get(), "");
     assert!(
         ui.bounds_of("search-cancel").is_some(),
@@ -50,7 +50,7 @@ fn on_touch_focus_brings_cancel_and_scopes_and_cancel_clears_and_leaves() -> Tes
     ui.click_text("Unread")?;
     assert_eq!(scope.get(), 1);
     ui.tap_on("search-cancel")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(query.get(), "");
     assert_eq!(
         ui.bounds_of("search-cancel"),
@@ -75,7 +75,7 @@ fn with_a_pointer_the_field_is_compact_and_has_no_cancel_button() -> TestResult 
     assert_eq!(ui.rect_of("search-frame")?.size.height, 32.0);
     ui.click_on("search-input")?;
     ui.type_text("a");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("search-cancel"), None);
     ui.click_on("search-clear")?;
     assert_eq!(query.get(), "");
@@ -93,7 +93,7 @@ fn an_autofocused_search_field_takes_typing_when_its_modal_opens() -> TestResult
         }
     });
     open.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.type_text("ada");
     assert_eq!(query.get(), "ada");
     Ok(())

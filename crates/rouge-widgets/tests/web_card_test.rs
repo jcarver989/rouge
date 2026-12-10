@@ -55,12 +55,12 @@ fn a_card_sleeps_until_it_is_clicked_and_sleeps_again_on_a_click_outside() -> Te
     assert!(!engine.placement(0).ok_or("asleep")?.interactive);
     assert!(ui.text_bounds("Click to interact").is_some());
     ui.click_on("card-viewport")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(focus.is_focused());
     assert!(engine.placement(0).ok_or("awake")?.interactive);
     assert!(ui.text_bounds("Click outside to return").is_some());
     ui.click_on("elsewhere")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!focus.is_focused());
     assert!(!engine.placement(0).ok_or("asleep again")?.interactive);
     Ok(())
@@ -81,10 +81,10 @@ fn an_awake_card_takes_pointer_input_while_focus_stays_elsewhere() -> TestResult
         };
         (view, (focus, composer))
     });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     composer.focus();
     annotating.set(true);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("awake")?.interactive);
     assert!(composer.is_focused() && !focus.is_focused());
     assert_eq!(
@@ -93,7 +93,7 @@ fn an_awake_card_takes_pointer_input_while_focus_stays_elsewhere() -> TestResult
         "only a focused card says how to leave it"
     );
     annotating.set(false);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!engine.placement(0).ok_or("asleep")?.interactive);
     Ok(())
 }
@@ -103,16 +103,16 @@ fn escape_and_the_owner_can_both_put_an_awake_card_to_sleep() -> TestResult {
     let engine = FakeEngine::new();
     let (mut ui, focus) = card(&engine)?;
     focus.focus();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("woken by its owner")?.interactive);
     ui.press("escape");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!focus.is_focused(), "Escape returns to the thread");
     focus.focus();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("woken")?.interactive);
     focus.blur();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(!engine.placement(0).ok_or("slept")?.interactive);
     Ok(())
 }
@@ -129,7 +129,7 @@ fn the_header_reloads_the_page_and_opens_it_elsewhere() -> TestResult {
     })?;
     ui.click_on("card-reload")?;
     ui.click_on("card-open")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.calls(0).contains(&PageCommand::Reload));
     assert_eq!(opened.get(), 1);
     Ok(())
@@ -147,14 +147,14 @@ fn an_expandable_card_opens_when_pressed_instead_of_waking() -> TestResult {
     })?;
     assert!(ui.text_bounds("Click to open").is_some());
     ui.click_on("card-viewport")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(expanded.get(), 1);
     assert!(
         !engine.placement(0).ok_or("placed")?.interactive,
         "the page woke in place"
     );
     ui.click_on("card-expand")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(expanded.get(), 2);
     Ok(())
 }
@@ -174,7 +174,7 @@ fn an_expandable_card_given_a_focus_handle_still_expands() -> TestResult {
     });
     ui.click_on("card-viewport")?;
     focus.focus();
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(expanded.get(), 1);
     assert!(!focus.is_focused(), "an expanding card took focus");
     assert!(!engine.placement(0).ok_or("placed")?.interactive);
@@ -211,7 +211,7 @@ fn a_card_opens_its_page_full_screen_and_brings_it_back() -> TestResult {
         !engine.placement(1).ok_or("covered card")?.visible(),
         "other pages hide as the container rises"
     );
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let (screen, full) = (
         ui.rect_of("card-screen")?,
         engine.placement(0).ok_or("full screen")?,
@@ -225,7 +225,7 @@ fn a_card_opens_its_page_full_screen_and_brings_it_back() -> TestResult {
     assert_eq!(full.corners, Corners::all(0.0));
     assert!(full.interactive);
     ui.click_on("card-collapse")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("card-screen"), None);
     assert_eq!(engine.placement(0), Some(inline), "back in the card");
     assert_eq!(engine.opened(), 2);
@@ -245,7 +245,7 @@ fn the_page_fades_out_of_the_card_rides_a_growing_container_and_fades_in_full_sc
         };
         (view, memo(occlusions))
     });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let inline = engine.placement(0).ok_or("in the card")?;
     let card = ui.rect_of("card")?;
     assert!(inline.clip.origin.x > inline.frame.origin.x);
@@ -285,7 +285,7 @@ fn the_page_fades_out_of_the_card_rides_a_growing_container_and_fades_in_full_sc
     );
     assert_eq!(full, ui.rect_of("card-screen-placeholder")?);
     assert!(!arriving.interactive);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let landed = engine.placement(0).ok_or("full screen")?;
     assert_eq!((landed.frame, landed.opacity), (full, 1.0));
     assert!(landed.interactive);
@@ -299,7 +299,7 @@ fn the_page_fades_out_of_the_card_rides_a_growing_container_and_fades_in_full_sc
             .is_ok_and(|container| container.size.width < 800.0)
     }));
     assert!(!engine.placement(0).ok_or("shrinking")?.visible());
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("card-screen"), None);
     assert_eq!(engine.placement(0), Some(inline), "back in the card");
     Ok(())
@@ -325,7 +325,7 @@ fn leaving_full_screen_part_of_the_way_there_returns_from_where_the_container_is
         "it turned around at {turned} and is now {returning}"
     );
     assert!(!engine.placement(0).ok_or("returning")?.visible());
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         ui.bounds_of("card-screen"),
         None,
@@ -339,14 +339,14 @@ fn leaving_full_screen_part_of_the_way_there_returns_from_where_the_container_is
         })
     }));
     ui.press("escape");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         engine.placement(0),
         Some(inline),
         "leaving while the page fades in returns it to the card"
     );
     ui.click_on("card-expand")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         engine.placement(0).ok_or("full again")?.frame.size.width,
         800.0,
@@ -396,7 +396,7 @@ fn a_cards_actions_follow_its_page_full_screen() -> TestResult {
         "in the header that spans the window"
     );
     ui.click_on("note-1")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(noted.get(), 2);
     Ok(())
 }
@@ -422,7 +422,7 @@ fn a_footer_sits_below_the_page_in_the_card_and_full_screen() -> TestResult {
         "the footer has the card's bottom corners"
     );
     ui.click_on("card-expand")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let (page, footer) = (
         engine.placement(0).ok_or("full screen")?.frame,
         ui.rect_of("card-screen-footer")?,
@@ -459,7 +459,7 @@ fn full_screen_covers_the_window_but_what_it_leaves_in_reach() -> TestResult {
         }
     })?;
     ui.click_on("card-expand")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("card-screen")?,
         Rect::new(0.0, 0.0, 800.0, 600.0)
@@ -490,7 +490,7 @@ fn full_screen_covers_the_window_but_what_it_leaves_in_reach() -> TestResult {
     assert!(!sidebar_focused.get());
     ui.click_at(100.0, 550.0);
     ui.click_on("composer")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         (composed.get(), sidebar.get()),
         (1, 0),
@@ -512,7 +512,7 @@ fn a_tooltip_beside_a_page_opens_clear_of_it() -> TestResult {
     })?;
     ui.hover_on("card-expand")?;
     assert!(ui.wait_until(|ui| ui.text_bounds("Full screen").is_some()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let (tip, page) = (
         ui.text_bounds("Full screen").ok_or("no tooltip")?,
         engine.placement(0).ok_or("placed")?.clip,
@@ -528,7 +528,7 @@ fn a_tooltip_beside_a_page_opens_clear_of_it() -> TestResult {
     ui.click_on("card-expand")?;
     ui.hover_on("card-collapse")?;
     assert!(ui.wait_until(|ui| ui.text_bounds("Exit full screen").is_some()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let (tip, page) = (
         ui.text_bounds("Exit full screen").ok_or("no tooltip")?,
         engine.placement(0).ok_or("full screen")?.clip,
@@ -549,17 +549,17 @@ fn the_header_says_what_the_page_is_doing() -> TestResult {
     let engine = FakeEngine::new();
     let (mut ui, _) = card(&engine)?;
     engine.emit(0, WebViewEvent::Loading(true));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.text_of("card-status").as_deref(), Some("Loading"));
     engine.emit(0, WebViewEvent::Failed("The server is down.".into()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         ui.text_of("card-status").as_deref(),
         Some("Couldn't load: The server is down.")
     );
     engine.emit(0, WebViewEvent::Loading(true));
     engine.emit(0, WebViewEvent::Loading(false));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         ui.text_of("card-status").as_deref(),
         Some("Click to interact")
@@ -592,13 +592,13 @@ fn a_touch_card_asks_for_a_tap() -> TestResult {
         .input(InputKind::Touch)
         .setup(engine.install())
         .build(|| view! { <web_card page={pricing()} name="pricing.html" test_id="card"/> });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         ui.text_of("card-status").as_deref(),
         Some("Tap to interact")
     );
     ui.tap_on("card-viewport")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("awake")?.interactive);
     assert_eq!(
         ui.text_of("card-status").as_deref(),
@@ -626,12 +626,12 @@ fn card(engine: &FakeEngine) -> Result<(TestUi, FocusHandle), TestError> {
         };
         (view, focus)
     });
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     Ok((ui, focus))
 }
 
 fn stage<T: View>(engine: &FakeEngine, root: impl FnOnce() -> T) -> Result<TestUi, TestError> {
     let mut ui = host(engine).build(root);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     Ok(ui)
 }

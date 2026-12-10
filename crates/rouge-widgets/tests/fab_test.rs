@@ -23,7 +23,7 @@ fn the_button_sits_in_the_bottom_trailing_corner_above_the_safe_area() -> TestRe
         bottom: 34.0,
         ..Edges::ZERO
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("compose")?.max().y, 700.0 - 34.0 - 16.0);
     ui.tap_on("compose")?;
     assert_eq!(composed.get(), 1);
@@ -46,7 +46,7 @@ fn inside_a_tab_bar_the_button_clears_the_bar() -> TestResult {
         };
         view! { <tabs selected=tab test_id="tabs" bar tab=("Inbox", inbox) tab=("You", || view! { <div/> }) size_full/> }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (bar, button) = (ui.rect_of("tabs-bar")?, ui.rect_of("compose")?);
     assert_eq!(
         button.max().y,
@@ -54,7 +54,7 @@ fn inside_a_tab_bar_the_button_clears_the_bar() -> TestResult {
         "{button:?} above {bar:?}"
     );
     ui.set_keyboard_inset(320.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("compose")?.max().y,
         700.0 - 320.0 - 16.0,
@@ -78,7 +78,7 @@ fn with_actions_a_press_opens_a_speed_dial_over_a_scrim() -> TestResult {
     });
     assert_eq!(ui.bounds_of("new-dial"), None);
     ui.tap_on("new")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(pressed.get(), 0, "the press opens the dial instead");
     let (button, close, memo, message) = (
         ui.rect_of("new")?,
@@ -93,13 +93,13 @@ fn with_actions_a_press_opens_a_speed_dial_over_a_scrim() -> TestResult {
     );
     assert!(ui.text_bounds("Voice memo").is_some());
     ui.tap_on("message")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(picked.get(), "message");
     assert_eq!(ui.bounds_of("new-dial"), None, "choosing closes the dial");
     ui.tap_on("new")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.tap(Point::new(40.0, 40.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("new-dial"), None, "so does a press outside");
     assert_eq!(picked.get(), "message");
     Ok(())

@@ -12,7 +12,7 @@ fn a_wheel_is_a_list_box_that_names_its_choice() -> TestResult {
     let mut ui = component_test()
         .size(200.0, 240.0)
         .build(move || div().child(wheel(hour, ["One", "Two", "Three"]).access_label("Hour")));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.access_node(Role::ListBox, "Hour")?.value.as_deref(),
         Some("Two")
@@ -42,7 +42,7 @@ fn a_wheel_holds_its_choice_in_the_middle_row_and_turns_by_drag_tap_and_arrows()
                 </div>
             }
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (wheel, band) = (ui.rect_of("hour")?, ui.rect_of("hour-band")?);
     assert_eq!((wheel.size.height, band.size.height), (180.0, 36.0));
     assert_eq!(band.center().y, wheel.center().y);
@@ -52,14 +52,14 @@ fn a_wheel_holds_its_choice_in_the_middle_row_and_turns_by_drag_tap_and_arrows()
         "the choice rests in the band"
     );
     ui.swipe_over(Point::new(60.0, 110.0), Point::new(60.0, 38.0), 2.0);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(hour.get(), 5, "a slow drag of two rows turns it two places");
     assert_eq!(ui.rect_of("hour-row-5")?, band, "and it settles on a row");
     ui.tap_on("hour-row-6")?;
     assert_eq!(hour.get(), 6, "a tap picks the row under it");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.swipe_over(Point::new(60.0, 60.0), Point::new(60.0, 200.0), 0.05);
-    ui.run(1.5);
+    ui.run_until_idle()?;
     assert_eq!(hour.get(), 0, "a fling stops at the first row");
     assert_eq!(ui.rect_of("hour-row-0")?, band);
     ui.press("tab");

@@ -25,7 +25,7 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
     });
     ui.click_on("save")?;
     ui.click_on("save")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(toasts.len(), 2, "a handler reaches its window's queue");
     let (older, newer) = (ui.rect_of("toast-0")?, ui.rect_of("toast-1")?);
     assert!(newer.max().x <= 500.0 && newer.max().y <= 400.0 && newer.origin.x > 100.0);
@@ -34,7 +34,7 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
         "the older toast peeks out behind the newer one"
     );
     ui.pointer_moved(newer.center());
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (older, newer) = (ui.rect_of("toast-0")?, ui.rect_of("toast-1")?);
     assert_eq!(older.size, newer.size);
     assert!(
@@ -43,7 +43,7 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
     );
     let overlap = ui.stats().elements;
     sleep(Duration::from_millis(120));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(toasts.len(), 2, "hovering pauses the timers");
     assert_eq!(ui.stats().elements, overlap);
     ui.pointer_moved(Point::new(5.0, 5.0));
@@ -51,7 +51,7 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
         ui.wait_until(|_| toasts.is_empty()),
         "they dismiss themselves"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("toast-0").is_none() && ui.bounds_of("toast-1").is_none());
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     Ok(())
@@ -69,7 +69,7 @@ fn a_toast_action_runs_and_dismisses_it() -> TestResult {
             .detail("Downloads were deleted from this device.")
             .action("Undo", move || undone.set(true)),
     );
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let card = ui.rect_of("toast-0")?;
     let detail = ui
         .text_bounds("Downloads were deleted from this device.")
@@ -92,10 +92,10 @@ fn on_a_handheld_one_toast_spans_the_window_above_the_tab_bar_and_swipes_away() 
         };
         (view! { <div size_full>{page}{toasts}</div> }, toasts)
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     toasts.show(toast("Archived").duration(Duration::from_secs(30)));
     toasts.show(toast("Moved").duration(Duration::from_secs(30)));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (bar, newest) = (ui.rect_of("tabs-bar")?, ui.rect_of("toast-1")?);
     assert_eq!((newest.origin.x, newest.size.width), (12.0, 366.0));
     assert_eq!(newest.max().y, bar.origin.y - 8.0, "it clears the bar");
@@ -106,12 +106,12 @@ fn on_a_handheld_one_toast_spans_the_window_above_the_tab_bar_and_swipes_away() 
     );
     let at = newest.center();
     ui.swipe_over(at, Point::new(at.x + 200.0, at.y), 0.2);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(toasts.len(), 1, "a sideways swipe dismisses it");
     assert_eq!(ui.bounds_of("toast-1"), None);
     let at = ui.rect_of("toast-0")?.center();
     ui.swipe_over(at, Point::new(at.x + 20.0, at.y), 0.2);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(toasts.len(), 1, "a short drag springs back");
     assert_eq!(ui.rect_of("toast-0")?.center(), at);
     Ok(())
@@ -134,7 +134,7 @@ fn a_banner_drops_from_the_top_safe_area_and_leaves_the_bottom_stack_alone() -> 
             .duration(Duration::from_secs(30)),
     );
     toasts.show(toast("Saved").duration(Duration::from_secs(30)));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let (banner, saved) = (ui.rect_of("toast-0")?, ui.rect_of("toast-1")?);
     assert_eq!(
         (banner.origin.x, banner.origin.y, banner.size.width),
@@ -143,7 +143,7 @@ fn a_banner_drops_from_the_top_safe_area_and_leaves_the_bottom_stack_alone() -> 
     assert_eq!(saved.max().y, 700.0 - 8.0);
     let at = banner.center();
     ui.swipe_over(at, Point::new(at.x, at.y - 80.0), 0.2);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("toast-0"), None, "a banner is pushed back up");
     assert_eq!(toasts.len(), 1);
     Ok(())

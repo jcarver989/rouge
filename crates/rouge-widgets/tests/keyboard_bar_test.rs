@@ -21,11 +21,11 @@ fn the_bar_rides_on_the_keyboard_steps_between_fields_and_done_takes_focus() -> 
             </div>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("keys"), None, "no keyboard, no bar");
     ui.tap_on("name")?;
     ui.set_keyboard_inset(300.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let bar = ui.rect_of("keys")?;
     assert_eq!(
         (bar.origin.x, bar.max().x, bar.max().y, bar.size.height),
@@ -50,7 +50,7 @@ fn the_bar_rides_on_the_keyboard_steps_between_fields_and_done_takes_focus() -> 
     ui.type_text("x");
     assert_eq!(name.get(), "ok", "Done takes focus from the field");
     ui.set_keyboard_inset(0.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("keys"), None);
     Ok(())
 }

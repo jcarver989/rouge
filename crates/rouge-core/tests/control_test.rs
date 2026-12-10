@@ -369,9 +369,9 @@ fn show_enter_animates_in_from_a_pose() -> TestResult {
         "the branch was promoted to a layer up front"
     );
     assert_eq!(ui.first_x(RED, 5)?, 100, "starts at the enter pose");
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(RED, 5)?, 50);
-    ui.run(0.55);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 5)?, 0, "ends at its declared position");
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())
@@ -407,9 +407,9 @@ fn show_exit_disposes_immediately_but_keeps_painting_until_the_animation_ends() 
         "siblings take its place in layout"
     );
     assert_eq!(ui.first_x(RED, 5)?, 0, "but its layer is still on screen");
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(RED, 5)?, 50, "running its exit animation");
-    ui.run(0.55);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 5)?, 200, "until it is done");
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())
@@ -426,16 +426,16 @@ fn each_rows_enter_and_exit() -> TestResult {
         div().size_full().child(rows)
     });
     assert!(ui.is_animating(), "initial rows enter too");
-    ui.run(1.25);
+    ui.run_until_idle()?;
     assert!(!ui.is_animating());
     assert_eq!(ui.first_x(RED, 5)?, 0);
 
     items.set(Vec::new());
     ui.advance(0.0);
     assert_eq!(ui.stats().elements, 2, "root and container");
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(RED, 5)?, 50, "the removed row is on its way out");
-    ui.run(0.55);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 5)?, 200);
     Ok(())
 }
@@ -578,7 +578,7 @@ fn switch_animates_the_new_branch_in_and_the_old_one_out() -> TestResult {
             .exit(Pose::new().translate_x(200.0), LINEAR);
         div().size_full().child(content)
     });
-    ui.run(1.25);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(RED, 5)?, 0);
 
     tab.set(1);
@@ -593,10 +593,10 @@ fn switch_animates_the_new_branch_in_and_the_old_one_out() -> TestResult {
         0,
         "while the old one is still on screen"
     );
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(ui.first_x(BLUE, 5)?, 50);
     assert_eq!(ui.first_x(RED, 5)?, 100, "and on its way out");
-    ui.run(0.55);
+    ui.run_until_idle()?;
     assert_eq!(ui.first_x(BLUE, 5)?, 0);
     assert_eq!(ui.next_frame(), Wake::Idle);
     Ok(())

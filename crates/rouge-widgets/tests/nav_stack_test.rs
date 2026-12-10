@@ -8,7 +8,7 @@ use rouge_widgets::{NavParams, nav_bar, nav_stack};
 #[rouge_core::test]
 fn a_path_stacks_the_screen_of_each_matching_prefix_and_passes_its_parameters() -> TestResult {
     let (mut ui, app) = App::open();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("stack-page-/")?.size.width, 390.0);
     assert_eq!(ui.bounds_of("thread"), None, "only the root is shown at /");
     app.window.navigate("/thread/42");
@@ -19,7 +19,7 @@ fn a_path_stacks_the_screen_of_each_matching_prefix_and_passes_its_parameters() 
         "the new screen starts off the trailing edge"
     );
     assert!(ui.is_animating());
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("stack-page-/thread/42")?.origin.x, 0.0);
     assert_eq!(app.opened.get(), "42", "the page hears its parameter");
     assert_eq!(
@@ -30,7 +30,7 @@ fn a_path_stacks_the_screen_of_each_matching_prefix_and_passes_its_parameters() 
     assert_eq!(app.mounted.get(), 1, "so it keeps its state");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     app.window.navigate("/settings");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("thread"), None);
     assert!(
         ui.bounds_of("settings").is_some(),
@@ -48,13 +48,13 @@ fn the_back_button_and_escape_pop_to_the_screen_beneath() -> TestResult {
         "the root has nowhere to go"
     );
     app.window.navigate("/thread/7");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.tap_on("thread-bar-back")?;
     assert_eq!(app.window_path(), "/");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("thread"), None, "the popped screen is gone");
     app.window.navigate("/thread/7");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.press("escape");
     assert_eq!(
         app.window_path(),
@@ -70,21 +70,21 @@ fn the_back_button_and_escape_pop_to_the_screen_beneath() -> TestResult {
 fn a_swipe_from_the_leading_edge_scrubs_the_screen_and_pops_it_past_halfway() -> TestResult {
     let (mut ui, app) = App::open();
     app.window.navigate("/thread/7");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.swipe_over(Point::new(200.0, 300.0), Point::new(380.0, 300.0), 0.3);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         app.window_path(),
         "/thread/7",
         "a drag from the middle is not a back swipe"
     );
     ui.swipe_over(Point::new(8.0, 300.0), Point::new(80.0, 300.0), 0.4);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(app.window_path(), "/thread/7", "a short swipe springs back");
     assert_eq!(ui.rect_of("stack-page-/thread/7")?.origin.x, 0.0);
     ui.swipe_over(Point::new(8.0, 300.0), Point::new(300.0, 300.0), 0.3);
     assert_eq!(app.window_path(), "/", "past halfway it pops");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("thread"), None);
     Ok(())
 }

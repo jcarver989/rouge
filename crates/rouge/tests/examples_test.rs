@@ -37,7 +37,7 @@ fn the_glass_example_lifts_its_card() -> TestResult {
     let lifted = signal(false);
     let mut ui = example(600.0, 380.0, move || glass(lifted));
     ui.click_at(300.0, 190.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(lifted.get_untracked());
     ui.render()?;
     Ok(())
@@ -49,7 +49,7 @@ fn the_effects_example_toggles_its_effects() -> TestResult {
     let mut ui = example(860.0, 300.0, move || effects_demo(active));
     let toggle = ui.text_bounds("Toggle effects").ok_or("toggle")?.center();
     ui.click_at(toggle.x, toggle.y);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(active.get_untracked());
     ui.render()?;
     Ok(())
@@ -58,7 +58,7 @@ fn the_effects_example_toggles_its_effects() -> TestResult {
 #[rouge::test]
 fn the_motion_example_runs_and_settles() -> TestResult {
     let mut ui = example(760.0, 480.0, motion_demo);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.render()?;
     Ok(())
 }
@@ -94,20 +94,20 @@ fn the_todomvc_example_adds_completes_filters_and_clears() -> TestResult {
     ui.click_on("todo-0-toggle")?;
     assert!(ui.text_bounds("1 item left").is_some());
     ui.click_on("filter-active")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("todo-0").is_none());
     assert!(ui.bounds_of("todo-1").is_some());
     ui.click_on("filter-all")?;
     ui.click_on("clear-completed")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("todo-0").is_none());
     assert!(ui.bounds_of("clear-completed").is_none());
     ui.click_on("toggle-all")?;
     assert!(ui.text_bounds("0 items left").is_some());
     ui.hover_on("todo-1")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.click_on("todo-1-delete")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("toggle-all").is_none(),
         "the list and footer hide when empty"
@@ -121,11 +121,11 @@ fn the_todomvc_rings_follow_the_list_and_not_the_filter() -> TestResult {
     let bare = lower_field(&mut ui)?;
     add(&mut ui, "First proof");
     add(&mut ui, "Second proof");
-    ui.run(3.0);
+    ui.run_until_idle()?;
     let open = lower_field(&mut ui)?;
     assert!(open != bare, "each todo draws a ring");
     ui.click_on("filter-completed")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(
         lower_field(&mut ui)? == open,
         "filters do not move the rings"
@@ -134,7 +134,7 @@ fn the_todomvc_rings_follow_the_list_and_not_the_filter() -> TestResult {
     ui.click_on("todo-0-toggle")?;
     ui.advance(0.05);
     let inking = lower_field(&mut ui)?;
-    ui.run(3.0);
+    ui.run_until_idle()?;
     let inked = lower_field(&mut ui)?;
     assert!(inked != open && inking != open && inking != inked);
     assert_eq!(
@@ -143,15 +143,15 @@ fn the_todomvc_rings_follow_the_list_and_not_the_filter() -> TestResult {
         "the rings are clockless at rest"
     );
     ui.click_on("todo-0-toggle")?;
-    ui.run(3.0);
+    ui.run_until_idle()?;
     assert!(
         lower_field(&mut ui)? == open,
         "reopening returns the ring to graphite"
     );
     ui.click_on("toggle-all")?;
-    ui.run(3.0);
+    ui.run_until_idle()?;
     ui.click_on("clear-completed")?;
-    ui.run(3.0);
+    ui.run_until_idle()?;
     assert!(
         lower_field(&mut ui)? == bare,
         "an empty list leaves bare paper"
@@ -168,9 +168,9 @@ fn a_todomvc_change_sends_one_wave_that_leaves_no_trace() -> TestResult {
     );
     add(&mut ui, "Proof");
     assert!(ui.bounds_of("wave").is_some(), "adding sends a wave");
-    ui.run(1.0);
+    ui.advance(1.0);
     let bent = lower_field(&mut ui)?;
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("wave").is_none(), "the wave unmounts");
     assert!(lower_field(&mut ui)? != bent, "the wave bent the rings");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing draws at rest");
@@ -187,7 +187,7 @@ fn reduced_motion_and_saved_todos_land_on_the_final_rings() -> TestResult {
     let open = lower_field(&mut ui)?;
     ui.click_on("todo-0-toggle")?;
     let inked = lower_field(&mut ui)?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(inked != open && inked == lower_field(&mut ui)?);
     assert!(
         ui.bounds_of("wave").is_none(),
@@ -200,7 +200,7 @@ fn reduced_motion_and_saved_todos_land_on_the_final_rings() -> TestResult {
         restored.bounds_of("wave").is_none(),
         "restoring sends no wave"
     );
-    restored.run(1.0);
+    restored.run_until_idle()?;
     assert!(
         lower_field(&mut restored)? == inked,
         "saved todos restore the same rings"
@@ -219,10 +219,10 @@ fn the_todomvc_filter_follows_the_route() -> TestResult {
     assert!(
         matches!(&ui.take_window_commands()[..], [WindowCommand::Navigate(path)] if path == "/completed")
     );
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("todo-0").is_none());
     ui.set_route("/active");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("todo-0").is_some());
     assert!(ui.bounds_of("todo-1").is_none());
     Ok(())
@@ -250,7 +250,7 @@ fn the_todomvc_example_edits_with_commit_cancel_and_delete_on_empty() -> TestRes
     );
     ui.double_click_on("todo-1-title")?;
     ui.press("backspace enter");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("todo-1").is_none(),
         "an empty title deletes the todo"
@@ -284,7 +284,7 @@ fn the_todomvc_footer_stacks_inside_a_phone_width_card() -> TestResult {
     let mut ui = example(402.0, 874.0, todo::todo_app);
     add(&mut ui, "Buy milk");
     ui.click_on("todo-0-toggle")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let card = ui.rect_of("card")?;
     let clear = ui.rect_of("clear-completed")?;
     let items_left = ui.rect_of("items-left")?;
@@ -309,7 +309,7 @@ fn the_todomvc_footer_is_one_row_on_a_wide_card() -> TestResult {
     let mut ui = example(640.0, 760.0, todo::todo_app);
     add(&mut ui, "Buy milk");
     ui.click_on("todo-0-toggle")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let card = ui.rect_of("card")?;
     let clear = ui.rect_of("clear-completed")?;
     let tabs = ui.rect_of("filter-all")?;
@@ -349,7 +349,7 @@ fn toggle_work(count: u64) -> Result<[u64; 4], Box<dyn Error>> {
     storage.insert("todos", format!("[{}]", todos.join(",")));
     let mut ui = saved_todos(&storage);
     ui.click_on("todo-0-toggle")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let before = ui.stats();
     ui.click_on("todo-0-toggle")?;
     let work = ui.stats() - before;
@@ -370,13 +370,13 @@ fn the_web_view_example_exchanges_messages_with_its_artifact() -> TestResult {
     });
     assert_eq!(engine.opened(), 2, "an HTML artifact and a live site");
     engine.emit(0, WebViewEvent::Message("Chose the Team plan".into()));
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.text_of("heard").as_deref(),
         Some("Last from the page: Chose the Team plan")
     );
     ui.click_on("pricing-note")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(engine.calls(0).iter().any(|call| matches!(
         call,
         PageCommand::Post(note) if note.contains("Rouge says hello")

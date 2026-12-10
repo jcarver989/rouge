@@ -35,7 +35,7 @@ fn links_activate_by_pointer_and_keyboard_and_the_current_item_does_not() -> Tes
     ui.press("tab");
     ui.press("enter");
     assert_eq!(visited.get(), ["playlists", "library"]);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     assert_near(
         ui.pixel(first.origin.x as u32, first.center().y as u32)?,

@@ -13,7 +13,7 @@ fn a_control_read_in_a_closure_changes_the_story_without_building_it_again() -> 
         run 1
         expect text count "Taps 1"
     "#;
-    plays(&mut open(sample()), script)
+    plays(&mut open(sample())?, script)
 }
 
 #[rouge::test]
@@ -26,7 +26,7 @@ fn a_control_read_in_a_dynamic_view_builds_only_that_view_again() -> TestResult 
         expect text variant "Secondary"
         expect text count "Count 1"
     "#;
-    plays(&mut open(sample()), script)
+    plays(&mut open(sample())?, script)
 }
 
 #[rouge::test]
@@ -42,12 +42,12 @@ fn a_control_keeps_its_value_while_another_story_is_shown() -> TestResult {
         run 1
         expect text count "Count 0"
     "#;
-    plays(&mut open(sample()), script)
+    plays(&mut open(sample())?, script)
 }
 
 #[rouge::test]
 fn an_action_is_listed_each_time_the_story_reports_it() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     plays(&mut ui, "click count\nclick count\nclick \"Events\"\nrun 1")?;
     let listed = ui.outline().within("wb-events").to_string();
     assert!(
@@ -72,5 +72,5 @@ fn a_value_set_in_code_starts_its_control_in_place_of_a_saved_one() -> TestResul
         expect text count "Taps 0"
         expect text variant "Secondary"
     "#;
-    plays(&mut open(stories), script)
+    plays(&mut open(stories)?, script)
 }

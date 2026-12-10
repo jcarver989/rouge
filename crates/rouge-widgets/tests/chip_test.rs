@@ -19,7 +19,7 @@ fn a_chip_toggles_its_filter_counts_and_offers_a_touch_target() -> TestResult {
                 </div>
             }
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let target = ui.rect_of("unread")?;
     assert_eq!(target.size.height, 44.0, "a 32 px chip in a 44 px target");
     assert!(ui.text_bounds("12").is_some());
@@ -28,7 +28,7 @@ fn a_chip_toggles_its_filter_counts_and_offers_a_touch_target() -> TestResult {
     ui.tap_on("unread")?;
     assert!(!unread.get());
     count.set(0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.text_bounds("0"), None, "zero draws no count");
     Ok(())
 }
@@ -56,7 +56,7 @@ fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
                     .test_id("row"),
             )
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (row, first, last) = (
         ui.rect_of("row")?,
         ui.rect_of("All")?,
@@ -69,7 +69,7 @@ fn a_row_of_chips_scrolls_sideways_when_it_overflows() -> TestResult {
     );
     assert!(ui.rect_of("Unread")?.origin.x - first.max().x >= 8.0);
     ui.swipe_over(Point::new(280.0, 22.0), Point::new(60.0, 22.0), 0.2);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(handle.offset().x > 100.0, "a sideways swipe scrolls it");
     Ok(())
 }

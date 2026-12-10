@@ -166,7 +166,7 @@ fn a_hidden_container_keeps_the_size_it_last_had() {
 }
 
 #[rouge_core::test]
-fn a_container_that_slides_keeps_its_laid_out_size() {
+fn a_container_that_slides_keeps_its_laid_out_size() -> TestResult {
     let seen = signal(Vec::new());
     let (mut ui, x) = TestUiBuilder::default()
         .size(1200.0, 400.0)
@@ -183,14 +183,13 @@ fn a_container_that_slides_keeps_its_laid_out_size() {
         });
     ui.advance(0.0);
     x.animate_to(0.0, Spring::new(320.0, 30.0));
-    for _ in 0..20 {
-        ui.run(0.05);
-    }
+    ui.run_until_idle()?;
     assert_eq!(
         seen.get_untracked(),
         [1200.0, 360.0],
         "moving it does not resize it"
     );
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -264,7 +263,7 @@ fn reading_insets_once_or_watching_size_leaves_a_containers_fling_to_the_composi
             effect(move || seen.update(|seen| seen.push((size.get(), compact.get()))));
         })
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let container: Container = inside.get_untracked().ok_or("the container was built")?;
     assert_eq!(container.safe_area().get_untracked(), Edges::default());
     ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 50.0), 0.04);
@@ -322,9 +321,9 @@ fn an_effect_on_a_containers_insets_follows_its_fling_only_while_it_lives() -> T
         top: 40.0,
         ..Edges::ZERO
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 130.0), 0.04);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let top: f32 = described_as(&mut ui, "box")
         .split_whitespace()
         .next()
@@ -332,7 +331,7 @@ fn an_effect_on_a_containers_insets_follows_its_fling_only_while_it_lives() -> T
         .parse()?;
     assert!(top > 0.0, "the container scrolled under the inset: {top}");
     live.set(false);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.swipe_over(Point::new(100.0, 150.0), Point::new(100.0, 50.0), 0.04);
     assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
     Ok(())

@@ -24,7 +24,7 @@ fn a_translucent_group_rasterizes_once_and_reuses_its_texture_as_it_fades_and_sl
             .child(show(move || overlap.get(), overlapping))
     });
     opacity.set(0.5);
-    ui.run(1.1);
+    ui.run_until_idle()?;
     let stats = ui.draw()?;
     assert_eq!(
         (stats.groups, stats.group_passes),
@@ -50,7 +50,7 @@ fn a_translucent_group_rasterizes_once_and_reuses_its_texture_as_it_fades_and_sl
     );
 
     opacity.set(0.25);
-    ui.run(1.1);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.draw()?.group_passes,
         0,
@@ -61,7 +61,7 @@ fn a_translucent_group_rasterizes_once_and_reuses_its_texture_as_it_fades_and_sl
     x.set(20.0);
     opacity.set(0.8);
     for _ in 0..11 {
-        ui.run(0.1);
+        ui.advance(0.1);
         assert_eq!(ui.draw()?.group_passes, 0, "moved, not re-rendered");
     }
     assert!(!ui.is_animating());
@@ -71,10 +71,10 @@ fn a_translucent_group_rasterizes_once_and_reuses_its_texture_as_it_fades_and_sl
     assert_near(img.pixel(70, 20), [51, 51, 255, 255], "blue on top");
 
     opacity.set(0.0);
-    ui.run(1.1);
+    ui.run_until_idle()?;
     assert_eq!(ui.draw()?.groups, 0, "hidden");
     opacity.set(0.5);
-    ui.run(1.1);
+    ui.run_until_idle()?;
     let stats = ui.draw()?;
     assert_eq!(
         (stats.groups, stats.group_passes),
@@ -83,7 +83,7 @@ fn a_translucent_group_rasterizes_once_and_reuses_its_texture_as_it_fades_and_sl
     );
 
     overlap.set(false);
-    ui.run(1.1);
+    ui.run_until_idle()?;
     let stats = ui.draw()?;
     assert_eq!(stats.groups, 0, "a single primitive cannot overlap itself");
     Ok(())
@@ -183,10 +183,10 @@ fn one_shot_and_looping_keyframes_hold_settle_and_stay_in_phase() -> TestResult 
                     .animate(slide.clone()),
             )
         });
-    ui.run(0.5);
+    ui.advance(0.5);
     assert!((ui.rect_of("one-shot")?.origin.x - 30.0).abs() < 0.01);
     assert_eq!(ui.first_x(RED, 10)?, 30);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!((ui.rect_of("one-shot")?.origin.x - 60.0).abs() < 0.01);
     assert_eq!(ui.first_x(RED, 10)?, 60, "fills forwards");
     assert!(!ui.is_animating());
@@ -240,11 +240,11 @@ fn one_shot_and_looping_keyframes_hold_settle_and_stay_in_phase() -> TestResult 
                 ))
         });
     assert!(looped.is_animating(), "a loop never settles");
-    looped.run(0.33);
+    looped.run_until_idle()?;
     second.set(true);
     looped.advance(0.0);
     for frame in 0..40 {
-        looped.run(0.01);
+        looped.run_until_idle()?;
         assert_eq!(
             looped.rect_of("first")?.origin.x,
             looped.rect_of("second")?.origin.x,
@@ -295,7 +295,7 @@ fn an_interrupted_spring_carries_its_value_and_velocity_to_the_new_target() -> T
             )
         });
     target.set(100.0);
-    ui.run(0.1);
+    ui.advance(0.1);
     let before = ui.rect_of("box")?.origin.x;
     assert_eq!(
         ui.first_x(RED, 10)?,
@@ -311,7 +311,7 @@ fn an_interrupted_spring_carries_its_value_and_velocity_to_the_new_target() -> T
         ui.rect_of("box")?.origin.x > before,
         "it keeps moving toward the old target before turning back"
     );
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(ui.rect_of("box")?.origin.x.abs() < 0.01);
     assert_eq!(ui.first_x(RED, 10)?, 0, "settled back at origin");
     Ok(())
@@ -343,13 +343,13 @@ fn layout_transitions_can_animate_size_by_stretching_the_layer() -> TestResult {
         (RED, WHITE),
         "content starts at half its new width"
     );
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(
         edge(&mut ui, 28)?,
         (RED, WHITE),
         "three quarters of the way"
     );
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(edge(&mut ui, 38)?, (RED, WHITE), "and settles unstretched");
     assert!(!ui.is_animating());
     Ok(())
@@ -382,7 +382,7 @@ fn fill_and_corner_radius_animate_without_uploading_instances() -> TestResult {
     assert_eq!((ui.pixel(20, 20)?, ui.pixel(1, 1)?), (RED, RED));
 
     styled.set(true);
-    ui.run(0.5);
+    ui.advance(0.5);
     let stats = ui.draw()?;
     assert_eq!(
         stats.instance_bytes_uploaded, 0,
@@ -394,7 +394,7 @@ fn fill_and_corner_radius_animate_without_uploading_instances() -> TestResult {
         "halfway between red and blue",
     );
     assert_eq!(ui.pixel(1, 1)?, WHITE, "the corner is already cut");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(ui.pixel(20, 20)?, BLUE);
     assert_eq!(ui.pixel(5, 5)?, WHITE, "a full circle");
     assert!(!ui.is_animating());
@@ -446,14 +446,14 @@ fn effect_parameters_animate_with_the_layer_transition() -> TestResult {
     ui.advance(0.0);
     assert!(ui.is_animating());
     assert_eq!(ui.pixel(50, 50)?, RED, "starts from the old parameters");
-    ui.run(0.5);
+    ui.advance(0.5);
     let stats = ui.draw()?;
     assert_eq!(
         stats.group_passes, 0,
         "only the effect is re-run, the content is not re-rendered"
     );
     assert_near(ui.pixel(50, 50)?, [155, 27, 27, 255], "half desaturated");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_near(ui.pixel(50, 50)?, [54, 54, 54, 255], "red at its luma");
     assert!(!ui.is_animating());
     Ok(())
@@ -482,7 +482,7 @@ fn a_clocked_effect_runs_on_compositor_time_until_it_is_removed() -> TestResult 
     assert!(ui.is_animating(), "a clock never settles");
     assert_eq!(ui.pixel(42, 50)?, RED, "nothing swept yet");
 
-    ui.run(0.5);
+    ui.advance(0.5);
     effect.set(AnyEffect::new(Sweep));
     ui.advance(0.0);
     let img = ui.render()?;
@@ -493,7 +493,7 @@ fn a_clocked_effect_runs_on_compositor_time_until_it_is_removed() -> TestResult 
     );
 
     effect.set(AnyEffect::none());
-    ui.run(0.1);
+    ui.run_until_idle()?;
     assert!(!ui.is_animating());
     Ok(())
 }
@@ -687,10 +687,10 @@ fn a_page_emits_commands_only_when_a_layer_enters_or_leaves_a_group() -> TestRes
     );
     page.apply(SLIDE)?;
     for _ in 0..4 {
-        page.ui.run(0.1);
+        page.ui.advance(0.1);
         assert_eq!(page.ui.draw()?.emitted, 0, "only the node table moves");
     }
-    page.ui.run(1.0);
+    page.ui.run_until_idle()?;
     assert_eq!(page.ui.draw()?.emitted, 0, "nor once it settles");
 
     page.apply(Step::Set(|s| s.panel.opacity = 0.0))?;
@@ -1158,7 +1158,9 @@ impl Page {
         match step {
             Step::Set(change) => self.state.update(change),
             Step::Scroll(y) => self.handle.scroll_to(Point::new(0.0, y)),
-            Step::Run(seconds) => self.ui.run(seconds),
+            Step::Run(seconds) => {
+                self.ui.advance(seconds);
+            }
             Step::Fling => {
                 self.ui.pointer_moved(Point::new(75.0, 50.0));
                 self.ui.scroll_drag(Point::new(0.0, -30.0));

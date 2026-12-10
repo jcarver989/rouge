@@ -1,4 +1,4 @@
-use rouge::core::testing::{TestResult, TestUi};
+use rouge::core::testing::{TestError, TestResult, TestUi};
 use rouge::core::{
     Fill, Ground, Rgba, Styled, Theme, UiPalette, View, div, dynamic, input, is_compact, text,
 };
@@ -35,14 +35,14 @@ pub(crate) fn themed() -> Stories {
         .theme("Rose", rose(false), rose(true))
 }
 
-pub(crate) fn open(stories: Stories) -> TestUi {
+pub(crate) fn open(stories: Stories) -> Result<TestUi, TestError> {
     show(stories.workbench(), (1280.0, 832.0))
 }
 
-pub(crate) fn show(view: Workbench, (width, height): (f32, f32)) -> TestUi {
+pub(crate) fn show(view: Workbench, (width, height): (f32, f32)) -> Result<TestUi, TestError> {
     let mut ui = component_test().size(width, height).build(move || view);
-    ui.run(1.0);
-    ui
+    ui.run_until_idle()?;
+    Ok(ui)
 }
 
 pub(crate) fn plays(ui: &mut TestUi, script: &str) -> TestResult {

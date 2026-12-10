@@ -31,7 +31,7 @@ fn enter_adds_a_tag_backspace_removes_the_last_and_each_can_be_removed() -> Test
         }
     });
     let names = move || tags.keys().get();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("tags-tag-ambient").is_some());
     ui.click_on("tags-input")?;
     ui.type_text(" late night ");
@@ -45,7 +45,7 @@ fn enter_adds_a_tag_backspace_removes_the_last_and_each_can_be_removed() -> Test
     );
     ui.advance(0.0);
     assert!(ui.is_animating(), "the new tag pops in");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (first, second) = (
         ui.rect_of("tags-tag-ambient")?,
         ui.rect_of("tags-tag-late night")?,
@@ -62,7 +62,7 @@ fn enter_adds_a_tag_backspace_removes_the_last_and_each_can_be_removed() -> Test
     assert_eq!(names(), ["late night"], "backspace edits the draft first");
     ui.press("backspace");
     assert!(names().is_empty(), "then removes the last tag");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("tags-tag-late night").is_none());
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     Ok(())

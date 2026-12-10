@@ -22,19 +22,19 @@ fn a_flash_shows_its_value_for_the_hold_and_a_new_flash_starts_it_over() -> Test
     assert!(!toast.is_shown());
 
     toast.flash(1);
-    ui.run(0.3);
+    ui.advance(0.3);
     assert_eq!(toast.get(), Some(1));
     assert!(ui.bounds_of("flash-1").is_some());
 
     toast.flash(2);
-    ui.run(0.3);
+    ui.advance(0.3);
     assert!(
         ui.bounds_of("flash-2").is_some() && ui.bounds_of("flash-1").is_none(),
         "the newer flash replaces the older one"
     );
     assert_eq!(builds.get(), 2);
 
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         !toast.is_shown(),
         "and its hold counts from when it flashed"

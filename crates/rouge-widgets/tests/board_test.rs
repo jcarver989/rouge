@@ -37,22 +37,22 @@ fn artboards_flow_in_a_row_and_pan_zoom_and_fit() -> TestResult {
 #[rouge_core::test]
 fn pages_start_noninteractive_and_keep_their_session_when_reordered() -> TestResult {
     let (mut ui, engine, items) = BoardTest::new(&["a", "b"]).build()?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     for index in 0..2 {
         let page = engine.placement(index).ok_or("live on launch")?;
         assert!(page.visible() && !page.interactive);
     }
     ui.click_on(A)?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("first page")?.interactive);
     ui.click_on(B)?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let asleep = engine.placement(0).ok_or("inactive page")?;
     assert!(asleep.visible() && !asleep.interactive);
     assert!(engine.placement(1).ok_or("second page")?.interactive);
     ui.hover_on(A)?;
     assert!(ui.pinch(1.25));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let zoomed = engine.placement(0).ok_or("zoomed page")?;
     assert!(zoomed.page_zoom > asleep.page_zoom);
     assert_eq!(
@@ -61,7 +61,7 @@ fn pages_start_noninteractive_and_keep_their_session_when_reordered() -> TestRes
     );
     items.update(|cards| cards.swap(0, 1));
     ui.click_on(A)?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("reactivated page")?.interactive);
     assert_eq!(engine.opened(), 2);
     let mut calls = engine.calls(0);
@@ -74,7 +74,7 @@ fn pages_start_noninteractive_and_keep_their_session_when_reordered() -> TestRes
 fn renaming_a_keyed_artboard_relabels_it_in_place() -> TestResult {
     let (mut ui, engine, items) = BoardTest::new(&["a"]).build()?;
     items.update(|cards| cards[0].name = "Phone".into());
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.text_of("board-card-a-label").as_deref(), Some("Phone"));
     assert_eq!(engine.opened(), 1);
     Ok(())
@@ -128,7 +128,7 @@ fn the_header_sits_above_the_canvas_with_its_controls_and_actions_and_the_footer
     );
     assert!(footer.contains(ui.text_bounds("2 comments").ok_or("footer text")?.center()));
     ui.click_on("note")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(noted.get(), 1);
     Ok(())
 }
@@ -167,7 +167,7 @@ fn full_screen_lifts_every_page_fits_them_and_escape_brings_them_back() -> TestR
     let canvas = ui.rect_of("board-canvas")?;
     ui.click_on("board-expand")?;
     assert!(ui.wait_until(|ui| ui.bounds_of("board-screen").is_some()));
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("board-screen-container")?,
         Rect::new(0.0, 0.0, 800.0, 600.0)
@@ -187,17 +187,17 @@ fn full_screen_lifts_every_page_fits_them_and_escape_brings_them_back() -> TestR
         assert_eq!(screen.intersect(&card), card, "fitted to the window");
     }
     ui.click_on("board-screen-card-a")?;
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(engine.placement(0).ok_or("woken")?.interactive);
     ui.press("escape");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("board-screen").is_some(),
         "Escape left the page first"
     );
     assert!(!engine.placement(0).ok_or("asleep")?.interactive);
     ui.press("escape");
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("board-screen"), None);
     for (index, inline) in inline.into_iter().enumerate() {
         assert_eq!(engine.placement(index), Some(inline), "back in the board");
@@ -332,7 +332,7 @@ impl BoardTest {
                 };
                 (view.into_any(), items)
             });
-        ui.wait_for_idle()?;
+        ui.run_until_idle()?;
         Ok((ui, engine, items))
     }
 }

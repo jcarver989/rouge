@@ -65,7 +65,7 @@ fn an_error_replaces_the_hint_and_turns_the_control_border_destructive() -> Test
     );
     let created = ui.stats().elements_created;
     error.set(Some("A playlist needs a name".into()));
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("Shown on your profile").is_none());
     let note = ui
         .text_bounds("A playlist needs a name")
@@ -81,10 +81,10 @@ fn an_error_replaces_the_hint_and_turns_the_control_border_destructive() -> Test
     );
     assert_eq!(ui.stats().elements_created, created, "no remount");
     error.set(None);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(ui.text_bounds("Shown on your profile").is_some());
     ui.press("tab");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let (lit, accent) = (ui.pixel(edge.0, edge.1)?, palette.accent.to_rgba8());
     assert!(
         lit.iter()
@@ -114,14 +114,14 @@ fn a_control_with_an_error_keeps_only_its_destructive_border_when_focused() -> T
     let input = ui.rect_of("input")?;
     let dry = around(&mut ui, input)?;
     ui.press("tab");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         around(&mut ui, input)?,
         dry,
         "no light around an invalid control"
     );
     error.set(None);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_ne!(
         around(&mut ui, input)?,
         dry,

@@ -97,7 +97,7 @@ fn scroll_view_shows_a_thumb_that_tracks_the_offset_only_when_content_overflows(
             )
             .child(scroll_view(scroll().child(div().h(50.0))).w(100.0).h(100.0))
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let rows = thumb(&mut ui)?;
     assert_eq!(
         (rows.first(), rows.len()),
@@ -112,7 +112,7 @@ fn scroll_view_shows_a_thumb_that_tracks_the_offset_only_when_content_overflows(
     let passes = ui.stats();
     ui.pointer_moved(Point::new(50.0, 50.0));
     ui.scroll(Point::new(0.0, -300.0));
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let rows = thumb(&mut ui)?;
     assert_eq!(
         (rows.first(), rows.len()),
@@ -134,7 +134,7 @@ fn scroll_view_wraps_a_virtual_list_and_shares_its_scroll_state() -> TestResult 
         let rows = virtual_list(|| 100, 20.0, |_| div().size_full());
         scroll_view(rows).scroll_handle(handle).w(100.0).h(100.0)
     });
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let rows = thumb(&mut ui)?;
     assert_eq!(
         (rows.first(), rows.len()),
@@ -143,7 +143,7 @@ fn scroll_view_wraps_a_virtual_list_and_shares_its_scroll_state() -> TestResult 
     );
     assert_eq!(handle.extent().content.height, 2000.0);
     handle.scroll_to(Point::new(0.0, 1900.0));
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let rows = thumb(&mut ui)?;
     assert_eq!(
         (rows.first(), rows.len()),
@@ -201,18 +201,18 @@ fn pulling_past_the_top_starts_a_refresh_that_the_caller_ends() -> TestResult {
             }
         });
     ui.swipe(Point::new(150.0, 100.0), Point::new(150.0, 120.0));
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(!refreshing.get(), "a short pull springs back");
     assert_eq!(ui.bounds_of("refresh-indicator"), None);
     ui.swipe(Point::new(150.0, 100.0), Point::new(150.0, 300.0));
     assert!(refreshing.get(), "pulled past the threshold");
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("refresh-spinner").is_some(),
         "the spinner stays while refreshing"
     );
     refreshing.set(false);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("refresh-indicator"), None);
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     Ok(())
@@ -299,10 +299,10 @@ fn flinging_a_scroll_view_with_controls_and_closed_overlays_runs_in_the_composit
                 .scroll_handle(handle)
                 .size_full()
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let ((), shift) = ui.measure(|_| spacer.set(48.0))?;
     shift.at_most(&[("relayouts", 0), ("patches", 1)])?;
-    ui.run(1.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("segments-indicator")?, ui.rect_of("first")?);
     assert_eq!(ui.next_frame(), Wake::Idle);
     let ((), fling) =

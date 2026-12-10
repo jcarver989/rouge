@@ -26,14 +26,14 @@ fn a_code_fills_its_cells_from_one_editable_and_reports_completion() -> TestResu
     };
     assert_eq!(ui.rect_of("code-cell-0")?.size.height, 40.0);
     ui.click_on("code-cell-2")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_near(
         edge(&mut ui, 0)?,
         palette.accent.to_rgba8(),
         "the next cell is marked",
     );
     ui.type_text("12");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(code.get(), "12");
     assert_near(
         edge(&mut ui, 2)?,
@@ -47,7 +47,7 @@ fn a_code_fills_its_cells_from_one_editable_and_reports_completion() -> TestResu
     );
     assert_eq!(done.get(), None);
     ui.type_text("3 456");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         code.get(),
         "1234",
@@ -64,7 +64,7 @@ fn a_code_fills_its_cells_from_one_editable_and_reports_completion() -> TestResu
     );
     ui.press("backspace");
     assert_eq!(code.get(), "123");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
 }

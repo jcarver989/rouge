@@ -422,7 +422,7 @@ fn a_tracked_range_follows_a_moving_parent_only_while_observed() -> TestResult {
     ui.advance(0.0);
     let resting = word.bounds().origin.x;
     drop(x.animate_to(100.0, LINEAR));
-    ui.run(0.5);
+    ui.advance(0.5);
     assert_eq!(
         ui.next_frame(),
         Wake::At(1.0),
@@ -437,7 +437,7 @@ fn a_tracked_range_follows_a_moving_parent_only_while_observed() -> TestResult {
     watching.set(true);
     ui.advance(0.0);
     assert_eq!(ui.next_frame(), Wake::Now, "an observed range follows");
-    ui.run(0.25);
+    ui.advance(0.25);
     assert_near_f32(
         seen.get_untracked().origin.x,
         resting + 75.0,

@@ -184,7 +184,7 @@ fn removing_a_surface_detaches_the_producer_after_its_exit() -> TestResult {
     ui.advance(0.5);
     assert!(ui.pixel(50, 50)?[0] > 0, "the last frame fades out");
     assert_eq!(ui.surfaces()?.stats().surfaces, 1);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.draw()?;
     assert_eq!(ui.surfaces()?.stats().surfaces, 0);
     Ok(())

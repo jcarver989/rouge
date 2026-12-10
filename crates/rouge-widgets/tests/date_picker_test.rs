@@ -33,7 +33,7 @@ fn three_wheels_show_the_date_follow_it_and_never_leave_an_impossible_day() -> T
                 </div>
             }
         });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let band = ui.rect_of("due-month-band")?;
     assert_eq!(ui.rect_of("due-month-row-0")?.origin.y, band.origin.y);
     assert_eq!(ui.rect_of("due-day-row-30")?.origin.y, band.origin.y);
@@ -47,7 +47,7 @@ fn three_wheels_show_the_date_follow_it_and_never_leave_an_impossible_day() -> T
     assert!(month.max().x <= day.origin.x && day.max().x <= year.origin.x);
     assert_eq!(year.max().x, 374.0, "the wheels fill the row");
     ui.tap_on("due-month-row-1")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         due.get(),
         Date::new(2026, 2, 28),
@@ -55,7 +55,7 @@ fn three_wheels_show_the_date_follow_it_and_never_leave_an_impossible_day() -> T
     );
     assert_eq!(ui.rect_of("due-day-row-27")?.origin.y, band.origin.y);
     due.set(Date::new(2028, 2, 29));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("due-year-row-8")?.origin.y, band.origin.y);
     assert_eq!(ui.rect_of("due-day-row-28")?.origin.y, band.origin.y);
     Ok(())

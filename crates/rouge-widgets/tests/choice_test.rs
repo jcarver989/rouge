@@ -53,7 +53,7 @@ fn toggle_flips_its_signal_by_pointer_and_keyboard() -> TestResult {
     ui.press("space");
     assert!(!on.get(), "space toggles the focused switch");
     on.set(true);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_near(
         ui.render()?.pixel(14, 20),
         palette.accent.to_rgba8(),
@@ -76,11 +76,11 @@ fn the_toggle_thumb_stretches_while_pressed_and_flips_on_release() -> TestResult
     let center = ui.center_of("wifi")?;
     ui.pointer_moved(center);
     ui.pointer_down(PointerButton::Primary);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("wifi-thumb")?.size.width, rest + 4.0);
     assert!(!on.get(), "pressing alone does not flip the switch");
     ui.pointer_up(PointerButton::Primary);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("wifi-thumb")?.size.width, rest);
     assert!(on.get());
     Ok(())
@@ -119,14 +119,14 @@ fn a_radio_dot_grows_in_without_remounting_and_then_idles() -> TestResult {
             </div>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let created = ui.stats().elements_created;
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     assert_ne!(ui.pixel(14, 20)?, accent, "an unchosen radio is not filled");
     size.set("s");
     ui.advance(0.0);
     assert!(ui.is_animating(), "the dot animates in");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_near(
         ui.pixel(14, 20)?,
         accent,

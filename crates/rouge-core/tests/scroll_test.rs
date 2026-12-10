@@ -33,7 +33,7 @@ fn a_virtual_list_underlay_sits_behind_the_rows_and_scrolls_with_them() -> TestR
     assert_eq!(ui.rect_of("underlay")?, ui.rect_of("row-2")?);
     assert_eq!(ui.pixel(50, 50)?, RED, "transparent rows show it");
     ui.scroll_on("row-2", Point::new(0.0, -20.0))?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("underlay")?, ui.rect_of("row-2")?);
     assert_eq!(ui.rect_of("underlay")?.origin.y, 20.0);
     Ok(())
@@ -491,7 +491,7 @@ fn dragged_scrolling_rubber_bands_then_springs_back() -> TestResult {
 
     ui.scroll_release();
     assert_eq!(ui.next_frame(), Wake::Now);
-    ui.run(3.0);
+    ui.run_until_idle()?;
     assert!(handle.offset().y.abs() < 0.01, "sprung back to the top");
     assert_eq!(ui.pixel(50, 10)?, RED);
     assert_eq!(ui.next_frame(), Wake::Idle);
@@ -514,39 +514,40 @@ fn a_shrinking_extent_turns_a_glide_into_a_bounce() -> TestResult {
         });
     ui.pointer_moved(Point::new(50.0, 50.0));
     ui.flick(Point::new(0.0, -20.0), 0.05);
-    ui.run(0.2);
+    ui.advance(0.2);
     height.set(150.0);
     ui.advance(0.0);
     assert!(ui.is_animating(), "still moving");
-    ui.run(5.0);
+    ui.run_until_idle()?;
     assert!((handle.offset().y - 50.0).abs() < 0.01);
     assert!(!ui.is_animating());
     Ok(())
 }
 
 #[rouge_core::test]
-fn releasing_a_scroll_drag_keeps_the_finger_momentum() {
+fn releasing_a_scroll_drag_keeps_the_finger_momentum() -> TestResult {
     let handle = scroll_handle();
     let mut ui = scroller(handle, bands);
     ui.pointer_moved(Point::new(50.0, 50.0));
     ui.flick(Point::new(0.0, -10.0), 0.05);
-    ui.run(0.1);
+    ui.advance(0.1);
     let coasting = handle.offset().y;
     assert!(
         coasting > 30.0 && coasting < 60.0,
         "still moving after release: {coasting}"
     );
-    ui.run(5.0);
+    ui.run_until_idle()?;
     let rest = handle.offset().y;
     assert!(
         (rest - 119.5).abs() < 0.2,
         "20 dragged plus 200/2 of momentum: {rest}"
     );
     assert_eq!(ui.next_frame(), Wake::Idle);
+    Ok(())
 }
 
 #[rouge_core::test]
-fn a_flick_into_the_end_bounces_past_it_once_and_settles_without_more_input() {
+fn a_flick_into_the_end_bounces_past_it_once_and_settles_without_more_input() -> TestResult {
     let handle = scroll_handle();
     let mut ui = scroller(handle, bands);
     ui.pointer_moved(Point::new(50.0, 50.0));
@@ -574,13 +575,14 @@ fn a_flick_into_the_end_bounces_past_it_once_and_settles_without_more_input() {
         (handle.offset().y - 200.0).abs() < 0.5,
         "settled on the end within a second: {trace:?}"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(handle.offset().y, 200.0);
     assert_eq!(ui.next_frame(), Wake::Idle);
+    Ok(())
 }
 
 #[rouge_core::test]
-fn a_scroll_drag_held_still_before_lifting_does_not_coast() {
+fn a_scroll_drag_held_still_before_lifting_does_not_coast() -> TestResult {
     let handle = scroll_handle();
     let mut ui = scroller(handle, bands);
     ui.pointer_moved(Point::new(50.0, 50.0));
@@ -590,9 +592,10 @@ fn a_scroll_drag_held_still_before_lifting_does_not_coast() {
     }
     ui.advance(0.2);
     ui.scroll_release();
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(handle.offset().y, 50.0, "stays where it was let go");
     assert_eq!(ui.next_frame(), Wake::Idle);
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -1672,13 +1675,13 @@ fn a_following_list_sticks_to_its_end_until_scrolled_up_and_resumes_at_the_botto
 fn a_fling_keeps_its_momentum_when_rows_measured_above_it_reanchor_the_list() -> TestResult {
     let mut list = List::measured(|| 400, 20.0, |_| div().h(50.0));
     list.go(200, Align::Top);
-    list.ui.run(0.1);
+    list.ui.run_until_idle()?;
     list.ui.pointer_moved(Point::new(50.0, 50.0));
     list.ui.flick(Point::new(0.0, 50.0), 0.05);
-    list.ui.run(0.25);
+    list.ui.advance(0.25);
     let coasting = list.handle.top_row().get_untracked();
     assert!(coasting < 199, "the flick moved up the list: {coasting}");
-    list.ui.run(4.0);
+    list.ui.run_until_idle()?;
     let rest = list.handle.top_row().get_untracked();
     assert!(
         rest + 4 <= coasting,
@@ -1711,7 +1714,7 @@ fn a_fling_through_a_virtual_list_wakes_the_ui_only_where_its_mounted_rows_run_o
     assert!(first >= 30, "rows were swapped in as it coasted: {first}");
 
     ui.flick(Point::new(0.0, -100.0), 0.05);
-    ui.wait_for_idle()?;
+    ui.run_until_idle()?;
     let next = mounted.borrow().first().copied().unwrap_or_default();
     assert!(
         next >= first + 30,
@@ -1738,7 +1741,7 @@ fn a_fling_into_the_end_of_a_virtual_list_keeps_its_rows_mounted_through_the_bou
 }
 
 #[rouge_core::test]
-fn a_virtual_lists_fling_stays_on_the_compositor_until_an_effect_reads_its_offset() {
+fn a_virtual_lists_fling_stays_on_the_compositor_until_an_effect_reads_its_offset() -> TestResult {
     let (mut ui, _, _, list) = rows(100_000);
     assert_eq!(list.top_row().get_untracked(), 0);
     ui.pointer_moved(Point::new(50.0, 50.0));
@@ -1750,7 +1753,7 @@ fn a_virtual_lists_fling_stays_on_the_compositor_until_an_effect_reads_its_offse
         list.top_row().get_untracked() > 5,
         "an untracked read of the top row still sees the live row"
     );
-    ui.run(10.0);
+    ui.run_until_idle()?;
 
     let seen = signal(0.0);
     effect(move || seen.set(list.scroll_handle().offset().y));
@@ -1761,6 +1764,7 @@ fn a_virtual_lists_fling_stays_on_the_compositor_until_an_effect_reads_its_offse
         ui.advance(FRAME);
         assert!(seen.get_untracked() > before, "{before} each frame");
     }
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -1874,36 +1878,38 @@ fn a_pinned_row_stays_mounted_in_place_while_the_list_scrolls_far_away() -> Test
 }
 
 #[rouge_core::test]
-fn an_axis_locked_drag_leaves_the_other_axis_to_a_touch_pan() {
+fn an_axis_locked_drag_leaves_the_other_axis_to_a_touch_pan() -> TestResult {
     let (mut ui, handle, dragged) = swipe_row_in_a_scroller(DragAxis::Horizontal);
     ui.swipe(Point::new(50.0, 80.0), Point::new(50.0, 30.0));
     assert_eq!(dragged.get_untracked(), 0.0, "a vertical pan is not a drag");
     assert!(handle.offset().y > 0.0, "it scrolls the list");
-    ui.run(5.0);
+    ui.run_until_idle()?;
     let rested = handle.offset().y;
     ui.swipe(Point::new(80.0, 50.0), Point::new(30.0, 50.0));
     assert_eq!(dragged.get_untracked(), -50.0, "a sideways swipe drags");
     assert_eq!(handle.offset().y, rested, "and scrolls nothing");
+    Ok(())
 }
 
 #[rouge_core::test]
-fn an_axis_locked_drag_yields_to_a_scroller_that_can_still_move() {
+fn an_axis_locked_drag_yields_to_a_scroller_that_can_still_move() -> TestResult {
     let (mut ui, handle, dragged) = swipe_row_in_a_scroller(DragAxis::Vertical);
     ui.swipe(Point::new(50.0, 80.0), Point::new(50.0, 30.0));
     assert_eq!(dragged.get_untracked(), 0.0);
     assert!(handle.offset().y > 0.0, "the list scrolls first");
     handle.scroll_to(Point::ZERO);
-    ui.run(5.0);
+    ui.run_until_idle()?;
     ui.swipe(Point::new(50.0, 30.0), Point::new(50.0, 80.0));
     assert_eq!(
         (dragged.get_untracked(), handle.offset().y),
         (50.0, 0.0),
         "at its top edge the list cannot move down, so the drag takes the pull"
     );
+    Ok(())
 }
 
 #[rouge_core::test]
-fn a_touch_pan_scrolls_without_clicking_and_flings_on_release() {
+fn a_touch_pan_scrolls_without_clicking_and_flings_on_release() -> TestResult {
     let (mut ui, handle, clicks) = touch_scroller();
     ui.touch(TouchPhase::Start, Point::new(50.0, 80.0));
     for y in [70.0, 50.0, 30.0] {
@@ -1913,18 +1919,19 @@ fn a_touch_pan_scrolls_without_clicking_and_flings_on_release() {
     ui.advance(0.0);
     assert_eq!(handle.offset().y, 50.0, "content follows the finger");
     ui.touch(TouchPhase::End, Point::new(50.0, 30.0));
-    ui.run(0.1);
+    ui.advance(0.1);
     assert!(
         handle.offset().y > 50.0,
         "keeps moving after the finger lifts"
     );
-    ui.run(5.0);
+    ui.run_until_idle()?;
     assert_eq!(clicks.get(), 0, "a pan is not a tap");
     assert_eq!(ui.next_frame(), Wake::Idle);
+    Ok(())
 }
 
 #[rouge_core::test]
-fn a_scroll_handle_wakes_the_ui_during_a_fling_only_while_a_live_scope_follows_it() {
+fn a_scroll_handle_wakes_the_ui_during_a_fling_only_while_a_live_scope_follows_it() -> TestResult {
     let (handle, watching, seen) = (scroll_handle(), signal(false), signal(Point::ZERO));
     let runs = signal(0);
     let mut ui = TestUi::canvas(move || {
@@ -1983,13 +1990,13 @@ fn a_scroll_handle_wakes_the_ui_during_a_fling_only_while_a_live_scope_follows_i
         Wake::Idle,
         "disposing the follower scope returns the fling to the compositor"
     );
-    ui.run(4.0);
+    ui.run_until_idle()?;
     let (rested, ran) = (handle.offset().y, runs.get_untracked());
     assert!(rested < 150.0, "{rested}");
     ui.flick(Point::new(0.0, -10.0), 0.05);
     ui.advance(FRAME);
     assert_eq!(ui.next_frame(), Wake::Idle, "{:?}", ui.busy());
-    ui.run(4.0);
+    ui.run_until_idle()?;
     assert!(
         handle.offset().y > 150.0,
         "the fling crossed where the disposed scope's fence was"
@@ -1999,6 +2006,7 @@ fn a_scroll_handle_wakes_the_ui_during_a_fling_only_while_a_live_scope_follows_i
         ran,
         "a fenced reader whose scope is disposed never wakes the UI again"
     );
+    Ok(())
 }
 
 #[rouge_core::test]

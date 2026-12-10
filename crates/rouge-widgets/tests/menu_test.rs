@@ -18,13 +18,13 @@ fn a_select_is_a_combo_box_whose_menu_items_choose() -> TestResult {
     assert_eq!(closed.value.as_deref(), Some("Two"));
     assert_eq!(closed.expanded, Some(false));
     ui.perform(Role::ComboBox, "Quality", Action::Click)?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.access_node(Role::ComboBox, "Quality")?.expanded,
         Some(true)
     );
     assert!(ui.perform(Role::MenuItem, "Three", Action::Click)?);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(quality.get(), 3);
     assert_eq!(
         ui.access_node(Role::ComboBox, "Quality")?.value.as_deref(),
@@ -37,32 +37,32 @@ fn a_select_is_a_combo_box_whose_menu_items_choose() -> TestResult {
 fn select_opens_a_menu_and_picks_by_click_or_keyboard() -> TestResult {
     let (mut ui, value) = select_fixture();
     ui.click_on("select")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.click_on("menu-item-Three")?;
     assert_eq!(value.get(), 3, "the third row");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("menu-item-Three").is_none(),
         "choosing closes the menu"
     );
     ui.click_on("select")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.click_on("menu-item-One")?;
     assert_eq!(value.get(), 1, "the first row");
-    ui.run(0.6);
+    ui.run_until_idle()?;
 
     assert!(
         ui.press("down"),
         "focus returns to the trigger, which opens on arrow down"
     );
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.press("down down enter");
     assert_eq!(value.get(), 3, "arrow keys walk the rows and enter picks");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.press("enter");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     ui.press("up escape");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(value.get(), 3, "escape closes without choosing");
     assert!(ui.bounds_of("menu-item-Three").is_none());
     Ok(())
@@ -85,14 +85,14 @@ fn context_menu_opens_at_the_pointer_on_secondary_click() -> TestResult {
         "a primary click does nothing"
     );
     ui.right_click_on("context-target")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let row = ui.rect_of("menu-item-Copy")?;
     assert!(
         row.origin.x >= pointer.x && row.origin.y >= pointer.y,
         "starts at the pointer"
     );
     ui.click_on("menu-item-Paste")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(chosen.get(), Some("paste"));
     assert!(ui.bounds_of("menu-item-Copy").is_none());
     Ok(())
@@ -108,7 +108,7 @@ fn a_context_menu_near_a_corner_flips_and_shifts_but_remains_clickable() -> Test
     });
     let pointer = ui.center_of("context-target")?;
     ui.right_click_on("context-target")?;
-    ui.run(0.6);
+    ui.run_until_idle()?;
     let row = ui.rect_of("menu-item-Copy")?;
     assert!(row.max().y <= pointer.y, "flips above the pointer");
     assert!(row.origin.x < pointer.x, "shifts away from the right edge");
@@ -136,35 +136,35 @@ fn nested_context_menus_are_keyboard_reachable_and_close_the_entire_chain() -> T
         .size_full()
     });
     ui.right_click_on("context-target")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.press("up");
     ui.press("enter");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert_eq!(chosen.get(), 3, "up wraps past the submenu to the last row");
     assert!(ui.bounds_of("menu-More").is_none());
 
     ui.right_click_on("context-target")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.press("right");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("menu-item-Nested").is_some());
     ui.press("left");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("menu-item-Nested").is_none());
     ui.press("enter");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("menu-item-Nested").is_some(),
         "focus returns to the submenu trigger"
     );
     ui.press("escape");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("menu-item-Nested").is_none());
     assert!(ui.bounds_of("menu-More").is_some());
     ui.press("right");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.press("enter");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert_eq!(chosen.get(), 2);
     assert!(
         ui.bounds_of("menu-More").is_none(),
@@ -205,9 +205,9 @@ fn context_menu_focus_policy_preserves_editor_for_nested_actions_and_callbacks()
     assert!(focus.is_focused());
     for title in ["Callback", "Select All"] {
         ui.right_click_on("editor")?;
-        ui.run(0.2);
+        ui.run_until_idle()?;
         ui.click_on("menu-Commands")?;
-        ui.run(0.2);
+        ui.run_until_idle()?;
         ui.click_on(&format!("menu-item-{title}"))?;
         assert!(focus.is_focused());
         for command in ui.take_window_commands() {
@@ -215,7 +215,7 @@ fn context_menu_focus_policy_preserves_editor_for_nested_actions_and_callbacks()
                 assert!(item.dispatch(&mut ui));
             }
         }
-        ui.run(0.2);
+        ui.run_until_idle()?;
     }
     assert!(called.get());
     ui.type_text("changed");
@@ -242,7 +242,7 @@ fn menu_flips_and_clamps_at_window_edges_and_activates_by_keyboard() -> TestResu
     });
     assert!(ui.bounds_of("menu-item-Edit").is_none());
     ui.click_on("trigger")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     let trigger = ui.rect_of("trigger")?;
     let entry = ui.rect_of("menu-item-Delete")?;
     assert!(entry.max().y <= trigger.origin.y, "flips above the trigger");
@@ -253,17 +253,17 @@ fn menu_flips_and_clamps_at_window_edges_and_activates_by_keyboard() -> TestResu
     ui.press("end");
     ui.press("enter");
     assert_eq!(chosen.get(), 2);
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("menu-item-Delete").is_none());
     ui.press("enter");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.click_on("menu-item-Edit")?;
     assert_eq!(chosen.get(), 1);
-    ui.run(0.2);
+    ui.run_until_idle()?;
     ui.press("enter");
-    ui.run(0.2);
+    ui.run_until_idle()?;
     click_over(&mut ui, "outside")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("menu-item-Edit").is_none());
     Ok(())
 }
@@ -278,7 +278,7 @@ fn menu_items_can_be_given_their_own_test_id() -> TestResult {
         (dropdown(items), chosen)
     });
     ui.click_on("trigger")?;
-    ui.run(0.2);
+    ui.run_until_idle()?;
     assert!(ui.bounds_of("menu-item-Archive inactive threads").is_none());
     ui.click_on("archive")?;
     assert!(chosen.get());
@@ -289,12 +289,12 @@ fn menu_items_can_be_given_their_own_test_id() -> TestResult {
 fn hovering_a_dropdown_item_highlights_its_row() -> TestResult {
     let mut ui = two_rows();
     ui.click_on("trigger")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let row = ui.rect_of("second")?;
     let (x, y) = ((row.origin.x + 4.0) as u32, row.center().y as u32);
     let resting = ui.pixel(x, y)?;
     ui.hover_on("second")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let hovered = ui.pixel(x, y)?;
     assert_ne!(resting, hovered, "the hovered row is highlighted");
     Ok(())
@@ -304,14 +304,14 @@ fn hovering_a_dropdown_item_highlights_its_row() -> TestResult {
 fn a_dropdown_opened_by_the_pointer_highlights_no_row_until_the_keyboard_moves() -> TestResult {
     let mut ui = two_rows();
     ui.click_on("trigger")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(
         row_shade(&mut ui, "first")?,
         row_shade(&mut ui, "second")?,
         "no row is highlighted after a click"
     );
     ui.press("down");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_ne!(
         row_shade(&mut ui, "first")?,
         row_shade(&mut ui, "second")?,
@@ -325,7 +325,7 @@ fn a_dropdown_opened_by_the_keyboard_highlights_its_first_row() -> TestResult {
     let mut ui = two_rows();
     ui.press("tab");
     ui.press("down");
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_ne!(
         row_shade(&mut ui, "first")?,
         row_shade(&mut ui, "second")?,
@@ -347,7 +347,7 @@ fn group_labels_are_skipped_by_the_keyboard_and_shortcuts_sit_in_a_key_cap() -> 
         (dropdown(items), chosen)
     });
     ui.click_on("trigger")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let label = ui.text_bounds("Library").ok_or("the label is drawn")?;
     let first = ui.rect_of("menu-item-Play next")?;
     let last = ui.rect_of("menu-item-Remove")?;
@@ -359,12 +359,12 @@ fn group_labels_are_skipped_by_the_keyboard_and_shortcuts_sit_in_a_key_cap() -> 
         2,
         "arrows step from item to item over the label"
     );
-    ui.run(0.3);
+    ui.run_until_idle()?;
     ui.click_on("trigger")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     chosen.set(0);
     ui.click_text("Library")?;
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(chosen.get(), 0, "a label does nothing");
     assert!(
         ui.bounds_of("menu-item-Remove").is_some(),
@@ -385,7 +385,7 @@ fn select_lists_its_options_in_a_sheet_on_a_handheld() -> TestResult {
         }
     });
     ui.tap_on("select")?;
-    ui.run(2.0);
+    ui.run_until_idle()?;
     let row = ui.rect_of("menu-item-Two")?;
     let trigger = ui.rect_of("select")?;
     let viewport = ui.rect_of("viewport")?;
@@ -400,7 +400,7 @@ fn select_lists_its_options_in_a_sheet_on_a_handheld() -> TestResult {
     );
     ui.tap_on("menu-item-Two")?;
     assert_eq!(value.get(), 2);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.bounds_of("menu-item-Two"),
         None,
@@ -427,31 +427,31 @@ fn on_touch_a_long_press_opens_the_context_menu_and_a_tap_or_a_pan_does_not() ->
     let at = row.center();
     let pan = Point::new(at.x, row.max().y + row.size.height);
     ui.tap_on("row")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(opened.get(), 1, "a tap is still a tap");
     assert_eq!(ui.bounds_of("menu-item-Flag"), None);
     ui.touch(TouchPhase::Start, at);
-    ui.run(0.3);
+    ui.advance(0.3);
     ui.touch(TouchPhase::Move, pan);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.touch(TouchPhase::End, pan);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.bounds_of("menu-item-Flag"),
         None,
         "a pan is not a long press"
     );
     ui.touch(TouchPhase::Start, at);
-    ui.run(0.3);
+    ui.advance(0.3);
     assert_eq!(ui.bounds_of("menu-item-Flag"), None, "not yet");
-    ui.run(1.5);
+    ui.run_until_idle()?;
     let row = ui.rect_of("menu-item-Flag")?;
     assert!(
         row.origin.y > ui.rect_of("viewport")?.center().y,
         "it opens at the bottom as a sheet: {row:?}"
     );
     ui.touch(TouchPhase::End, at);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         opened.get(),
         1,

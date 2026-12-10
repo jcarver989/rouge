@@ -16,7 +16,7 @@ fn a_sheet_rises_to_its_first_detent_and_then_idles() -> TestResult {
     open.set(true);
     ui.advance(0.0);
     assert!(ui.is_animating(), "it slides in");
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(top(&mut ui)?, 400.0, "the medium detent is half the window");
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     Ok(())
@@ -26,26 +26,26 @@ fn a_sheet_rises_to_its_first_detent_and_then_idles() -> TestResult {
 fn a_drag_settles_on_the_nearest_detent_and_a_flick_carries_it_further() -> TestResult {
     let (mut ui, open) = queue([Detent::Medium, Detent::Large]);
     open.set(true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     ui.swipe_over(Point::new(200.0, 410.0), Point::new(200.0, 380.0), 1.0);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(top(&mut ui)?, 400.0, "a short slow drag springs back");
     ui.swipe_over(Point::new(200.0, 410.0), Point::new(200.0, 100.0), 1.0);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(
         top(&mut ui)?,
         8.0,
         "dragged most of the way, it opens fully"
     );
     ui.swipe_over(Point::new(200.0, 20.0), Point::new(200.0, 80.0), 0.05);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(
         top(&mut ui)?,
         400.0,
         "a quick flick down drops a detent although it moved only a little"
     );
     ui.swipe_over(Point::new(200.0, 410.0), Point::new(200.0, 700.0), 0.3);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(!open.get(), "dragged off the bottom, it closes");
     assert_eq!(ui.bounds_of("queue"), None);
     Ok(())
@@ -65,14 +65,14 @@ fn the_scrim_and_escape_dismiss_without_reaching_the_page() -> TestResult {
         }
     });
     open.set(true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     ui.click_at(200.0, 100.0);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!((open.get(), behind.get()), (false, 0), "a scrim tap closes");
     open.set(true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     ui.press("escape");
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(!open.get(), "so does escape");
     Ok(())
 }
@@ -87,7 +87,7 @@ fn a_sheet_without_detents_hugs_its_content() -> TestResult {
             </sheet>
         }
     });
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(
         top(&mut ui)?,
         800.0 - 120.0 - 20.0,
@@ -100,16 +100,16 @@ fn a_sheet_without_detents_hugs_its_content() -> TestResult {
 fn the_grabber_moves_between_detents_from_the_keyboard() -> TestResult {
     let (mut ui, open) = queue([Detent::Medium, Detent::Large]);
     open.set(true);
-    ui.run(2.0);
+    ui.run_until_idle()?;
     ui.press("tab");
     ui.press("up");
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(top(&mut ui)?, 8.0);
     ui.press("down");
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert_eq!(top(&mut ui)?, 400.0);
     ui.press("down");
-    ui.run(2.0);
+    ui.run_until_idle()?;
     assert!(!open.get(), "down from the lowest detent closes");
     Ok(())
 }

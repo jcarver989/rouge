@@ -125,14 +125,14 @@ fn counter_shots(ui: &mut TestUi) -> Result<(), DemoError> {
     for _ in 0..6 {
         ui.click(Point::new(346.0, 266.0));
     }
-    ui.run(0.1);
+    ui.run_until_idle()?;
     save(ui, "counter-6")
 }
 
 fn glass_shots(ui: &mut TestUi) -> Result<(), DemoError> {
     save(ui, "glass-rest")?;
     ui.click(Point::new(300.0, 120.0));
-    ui.run(0.1);
+    ui.advance(0.1);
     save(ui, "glass-springing")
 }
 
@@ -151,14 +151,14 @@ fn effects_shots(ui: &mut TestUi) -> Result<(), DemoError> {
 }
 
 fn motion_shots(ui: &mut TestUi) -> Result<(), DemoError> {
-    ui.run(1.0);
+    ui.run_until_idle()?;
     save(ui, "motion-rest")?;
     ui.pointer_moved(Point::new(200.0, 300.0));
     ui.scroll(Point::new(0.0, -1_400_000.0));
     ui.click(Point::new(500.0, 64.0));
     ui.click(Point::new(600.0, 280.0));
     ui.click(Point::new(600.0, 180.0));
-    ui.run(0.1);
+    ui.advance(0.1);
     save(ui, "motion-moving")
 }
 
@@ -166,35 +166,35 @@ fn diff_shots(ui: &mut TestUi) -> Result<(), DemoError> {
     save(ui, "diff-unified")?;
     ui.pointer_moved(Point::new(700.0, 400.0));
     ui.scroll(Point::new(0.0, -2610.0));
-    ui.run(0.1);
+    ui.run_until_idle()?;
     save(ui, "diff-scrolled")?;
     ui.click_on("diff-split")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     save(ui, "diff-split")?;
     ui.click_on("diff-file-0")?;
     ui.click_on("diff-line-Split(0, 1)-New")?;
-    ui.run(0.15);
+    ui.run_until_idle()?;
     save(ui, "diff-selected")?;
     ui.click_on("diff-line-Split(0, 1)-New-comment")?;
     ui.type_text("Keep the shared key bindings in the public prelude.");
-    ui.run(0.1);
+    ui.run_until_idle()?;
     save(ui, "diff-comment")
 }
 
 fn settings_shots(ui: &mut TestUi) -> Result<(), DemoError> {
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.click(Point::new(400.0, 100.0));
     ui.key_down(KeyEvent::typed("!"));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     save(ui, "settings-general")?;
     for (name, tab, target) in [
         ("settings-dark", 120.0, (509.0, 107.0)),
         ("settings-modal", 200.0, (493.0, 150.0)),
     ] {
         ui.click(Point::new(tab, 18.0));
-        ui.run(0.5);
+        ui.run_until_idle()?;
         ui.click(Point::new(target.0, target.1));
-        ui.run(0.5);
+        ui.run_until_idle()?;
         save(ui, name)?;
     }
     Ok(())

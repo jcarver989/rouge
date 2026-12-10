@@ -31,7 +31,7 @@ fn a_press_sends_one_ring_from_the_pointer_inside_the_button_and_then_is_gone() 
         "an idle button draws nothing"
     );
     ui.pointer_moved(near);
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let rest = sample(&mut ui, near + Point::new(8.0, 0.0))?;
     let outside = sample(&mut ui, Point::new(at.origin.x - 3.0, at.center().y))?;
     ui.pointer_down(PointerButton::Primary);
@@ -58,7 +58,7 @@ fn a_press_sends_one_ring_from_the_pointer_inside_the_button_and_then_is_gone() 
         outside,
         "and never leaves the button"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("save-ripple").is_none(),
         "the layer is removed"
@@ -133,7 +133,9 @@ fn a_menu_pours_from_its_trigger_without_layout_or_paint_and_then_is_still() -> 
 
     ui.click_on("units")?;
     ui.advance(0.0);
-    let ((), work) = ui.measure(|ui| ui.run(0.06))?;
+    let ((), work) = ui.measure(|ui| {
+        ui.advance(0.06);
+    })?;
     work.at_most(&[("layouts", 0), ("paints", 0)])?;
     let falling = sample(&mut ui, near)?;
     assert_eq!(
@@ -141,7 +143,7 @@ fn a_menu_pours_from_its_trigger_without_layout_or_paint_and_then_is_still() -> 
         page,
         "the water has not fallen that far yet"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_ne!(
         sample(&mut ui, near)?,
         falling,
@@ -176,7 +178,7 @@ fn a_pouring_menu_takes_a_click_at_once_and_its_water_falls_away_behind_it() -> 
     ui.advance(0.02);
     assert!(ui.is_animating(), "while the water lets go and falls away");
     assert_ne!(sample(&mut ui, under)?, page);
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(sample(&mut ui, under)?, page, "until nothing is left");
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
@@ -193,7 +195,7 @@ fn without_motion_a_menu_is_there_at_once() -> TestResult {
     ui.advance(1.0 / 60.0);
     assert!(ui.bounds_of("menu-item-litres").is_some());
     assert!(!ui.is_animating(), "nothing pours");
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
 }
@@ -269,7 +271,7 @@ fn a_floating_field_is_ringed_by_an_aurora_just_outside_its_edge_until_it_lands(
         assert_eq!(ui.compositor_frames(1.0)?, 0, "a dry field draws nothing");
 
         floating.set(true);
-        ui.run(1.0);
+        ui.run_until_idle()?;
         assert_ne!(read(&mut ui)?, dry, "the light shows on a {page:?} page");
         assert_eq!(sample(&mut ui, inside)?, within, "the field itself is dry");
         assert_eq!(sample(&mut ui, beyond)?, past, "and the light stays close");
@@ -280,7 +282,7 @@ fn a_floating_field_is_ringed_by_an_aurora_just_outside_its_edge_until_it_lands(
         );
 
         floating.set(false);
-        ui.run(1.0);
+        ui.run_until_idle()?;
         assert_eq!(read(&mut ui)?, dry, "the light ebbs away");
     }
     Ok(())
@@ -308,7 +310,7 @@ fn a_focused_input_floats_and_lands_again_when_focus_moves_on() -> TestResult {
         let at = ui.rect_of(id)?;
         let dry = below(&mut ui, at)?;
         ui.click_on(id)?;
-        ui.run(1.0);
+        ui.run_until_idle()?;
         assert_ne!(
             below(&mut ui, at)?,
             dry,
@@ -334,10 +336,10 @@ fn the_light_on_a_focused_input_drifts_when_it_is_typed_in_and_then_is_still() -
     ui.click_on("text")?;
     let at = ui.rect_of("text")?;
     for moved in ["taking the focus", "typing"] {
-        ui.run(0.5);
+        ui.advance(0.5);
         let stirred = below(&mut ui, at)?;
         assert!(ui.compositor_frames(1.0)? > 0, "{moved} stirs the light");
-        ui.run(8.0);
+        ui.run_until_idle()?;
         assert_ne!(below(&mut ui, at)?, stirred, "the light drifts on");
         assert_eq!(ui.compositor_frames(2.0)?, 0, "and then it is still");
         ui.type_text("a");
@@ -368,7 +370,7 @@ fn pressed(ui: &mut TestUi, tried: &[(&str, bool)]) -> TestResult {
             *ripples,
             "{id}"
         );
-        ui.run(1.5);
+        ui.run_until_idle()?;
     }
     Ok(())
 }

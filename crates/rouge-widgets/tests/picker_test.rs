@@ -8,7 +8,7 @@ use rouge_widgets::*;
 use SearchPickerEvent::{Chose, Highlighted, Query};
 
 #[rouge_core::test]
-fn an_item_matches_its_prefix_label_subtitle_details_and_keywords() {
+fn an_item_matches_its_prefix_label_subtitle_details_and_keywords() -> TestResult {
     let (mut ui, handle, _) = SearchPickerTest::new(vec![
         PickerItem::new("match", "Label")
             .prefix("pfx")
@@ -20,12 +20,13 @@ fn an_item_matches_its_prefix_label_subtitle_details_and_keywords() {
     .build();
     for query in ["pfx", "Label", "Sub", "first", "hidden"] {
         handle.query().set(query.to_owned());
-        assert_eq!(visible(&mut ui, ["match", "other"]), ["match"], "{query}");
+        assert_eq!(visible(&mut ui, ["match", "other"])?, ["match"], "{query}");
     }
+    Ok(())
 }
 
 #[rouge_core::test]
-fn matches_are_ranked_best_first_and_misses_dropped() {
+fn matches_are_ranked_best_first_and_misses_dropped() -> TestResult {
     let (mut ui, handle, events) = SearchPickerTest::new(vec![
         PickerItem::new("toggle", "Toggle split / unified"),
         PickerItem::new("submit", "Submit review"),
@@ -34,14 +35,15 @@ fn matches_are_ranked_best_first_and_misses_dropped() {
     .build();
     let ids = ["toggle", "submit", "stage"];
     handle.query().set("sub".to_owned());
-    assert_eq!(visible(&mut ui, ids), ["submit"]);
+    assert_eq!(visible(&mut ui, ids)?, ["submit"]);
     handle.query().set("st".to_owned());
-    assert_eq!(visible(&mut ui, ids)[0], "stage");
+    assert_eq!(visible(&mut ui, ids)?[0], "stage");
     handle.query().set("zzz".to_owned());
-    assert_eq!(visible(&mut ui, ids), Vec::<&str>::new());
+    assert_eq!(visible(&mut ui, ids)?, Vec::<&str>::new());
     assert!(ui.text_bounds("No matching items").is_some());
     handle.choose();
     assert!(!events.with(|events| events.iter().any(|event| matches!(event, Chose(_)))));
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -53,7 +55,7 @@ fn groups_stay_together_in_first_appearance_order_under_their_headers() -> TestR
     ])
     .build();
     assert_eq!(
-        visible(&mut ui, ["next", "theme", "previous"]),
+        visible(&mut ui, ["next", "theme", "previous"])?,
         ["next", "previous", "theme"]
     );
     let navigation = ui.text_bounds("Navigation").ok_or("no Navigation header")?;
@@ -86,7 +88,7 @@ fn the_highlight_skips_disabled_items_and_stops_at_either_end() {
 }
 
 #[rouge_core::test]
-fn an_unfiltered_picker_reports_the_query_and_lists_everything() {
+fn an_unfiltered_picker_reports_the_query_and_lists_everything() -> TestResult {
     let (mut ui, handle, events) = SearchPickerTest::new(vec![
         PickerItem::new("alpha", "Alpha"),
         PickerItem::new("beta", "Beta"),
@@ -94,12 +96,13 @@ fn an_unfiltered_picker_reports_the_query_and_lists_everything() {
     .unfiltered()
     .build();
     handle.query().set("zzz".to_owned());
-    assert_eq!(visible(&mut ui, ["alpha", "beta"]), ["alpha", "beta"]);
+    assert_eq!(visible(&mut ui, ["alpha", "beta"])?, ["alpha", "beta"]);
     assert_eq!(events.get(), [Query("zzz".to_owned())]);
+    Ok(())
 }
 
 #[rouge_core::test]
-fn a_limited_picker_limits_its_matches_not_its_items() {
+fn a_limited_picker_limits_its_matches_not_its_items() -> TestResult {
     let (mut ui, handle, _) = SearchPickerTest::new(vec![
         PickerItem::new("submit", "Submit review"),
         PickerItem::new("stage", "Stage all"),
@@ -108,13 +111,14 @@ fn a_limited_picker_limits_its_matches_not_its_items() {
     .max_matches(1)
     .build();
     let ids = ["submit", "stage", "show"];
-    assert_eq!(visible(&mut ui, ids), ["submit"]);
+    assert_eq!(visible(&mut ui, ids)?, ["submit"]);
     handle.query().set("split".to_owned());
-    assert_eq!(visible(&mut ui, ids), ["show"]);
+    assert_eq!(visible(&mut ui, ids)?, ["show"]);
+    Ok(())
 }
 
 #[rouge_core::test]
-fn only_matching_items_can_be_highlighted() {
+fn only_matching_items_can_be_highlighted() -> TestResult {
     let (mut ui, handle, events) = SearchPickerTest::new(vec![
         PickerItem::new("submit", "Submit review"),
         PickerItem::new("stage", "Stage all"),
@@ -122,17 +126,18 @@ fn only_matching_items_can_be_highlighted() {
     ])
     .build();
     handle.query().set("split".to_owned());
-    ui.run(0.0);
+    ui.run_until_idle()?;
     handle.highlight(0);
     handle.choose();
     assert_eq!(
         events.get(),
         [Query("split".to_owned()), Highlighted(2), Chose(2)]
     );
+    Ok(())
 }
 
 #[rouge_core::test]
-fn replacing_items_keeps_the_query_and_regroups() {
+fn replacing_items_keeps_the_query_and_regroups() -> TestResult {
     let (mut ui, handle, _) = SearchPickerTest::new(vec![
         PickerItem::new("gate", "gate"),
         PickerItem::new("beta", "beta"),
@@ -140,17 +145,18 @@ fn replacing_items_keeps_the_query_and_regroups() {
     .build();
     let ids = ["gate", "beta", "delta", "gamma", "alpha"];
     handle.query().set("ga".to_owned());
-    assert_eq!(visible(&mut ui, ids), ["gate"]);
+    assert_eq!(visible(&mut ui, ids)?, ["gate"]);
     handle.set_items(vec![
         PickerItem::new("delta", "delta").group("Sooner"),
         PickerItem::new("gamma", "gamma").group("Later"),
         PickerItem::new("alpha", "alpha").group("Sooner"),
     ]);
-    assert_eq!(visible(&mut ui, ids), ["gamma"]);
+    assert_eq!(visible(&mut ui, ids)?, ["gamma"]);
     assert_eq!(handle.query().get(), "ga");
     assert!(ui.text_bounds("Later").is_some() && ui.text_bounds("Sooner").is_none());
     handle.query().set(String::new());
-    assert_eq!(visible(&mut ui, ids), ["delta", "alpha", "gamma"]);
+    assert_eq!(visible(&mut ui, ids)?, ["delta", "alpha", "gamma"]);
+    Ok(())
 }
 
 #[rouge_core::test]
@@ -235,7 +241,7 @@ fn keyboard_highlight_reveals_the_entire_variable_height_row() -> TestResult {
     });
     ui.press("pagedown");
     ui.press("pagedown");
-    ui.run(0.15);
+    ui.run_until_idle()?;
     let viewport = ui.rect_of("picker-results")?;
     let row = ui.rect_of("option-16")?;
     assert!(
@@ -293,7 +299,7 @@ fn a_long_list_beside_a_preview_scrolls_inside_the_picker() -> TestResult {
     for _ in 0..6 {
         ui.press("pagedown");
     }
-    ui.run(0.15);
+    ui.run_until_idle()?;
     let last = ui.rect_of("option-39")?;
     assert!(
         last.origin.y >= picker.origin.y && last.max().y <= picker.max().y,
@@ -343,7 +349,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
             view! { <search_picker handle test_id="picker" max_list_height=Length::Px(128.0)/> };
         (picker, handle)
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(covers(&mut ui, "option-0")?);
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     let row = ui.rect_of("option-0")?;
@@ -356,7 +362,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
     handle.move_highlight(2);
     ui.advance(0.0);
     assert!(ui.is_animating(), "the highlight slides");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(covers(&mut ui, "option-2")?);
     assert_eq!(ui.stats().elements_created, created, "the same layer moved");
     let before = ui.rect_of("option-2")?;
@@ -367,7 +373,7 @@ fn one_highlight_layer_slides_between_rows_and_scrolls_with_them() -> TestResult
         covers(&mut ui, "option-2")?,
         "scrolling carries the highlight with its row"
     );
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     Ok(())
 }
@@ -380,7 +386,7 @@ fn the_highlight_snaps_to_a_hovered_row_and_slides_for_the_keyboard() -> TestRes
             .collect(),
     )
     .build();
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let accent = UiPalette::light().map(Color::from).accent.to_rgba8();
     for row in ["option-3", "option-6", "option-5"] {
         let at = ui.rect_of(row)?;
@@ -399,7 +405,7 @@ fn the_highlight_snaps_to_a_hovered_row_and_slides_for_the_keyboard() -> TestRes
     handle.move_highlight(-2);
     ui.advance(0.0);
     assert!(ui.is_animating(), "keyboard moves still slide");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(covers(&mut ui, "option-3")?);
     handle.move_highlight(2);
     ui.advance(0.0);
@@ -465,14 +471,17 @@ fn covers(ui: &mut TestUi, row: &str) -> Result<bool, TestError> {
         && near(highlight.size.height, row.size.height))
 }
 
-fn visible<const N: usize>(ui: &mut TestUi, ids: [&'static str; N]) -> Vec<&'static str> {
-    ui.run(0.0);
+fn visible<const N: usize>(
+    ui: &mut TestUi,
+    ids: [&'static str; N],
+) -> Result<Vec<&'static str>, TestError> {
+    ui.run_until_idle()?;
     let mut shown: Vec<_> = ids
         .into_iter()
         .filter_map(|id| ui.bounds_of(id).map(|rect| (rect.origin.y, id)))
         .collect();
     shown.sort_by(|a, b| a.0.total_cmp(&b.0));
-    shown.into_iter().map(|(_, id)| id).collect()
+    Ok(shown.into_iter().map(|(_, id)| id).collect())
 }
 
 #[rouge_core::test]
@@ -484,7 +493,7 @@ fn people_lead_with_their_avatar_and_icons_share_its_column() -> TestResult {
         ];
         view! { <picker_list items test_id="list" on_choose={|_: usize| {}}/> }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert!(
         ui.text_bounds("M").is_some(),
         "a person shows their initial"

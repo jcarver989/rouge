@@ -310,7 +310,7 @@ fn a_linked_follower_glides_when_retargeted_but_stays_glued_when_its_leader_move
                 .child(cell("second", second)),
         )
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("indicator")?, ui.rect_of("first")?);
 
     ui.set_size(Size::new(260.0, 100.0));
@@ -334,7 +334,7 @@ fn a_linked_follower_glides_when_retargeted_but_stays_glued_when_its_leader_move
         from < mid && mid < to,
         "switching leaders still glides smoothly: {mid} between {from} and {to}"
     );
-    ui.run(0.6);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("indicator")?, ui.rect_of("second")?);
     Ok(())
 }

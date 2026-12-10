@@ -19,7 +19,7 @@ fn every_pace_settles_and_then_draws_no_more_frames() -> TestResult {
         x.set(100.0);
         ui.advance(0.0);
         assert!(ui.is_animating(), "{pace:?} animates");
-        ui.run(1.5);
+        ui.run_until_idle()?;
         assert!(!ui.is_animating(), "{pace:?} settles");
         assert_eq!(ui.compositor_frames(1.0)?, 0, "{pace:?} idles");
     }
@@ -55,7 +55,7 @@ fn a_pace_drives_a_layout_transition_until_it_settles() -> TestResult {
     wide.set(true);
     ui.advance(0.0);
     assert!(ui.is_animating());
-    ui.run(1.5);
+    ui.run_until_idle()?;
     assert!(!ui.is_animating());
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
@@ -111,7 +111,7 @@ fn a_space_sets_padding_and_gaps_wherever_a_length_does() -> TestResult {
 #[rouge_core::test]
 fn every_control_is_a_whole_number_of_units_tall_and_starts_on_the_grid() -> TestResult {
     let mut ui = component_test().size(480.0, 1200.0).build(catalogue);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let off_grid: Vec<String> = ui
         .named_bounds()
         .into_iter()
@@ -137,7 +137,7 @@ fn on_touch_every_control_stays_on_the_grid_and_offers_a_44_px_target() -> TestR
         .size(480.0, 1600.0)
         .input(InputKind::Touch)
         .build(catalogue);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     for control in CONTROLS {
         let bounds = ui.rect_of(control)?;
         assert_eq!(

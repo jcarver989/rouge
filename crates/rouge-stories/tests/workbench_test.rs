@@ -20,12 +20,12 @@ fn the_first_story_is_shown_and_choosing_another_replaces_it() -> TestResult {
         expect exists plain
         expect missing count
     "#;
-    plays(&mut open(sample()), script)
+    plays(&mut open(sample())?, script)
 }
 
 #[rouge::test]
 fn stories_are_listed_under_their_group_and_a_group_folds_away() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let (group, story) = (
         ui.rect_of("wb-group-buttons")?,
         ui.rect_of("wb-story-buttons-plain")?,
@@ -54,12 +54,12 @@ fn typing_in_the_search_field_keeps_only_the_stories_that_match() -> TestResult 
         expect missing wb-story-buttons-plain
         expect missing wb-story-canvas
     ";
-    plays(&mut open(sample()), script)
+    plays(&mut open(sample())?, script)
 }
 
 #[rouge::test]
 fn a_phone_frame_with_touch_input_gives_the_story_a_compact_touch_presentation() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let script = r#"
         click wb-story-layout-presentation
         run 1
@@ -82,7 +82,7 @@ fn a_phone_frame_with_touch_input_gives_the_story_a_compact_touch_presentation()
 
 #[rouge::test]
 fn the_appearance_switch_changes_the_palette_the_story_draws_with() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let mut seen = Vec::new();
     for step in [
         "wb-story-canvas",
@@ -108,15 +108,15 @@ fn a_saved_story_and_its_saved_settings_are_restored_unless_code_sets_them() -> 
         expect text wb-title "Layout/Presentation"
         expect text presentation "Touch Regular"
     "#;
-    plays(&mut open(saved()), script)?;
+    plays(&mut open(saved())?, script)?;
     let script = "expect text presentation \"Touch Compact\"";
-    plays(&mut open(saved().frame(Frame::Phone)), script)
+    plays(&mut open(saved().frame(Frame::Phone))?, script)
 }
 
 #[rouge::test]
 fn choosing_a_story_and_changing_a_control_are_saved() -> TestResult {
     let storage = MemoryStorage::default();
-    let mut ui = open(sample().storage(Rc::new(storage.clone())));
+    let mut ui = open(sample().storage(Rc::new(storage.clone())))?;
     plays(
         &mut ui,
         "click wb-control-disabled\nclick wb-story-buttons-plain\nrun 1",
@@ -134,13 +134,13 @@ fn choosing_a_story_and_changing_a_control_are_saved() -> TestResult {
 fn a_saved_story_that_no_longer_exists_falls_back_to_the_first() -> TestResult {
     let storage = MemoryStorage::default();
     storage.insert("story", "\"removed\"");
-    let mut ui = open(sample().storage(Rc::new(storage)));
+    let mut ui = open(sample().storage(Rc::new(storage)))?;
     plays(&mut ui, "expect text wb-title \"Buttons/Counter\"")
 }
 
 #[rouge::test]
 fn the_sidebar_and_the_panel_fold_away_and_give_the_stage_their_room() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let before = ui.rect_of("wb-stage")?;
     plays(
         &mut ui,
@@ -164,7 +164,7 @@ fn the_sidebar_and_the_panel_fold_away_and_give_the_stage_their_room() -> TestRe
 
 #[rouge::test]
 fn dragging_a_divider_resizes_the_sidebar_and_the_panel_within_their_limits() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let (sidebar, panel) = (ui.rect_of("wb-sidebar")?, ui.rect_of("wb-panel")?);
     let edge = Point::new(sidebar.max().x - 2.0, sidebar.center().y);
     ui.drag(edge, Point::new(edge.x + 100.0, edge.y));
@@ -184,7 +184,7 @@ fn the_layout_of_the_workbench_is_saved_and_restored() -> TestResult {
     let storage = MemoryStorage::default();
     storage.insert("sidebar", "false");
     storage.insert("panel-height", "320.0");
-    let mut ui = open(sample().storage(Rc::new(storage.clone())));
+    let mut ui = open(sample().storage(Rc::new(storage.clone())))?;
     assert_eq!(ui.bounds_of("wb-sidebar"), None);
     assert_eq!(ui.rect_of("wb-panel")?.size.height, 320.0);
     plays(
@@ -199,7 +199,7 @@ fn the_layout_of_the_workbench_is_saved_and_restored() -> TestResult {
 
 #[rouge::test]
 fn in_a_narrow_window_the_sidebar_is_a_drawer_that_closes_on_a_choice() -> TestResult {
-    let mut ui = show(sample().workbench(), (610.0, 800.0));
+    let mut ui = show(sample().workbench(), (610.0, 800.0))?;
     assert_eq!(ui.bounds_of("wb-sidebar"), None);
     let stage = ui.rect_of("wb-stage")?;
     let script = r#"
@@ -223,7 +223,7 @@ fn on_a_phone_the_stories_are_the_first_page_and_back_returns_to_them() -> TestR
         .size(390.0, 844.0)
         .input(InputKind::Touch)
         .build(move || sample().workbench());
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let script = r#"
         expect exists wb-search
         expect fit
@@ -249,7 +249,7 @@ fn a_narrow_toolbar_keeps_the_display_settings_behind_a_button() -> TestResult {
         run 1
         expect exists wb-frame-phone
     ";
-    let mut ui = show(sample().workbench(), (700.0, 800.0));
+    let mut ui = show(sample().workbench(), (700.0, 800.0))?;
     plays(&mut ui, script)?;
     assert_eq!(ui.rect_of("wb-stage")?.size.width, 390.0);
     Ok(())
@@ -262,7 +262,7 @@ fn a_story_alone_fills_the_window_and_reads_the_windows_own_presentation() -> Te
         .size(390.0, 844.0)
         .input(InputKind::Touch)
         .build(move || solo);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let stage = ui.rect_of("wb-stage")?;
     assert_eq!((stage.size.width, stage.size.height), (390.0, 844.0));
     assert_eq!(ui.text_of("presentation").as_deref(), Some("Touch Compact"));
@@ -273,10 +273,10 @@ fn a_story_alone_fills_the_window_and_reads_the_windows_own_presentation() -> Te
 fn a_story_alone_takes_touch_and_the_appearance_from_the_stories() -> TestResult {
     let solo = sample().touch(true).solo("Layout/Presentation")?;
     let script = "expect text presentation \"Touch Regular\"";
-    plays(&mut show(solo, (800.0, 600.0)), script)?;
+    plays(&mut show(solo, (800.0, 600.0))?, script)?;
     let mut seen = Vec::new();
     for dark in [false, true] {
-        let ui = show(sample().dark(dark).solo("Canvas")?, (800.0, 600.0));
+        let ui = show(sample().dark(dark).solo("Canvas")?, (800.0, 600.0))?;
         seen.push(ui.text_of("canvas").ok_or("canvas")?);
     }
     assert_ne!(seen[0], seen[1]);
@@ -286,7 +286,7 @@ fn a_story_alone_takes_touch_and_the_appearance_from_the_stories() -> TestResult
 #[rouge::test]
 fn the_wrapper_surrounds_every_story() -> TestResult {
     let stories = sample().wrap(|story| div().p(16.0).test_id("wrapper").child(story));
-    let mut ui = show(stories.solo("Buttons/Plain")?, (800.0, 600.0));
+    let mut ui = show(stories.solo("Buttons/Plain")?, (800.0, 600.0))?;
     let (wrapper, plain) = (ui.rect_of("wrapper")?, ui.rect_of("plain")?);
     assert!(wrapper.contains(plain.center()), "{wrapper} holds {plain}");
     Ok(())
@@ -294,7 +294,7 @@ fn the_wrapper_surrounds_every_story() -> TestResult {
 
 #[rouge::test]
 fn a_name_with_more_parts_nests_its_groups_and_folding_one_hides_what_is_inside() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let (outer, inner, story) = (
         ui.rect_of("wb-group-inputs")?,
         ui.rect_of("wb-group-inputs-range")?,
@@ -318,14 +318,14 @@ fn a_name_with_more_parts_nests_its_groups_and_folding_one_hides_what_is_inside(
 #[rouge::test]
 fn choosing_a_theme_changes_the_palette_and_the_choice_is_saved() -> TestResult {
     let storage = MemoryStorage::default();
-    let mut ui = open(themed().storage(Rc::new(storage.clone())));
+    let mut ui = open(themed().storage(Rc::new(storage.clone())))?;
     plays(&mut ui, "click wb-story-canvas\nrun 1\nexpect fit")?;
     let plain = ui.text_of("canvas").ok_or("canvas")?;
     plays(&mut ui, "click wb-theme\nrun 1\nclick \"Rose\"\nrun 1")?;
     assert_ne!(ui.text_of("canvas").ok_or("canvas")?, plain);
     drop(ui);
     assert_eq!(storage.get("theme").as_deref(), Some("\"Rose\""));
-    let alone = show(themed().in_theme("rose").solo("Canvas")?, (800.0, 600.0));
+    let alone = show(themed().in_theme("rose").solo("Canvas")?, (800.0, 600.0))?;
     assert_ne!(alone.text_of("canvas").ok_or("canvas")?, plain);
     Ok(())
 }
@@ -333,14 +333,14 @@ fn choosing_a_theme_changes_the_palette_and_the_choice_is_saved() -> TestResult 
 #[rouge::test]
 fn the_interface_size_zooms_the_window_and_the_choice_is_saved() -> TestResult {
     let zoom = |stories: Stories| -> Result<f32, StoriesError> {
-        let mut ui = show(stories.solo("Buttons/Plain")?, (800.0, 600.0));
+        let mut ui = show(stories.solo("Buttons/Plain")?, (800.0, 600.0))?;
         ui.advance(0.0);
         Ok(ui.scale() * BASE_SIZE)
     };
     assert_eq!(zoom(sample())?, BASE_SIZE);
     assert_eq!(zoom(sample().interface_size(24.0))?, 24.0);
     let storage = MemoryStorage::default();
-    let mut ui = open(sample().storage(Rc::new(storage.clone())));
+    let mut ui = open(sample().storage(Rc::new(storage.clone())))?;
     plays(
         &mut ui,
         "click wb-interface-size\nrun 1\nclick \"20 px\"\nrun 1",
@@ -360,7 +360,7 @@ fn an_overlay_opens_inside_the_frame_of_the_stage() -> TestResult {
         let sheet = sheet(open, || text("Inside").test_id("inside")).test_id("sheet");
         div().child(trigger).child(sheet)
     });
-    let mut ui = open(stories);
+    let mut ui = open(stories)?;
     plays(&mut ui, "click wb-story-sheet\nrun 1\nclick open\nrun 2")?;
     let (stage, sheet) = (ui.rect_of("wb-stage")?, ui.rect_of("sheet")?);
     assert!(
@@ -386,7 +386,7 @@ fn a_story_that_navigates_the_window_elsewhere_stays_chosen() -> TestResult {
         expect text wb-title "Router"
         expect exists go
     "#;
-    plays(&mut open(stories), script)
+    plays(&mut open(stories)?, script)
 }
 
 #[rouge::test]
@@ -398,12 +398,12 @@ fn a_story_alone_follows_the_input_of_the_window() -> TestResult {
         run 1
         expect text presentation "Touch Regular"
     "#;
-    plays(&mut show(solo, (800.0, 600.0)), script)
+    plays(&mut show(solo, (800.0, 600.0))?, script)
 }
 
 #[rouge::test]
 fn the_states_show_the_story_once_for_each_combination_of_its_named_controls() -> TestResult {
-    let mut ui = open(sample());
+    let mut ui = open(sample())?;
     let script = r#"
         click wb-view-states
         run 1
@@ -434,7 +434,7 @@ fn a_number_in_the_states_is_shown_at_its_least_its_default_and_its_greatest() -
             text(move || format!("{:.1}", level.get())).test_id("level")
         })
         .states(["level"]);
-    let mut ui = show(stories.show_states(true).solo("Level")?, (800.0, 600.0));
+    let mut ui = show(stories.show_states(true).solo("Level")?, (800.0, 600.0))?;
     let script = r#"
         expect text wb-state-0 "level 00.0"
         expect text wb-state-1 "level 0.50.5"

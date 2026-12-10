@@ -59,10 +59,10 @@ fn on_a_handheld_icon_actions_float_in_the_tab_bars_slot_and_take_its_place() ->
             <tabs selected=tab test_id="tabs" bar tab=("Inbox", inbox) tab=("You", || view! { <div/> }) size_full/>
         }
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     let tabs_bar = ui.rect_of("tabs-bar")?;
     selecting.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("tabs-bar"), None, "the tab bar gives way");
     let (bar, archive, delete) = (
         ui.rect_of("actions")?,
@@ -79,7 +79,7 @@ fn on_a_handheld_icon_actions_float_in_the_tab_bars_slot_and_take_its_place() ->
     ui.tap_on("delete")?;
     assert_eq!(deleted.get(), 1);
     selecting.set(false);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(
         ui.bounds_of("tabs-bar").is_some(),
         "and comes back afterwards"
@@ -101,7 +101,7 @@ fn on_a_handheld_buttons_share_a_footer_that_rides_above_the_keyboard() -> TestR
             </div>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (footer, draft, publish) = (
         ui.rect_of("footer")?,
         ui.rect_of("draft")?,
@@ -115,7 +115,7 @@ fn on_a_handheld_buttons_share_a_footer_that_rides_above_the_keyboard() -> TestR
     assert_eq!(draft.size.height, 44.0);
     assert!(draft.size.width > 150.0, "and fill it: {draft:?}");
     ui.set_keyboard_inset(300.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("footer")?.max().y, 700.0 - 300.0 - 12.0);
     ui.tap_on("publish")?;
     assert!(published.get());
@@ -139,7 +139,7 @@ fn two_bars_on_one_handheld_window_settle_instead_of_chasing_each_other() -> Tes
             </div>
         }
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("first")?, ui.rect_of("second")?);
     Ok(())
 }
@@ -158,7 +158,7 @@ fn an_action_bar_switches_between_inline_and_docked_across_the_compact_width() -
     let inline = ui.rect_of("bar")?;
     assert_eq!((inline.origin.x, inline.size.width), (0.0, 600.0));
     ui.set_size(Size::new(390.0, 700.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let docked = ui.rect_of("bar")?;
     assert_eq!((docked.origin.x, docked.max().x), (12.0, 378.0));
     assert!(
@@ -168,7 +168,7 @@ fn an_action_bar_switches_between_inline_and_docked_across_the_compact_width() -
     ui.click_on("archive")?;
     assert_eq!(archived.get(), 1);
     ui.set_size(Size::new(600.0, 400.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("bar")?, inline);
     Ok(())
 }
@@ -201,7 +201,7 @@ fn an_action_bar_with_children_switches_live_and_keeps_them_mounted() -> TestRes
         inline.1
     );
     ui.set_size(Size::new(390.0, 700.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     let (docked, archive, status, save) = (
         ui.rect_of("bar")?,
         ui.rect_of("archive")?,
@@ -223,7 +223,7 @@ fn an_action_bar_with_children_switches_live_and_keeps_them_mounted() -> TestRes
     ui.click_on("archive")?;
     assert_eq!((saved.get(), archived.get()), (1, 1));
     ui.set_size(Size::new(600.0, 400.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         (
             ui.rect_of("bar")?,

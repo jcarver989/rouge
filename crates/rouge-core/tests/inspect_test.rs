@@ -184,7 +184,7 @@ fn a_ui_that_never_settles_says_what_keeps_it_busy() {
             .h(10.0)
             .anchor(box_anchor)
     });
-    let error = ui.wait_for_idle().map_err(|error| error.to_string());
+    let error = ui.run_until_idle().map_err(|error| error.to_string());
     let error = error.unwrap_err();
     assert!(
         error.starts_with("the ui was still busy after 2000 frames: ") && error.contains("pending"),

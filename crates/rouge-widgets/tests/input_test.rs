@@ -119,7 +119,7 @@ fn an_autofocused_text_input_takes_typing_when_its_modal_opens() -> TestResult {
         }
     });
     open.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.type_text("design");
     assert_eq!(value.get(), "design");
     Ok(())

@@ -16,7 +16,7 @@ fn a_file_chip_names_its_file_on_one_line_and_can_be_removed() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("plain")?.size.height, 24.0);
     assert!(ui.bounds_of("plain-remove").is_none());
     ui.click_on("removable-remove")?;
@@ -35,7 +35,7 @@ fn a_file_card_shows_its_kind_and_size_and_offers_a_download() -> TestResult {
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let card = ui.rect_of("card")?;
     assert_eq!((card.size.width, card.size.height), (280.0, 44.0));
     assert!(ui.text_bounds("Patch · 4.1 KB").is_some());
@@ -58,18 +58,18 @@ fn a_thumbnail_counts_what_it_hides_and_opens_a_lightbox_that_escape_closes() ->
             </div>
         }
     });
-    ui.run(0.3);
+    ui.run_until_idle()?;
     let thumb = ui.rect_of("thumb")?;
     assert_eq!(thumb.size.width, 96.0);
     assert!(ui.text_bounds("+3").is_some());
     ui.click_on("thumb")?;
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(shown.get().is_some());
     let image = ui.rect_of("lightbox-image")?;
     let [r, g, _, _] = ui.pixel(image.center().x as u32, image.center().y as u32)?;
     assert!(r > 200 && g < 60, "the image fills the lightbox");
     ui.press("escape");
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert!(shown.get().is_none(), "escape dismisses it");
     Ok(())
 }

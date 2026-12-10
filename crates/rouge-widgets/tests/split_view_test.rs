@@ -7,16 +7,16 @@ use rouge_widgets::{nav_bar, pane, pane_for, pane_nav, pane_place, split_view};
 #[rouge_core::test]
 fn a_trailing_pane_that_does_not_fit_opens_as_a_drawer_over_the_page() -> TestResult {
     let (mut ui, shell) = shell(900.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("shell-primary")?,
         Rect::new(272.0, 0.0, 628.0, 600.0)
     );
     shell.thread.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.click_at(400.0, 300.0);
     assert!(!shell.thread.get(), "a press on the scrim closes it");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("thread"), None);
     assert_eq!(ui.bounds_of("shell-scrim"), None);
     Ok(())
@@ -25,16 +25,16 @@ fn a_trailing_pane_that_does_not_fit_opens_as_a_drawer_over_the_page() -> TestRe
 #[rouge_core::test]
 fn a_leading_pane_that_does_not_fit_is_a_drawer_opened_from_the_pages_nav_bar() -> TestResult {
     let (mut ui, shell) = shell(620.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("sidebar"), None, "closed until asked for");
     assert_eq!(ui.rect_of("shell-primary")?.size.width, 620.0);
     ui.click_on("feed-nav-back")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(shell.sidebar.get());
     assert_eq!(ui.rect_of("sidebar")?, Rect::new(0.0, 0.0, 272.0, 600.0));
     ui.press("Escape");
     ui.click_at(500.0, 300.0);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(!shell.sidebar.get());
     assert_eq!(ui.bounds_of("sidebar"), None);
     assert_eq!(
@@ -42,14 +42,14 @@ fn a_leading_pane_that_does_not_fit_is_a_drawer_opened_from_the_pages_nav_bar() 
         ui.rect_of("feed-nav-back")?
     );
     ui.set_size(Size::new(390.0, 600.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.access_node(access::Role::Button, "Back")?.bounds,
         ui.rect_of("feed-nav-back")?,
         "among pages the same button goes back to it"
     );
     ui.set_size(Size::new(700.0, 600.0));
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.rect_of("sidebar")?.origin.x,
         0.0,
@@ -63,9 +63,9 @@ fn a_leading_pane_that_does_not_fit_is_a_drawer_opened_from_the_pages_nav_bar() 
 #[rouge_core::test]
 fn below_the_stack_width_each_pane_is_a_page_with_a_way_back() -> TestResult {
     let (mut ui, shell) = shell(390.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.click_on("feed-nav-back")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("sidebar")?, Rect::new(0.0, 0.0, 390.0, 600.0));
     assert_eq!(
         ui.bounds_of("shell-scrim"),
@@ -74,18 +74,18 @@ fn below_the_stack_width_each_pane_is_a_page_with_a_way_back() -> TestResult {
     );
     shell.sidebar.set(false);
     shell.thread.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.click_on("thread-nav-back")?;
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(!shell.thread.get());
     assert_eq!(ui.bounds_of("thread"), None);
     shell.thread.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.swipe_over(Point::new(5.0, 300.0), Point::new(300.0, 300.0), 0.3);
     assert!(!shell.thread.get(), "a swipe from its inner edge goes back");
     shell.sidebar.set(true);
     shell.thread.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.play("back")?, "");
     assert!(
         !shell.thread.get() && shell.sidebar.get(),
@@ -113,7 +113,7 @@ fn panes_reflow_without_remounting_and_report_their_own_size() -> TestResult {
         (1400.0, 272.0, 768.0, 360.0, false),
     ] {
         ui.set_size(Size::new(width, 600.0));
-        ui.run(1.0);
+        ui.run_until_idle()?;
         let sidebar = (leading > 0.0).then(|| band(0.0, leading));
         assert_eq!(ui.bounds_of("sidebar"), sidebar, "sidebar at {width}");
         assert_eq!(ui.rect_of("shell-primary")?, band(leading, primary));
@@ -164,27 +164,27 @@ fn a_home_pane_is_the_first_page_and_back_returns_to_it() -> TestResult {
                     .test_id("detail-pane"),
             )
     });
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert!(list.get(), "stacked, it opens on the home pane");
     assert_eq!(ui.rect_of("list-pane")?, Rect::new(0.0, 0.0, 390.0, 600.0));
     assert_eq!(ui.text_of("list").as_deref(), Some("Some(Page)"));
     assert_eq!(ui.play("back")?, "unhandled: nothing to go back from");
     list.set(false);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(
         ui.text_of("feed").as_deref(),
         Some("None"),
         "the page has no place"
     );
     detail.set(true);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.click_on("detail-nav")?;
     assert!(!detail.get(), "a header of its own gets the same way back");
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.play("back")?, "");
     assert!(list.get(), "back from the page returns home");
     ui.set_size(Size::new(1200.0, 600.0));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.text_of("list").as_deref(), Some("Some(Beside)"));
     assert_eq!(ui.bounds_of("detail-nav"), None);
     Ok(())
@@ -207,7 +207,7 @@ fn a_home_pane_built_at_a_drawer_width_starts_closed_and_stays_put() -> TestResu
         )
     });
     for _ in 0..4 {
-        ui.run(0.1);
+        ui.run_until_idle()?;
         assert_eq!(ui.bounds_of("list-pane"), None);
     }
     assert_eq!(opened.get(), 0, "it was never presented on the way");
@@ -217,9 +217,9 @@ fn a_home_pane_built_at_a_drawer_width_starts_closed_and_stays_put() -> TestResu
 #[rouge_core::test]
 fn a_pane_beside_the_page_slides_in_and_out_while_the_page_reflows_once() -> TestResult {
     let (mut ui, shell) = shell(1200.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     shell.thread.set(true);
-    ui.run(0.05);
+    ui.advance(0.05);
     assert_eq!(
         ui.rect_of("shell-primary")?.size.width,
         568.0,
@@ -229,7 +229,7 @@ fn a_pane_beside_the_page_slides_in_and_out_while_the_page_reflows_once() -> Tes
     assert!(840.0 < at && at < 1200.0, "it is on its way in: {at}");
     let ((), work) = ui.measure(|ui| {
         for _ in 0..20 {
-            ui.run(0.05);
+            ui.advance(0.05);
             let now = ui
                 .bounds_of("thread")
                 .map_or(f32::NAN, |bounds| bounds.origin.x);
@@ -244,14 +244,14 @@ fn a_pane_beside_the_page_slides_in_and_out_while_the_page_reflows_once() -> Tes
     assert_eq!(at, 840.0);
     assert_eq!(ui.compositor_frames(1.0)?, 0, "a settled pane is still");
     shell.thread.set(false);
-    ui.run(0.05);
+    ui.advance(0.05);
     let leaving = ui.rect_of("thread")?.origin.x;
     assert!(
         840.0 < leaving && leaving < 1200.0,
         "it is on its way out: {leaving}"
     );
     assert_eq!(ui.rect_of("shell-primary")?.size.width, 928.0);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("thread"), None);
     assert_eq!(ui.compositor_frames(1.0)?, 0);
     Ok(())
@@ -260,12 +260,12 @@ fn a_pane_beside_the_page_slides_in_and_out_while_the_page_reflows_once() -> Tes
 #[rouge_core::test]
 fn a_pane_that_changes_place_moves_without_sliding() -> TestResult {
     let (mut ui, _shell) = shell(1200.0);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     ui.set_size(Size::new(620.0, 600.0));
-    ui.run(0.02);
+    ui.advance(0.0);
     assert_eq!(ui.bounds_of("sidebar"), None, "too narrow, so it is gone");
     ui.set_size(Size::new(1200.0, 600.0));
-    ui.run(0.02);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("sidebar")?, Rect::new(0.0, 0.0, 272.0, 600.0));
     Ok(())
 }
@@ -273,7 +273,7 @@ fn a_pane_that_changes_place_moves_without_sliding() -> TestResult {
 #[rouge_core::test]
 fn a_leading_pane_that_can_close_hides_beside_the_page_and_the_page_follows_it() -> TestResult {
     let (mut ui, shell) = shell(1200.0);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("feed-nav-back"), None);
     assert_eq!(
         ui.access_node(access::Role::Button, "Hide sidebar")?.bounds,
@@ -281,14 +281,14 @@ fn a_leading_pane_that_can_close_hides_beside_the_page_and_the_page_follows_it()
     );
     ui.click_on("sidebar-nav-back")?;
     assert!(!shell.docked.get());
-    ui.run(0.05);
+    ui.advance(0.05);
     let (sidebar, page) = (ui.rect_of("sidebar")?, ui.rect_of("shell-primary")?);
     assert!(-272.0 < sidebar.origin.x && sidebar.origin.x < 0.0);
     assert!(
         (page.origin.x - sidebar.max().x).abs() < 0.5,
         "the page keeps to the sidebar's edge: {page:?} {sidebar:?}"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("sidebar"), None);
     assert_eq!(
         ui.rect_of("shell-primary")?,
@@ -300,14 +300,14 @@ fn a_leading_pane_that_can_close_hides_beside_the_page_and_the_page_follows_it()
     );
     ui.click_on("feed-nav-back")?;
     assert!(shell.docked.get());
-    ui.run(0.05);
+    ui.advance(0.05);
     let (sidebar, page) = (ui.rect_of("sidebar")?, ui.rect_of("shell-primary")?);
     assert!(-272.0 < sidebar.origin.x && sidebar.origin.x < 0.0);
     assert!((page.origin.x - sidebar.max().x).abs() < 0.5);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.rect_of("shell-primary")?.origin.x, 272.0);
     shell.thread.set(true);
-    ui.run(0.5);
+    ui.run_until_idle()?;
     ui.drag(Point::new(271.0, 300.0), Point::new(301.0, 300.0));
     ui.advance(0.0);
     assert_eq!(shell.sidebar_width.get(), 302.0);
@@ -319,7 +319,7 @@ fn a_leading_pane_that_can_close_hides_beside_the_page_and_the_page_follows_it()
         "no narrower than its minimum"
     );
     shell.thread.set(false);
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("thread"), None);
     assert_eq!(ui.rect_of("shell-primary")?.size.width, 980.0);
     Ok(())
@@ -333,27 +333,27 @@ fn a_pane_for_a_selection_shows_the_latest_until_it_has_slid_away() -> TestResul
             pane_for(signal(360.0), shown, |name| text(name).test_id("detail")).test_id("pane"),
         )
     });
-    ui.run(0.5);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("pane"), None);
     shown.set(Some("ada"));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.text_of("detail").as_deref(), Some("ada"));
     shown.set(Some("grace"));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.text_of("detail").as_deref(), Some("grace"));
     shown.set(None);
-    ui.run(0.05);
+    ui.advance(0.05);
     assert_eq!(
         ui.text_of("detail").as_deref(),
         Some("grace"),
         "kept while it leaves"
     );
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.bounds_of("pane"), None);
     assert_eq!(ui.text_of("detail"), None, "and let go once it has left");
     ui.set_size(Size::new(390.0, 600.0));
     shown.set(Some("ada"));
-    ui.run(1.0);
+    ui.run_until_idle()?;
     assert_eq!(ui.play("back")?, "");
     assert_eq!(shown.get(), None, "closing the pane clears the selection");
     Ok(())
