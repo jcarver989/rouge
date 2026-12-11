@@ -1,6 +1,9 @@
 use rouge_core::access::Role;
 use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
-use rouge_core::{Color, Ink, Length, Point, Styled, UiPalette, View, div, pct, px, text, view};
+use rouge_core::{
+    Color, ImageData, ImageSource, Ink, Length, Point, Styled, UiPalette, View, div, pct, px, text,
+    view,
+};
 use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::*;
@@ -538,6 +541,33 @@ fn spotlight_widens_picker_and_cycles_scopes_with_tab_and_click() -> TestResult 
     assert_eq!(scope.get(), 2);
     ui.click_text("Channels")?;
     assert_eq!(scope.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn loading_a_picture_keeps_the_highlight_and_removing_it_restores_the_initial() -> TestResult {
+    let picture = signal(None);
+    let items = vec![
+        PickerItem::new("maya", "maya okafor")
+            .avatar("maya")
+            .picture(picture.read_only()),
+        PickerItem::new("noor", "Noor Haddad").avatar("noor"),
+    ];
+    let (mut ui, handle, _) = SearchPickerTest::new(items).build();
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("M").is_some());
+    handle.highlight(1);
+    picture.set(Some(ImageSource::Data(ImageData::rgba8(
+        1,
+        1,
+        vec![255, 0, 0, 255],
+    )?)));
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("M").is_none());
+    assert_eq!(handle.current(), Some(1));
+    picture.set(None);
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("M").is_some());
     Ok(())
 }
 

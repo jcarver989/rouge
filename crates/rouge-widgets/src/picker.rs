@@ -16,9 +16,10 @@ pub use fuzzy::fuzzy_filter;
 use fuzzy::fuzzy_ranges;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, DelegateStyle, Div, IntoProp, Key, Length, Prop, ScrollHandle,
-    Scrollable, SpanStyle, StyleDelta, Styled, Text, View, VirtualItems, VirtualSource, component,
-    div, dynamic, editable, pct, px, scroll, show, text, view, virtual_list, virtual_list_handle,
+    AnyView, Apply, BuildCx, Color, DelegateStyle, Div, ImageSource, IntoProp, Key, Length, Prop,
+    ScrollHandle, Scrollable, SpanStyle, StyleDelta, Styled, Text, View, VirtualItems,
+    VirtualSource, component, div, dynamic, editable, pct, px, scroll, show, text, view,
+    virtual_list, virtual_list_handle,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
@@ -63,6 +64,7 @@ pub struct PickerItem {
     marker: Option<PickerMarker>,
     icon: Option<IconName>,
     avatar: Option<String>,
+    picture: Option<Memo<Option<ImageSource>>>,
     group: Option<String>,
     prefix: Option<String>,
     context: Option<String>,
@@ -107,6 +109,11 @@ impl PickerItem {
 
     pub fn avatar(mut self, identity: impl Into<String>) -> Self {
         self.avatar = Some(identity.into());
+        self
+    }
+
+    pub fn picture(mut self, picture: Memo<Option<ImageSource>>) -> Self {
+        self.picture = Some(picture);
         self
     }
 
@@ -535,10 +542,21 @@ pub(crate) fn item_row<T>(
         .avatar
         .clone()
         .map(|id| {
-            avatar(item.label.clone())
-                .identity(id)
-                .avatar_size(AvatarSize::XSmall)
-                .into_any()
+            let label = item.label.clone();
+            let face = move || {
+                avatar(label.clone())
+                    .identity(id.clone())
+                    .avatar_size(AvatarSize::XSmall)
+            };
+            match (item.picture, item.icon) {
+                (Some(picture), Some(icon)) => dynamic(move || match picture.get() {
+                    Some(source) => face().image(source).into_any(),
+                    None => Icon::new(icon, Ink::Secondary).into_any(),
+                })
+                .into_any(),
+                (Some(picture), None) => face().picture(picture).into_any(),
+                _ => face().into_any(),
+            }
         })
         .or_else(|| {
             item.icon

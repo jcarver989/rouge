@@ -4,7 +4,7 @@ use crate::util::TestId;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     BuildCx, Color, DelegateStyle, Div, Fill, Fit, Ground, ImageSource, Ink, IntoProp, Mask, Point,
-    Prop, Role, StyleDelta, Styled, Text, Theme, View, component, div, image, text, view,
+    Prop, Role, StyleDelta, Styled, Text, Theme, View, component, div, image, switch, text, view,
 };
 use rouge_reactive::{Memo, memo};
 use rouge_theme::{Rgba, identity, identity_slot};
@@ -111,7 +111,7 @@ impl AvatarSize {
 
 pub struct Avatar {
     name: String,
-    image: Option<Prop<ImageSource>>,
+    image: Option<Prop<Option<ImageSource>>>,
     identity: Option<String>,
     presence: Option<Prop<Presence>>,
     size: AvatarSize,
@@ -133,7 +133,11 @@ pub fn avatar(#[prop(into)] name: String) -> Avatar {
 }
 
 impl Avatar {
-    pub fn image<T>(mut self, source: impl IntoProp<ImageSource, T>) -> Self {
+    pub fn image<T>(self, source: impl IntoProp<ImageSource, T>) -> Self {
+        self.picture(source.into_prop().map(Some))
+    }
+
+    pub fn picture<T>(mut self, source: impl IntoProp<Option<ImageSource>, T>) -> Self {
         self.image = Some(source.into_prop());
         self
     }
@@ -169,10 +173,20 @@ impl View for Avatar {
         };
         let size = self.size;
         let face = match self.image {
-            Some(source) => view! {
-                <image source=source fit=Fit::Cover size_full rounded=Radius::Full/>
+            Some(source) => {
+                let name = self.name.clone();
+                switch(
+                    move || source.get(),
+                    move |picture| match picture {
+                        Some(source) => view! {
+                            <image source=source fit=Fit::Cover size_full rounded=Radius::Full/>
+                        }
+                        .into_any(),
+                        None => size.initials(&name).into_any(),
+                    },
+                )
+                .into_any()
             }
-            .into_any(),
             None => size.initials(&self.name).into_any(),
         };
         let presence = self.presence.map(|presence| memo(move || presence.get()));

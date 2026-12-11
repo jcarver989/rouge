@@ -38,6 +38,23 @@ fn an_avatar_shows_initials_or_an_image() -> TestResult {
 }
 
 #[rouge_core::test]
+fn an_avatar_group_only_reads_visible_pictures() -> TestResult {
+    let reads = signal(Vec::new());
+    let mut ui = component_test().size(300.0, 80.0).build(move || {
+        let people = ["Maya", "Noor", "Ines"].into_iter().map(move |name| {
+            avatar(name.to_owned()).picture(move || {
+                reads.update(|reads| reads.push(name));
+                None
+            })
+        });
+        avatar_group(people).max(2)
+    });
+    ui.run_until_idle()?;
+    assert_eq!(reads.get(), ["Maya", "Noor"]);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_group_overlaps_its_avatars_and_counts_the_overflow() -> TestResult {
     let mut ui = component_test().size(300.0, 80.0).build(|| {
         let people = [

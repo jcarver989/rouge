@@ -10,7 +10,7 @@ use rouge_reactive::memo;
 pub fn profile_card(
     #[prop(into)] name: String,
     #[prop(into)] identity: Option<String>,
-    #[prop(reactive)] image: Option<Prop<ImageSource>>,
+    #[prop(reactive)] image: Option<Prop<Option<ImageSource>>>,
     #[prop(reactive)] presence: Option<Prop<Presence>>,
     #[prop(into)] role: Option<String>,
     #[prop(into)] detail: Option<String>,
@@ -20,7 +20,7 @@ pub fn profile_card(
     let face = avatar(name.clone())
         .avatar_size(AvatarSize::XLarge)
         .when_some(identity, Avatar::identity)
-        .when_some(image, Avatar::image)
+        .when_some(image, Avatar::picture)
         .when_some(state, |face, state| face.presence(move || state.get()));
     let status = dynamic(move || {
         let parts: Vec<String> = state
