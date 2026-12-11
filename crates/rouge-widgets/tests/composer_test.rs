@@ -373,6 +373,26 @@ fn a_read_only_composer_ignores_autofocus() -> TestResult {
 }
 
 #[rouge_core::test]
+fn an_action_replaces_the_send_button_and_enter_still_sends() -> TestResult {
+    let (draft, sent) = (ComposerDraft::new(RichText::new()), signal(Vec::new()));
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        view! {
+            <div p=10.0>
+                <composer draft=draft autofocus on_send={recorder(sent)} test_id="composer" w=360.0
+                     action={view! { <div test_id="save" size=24.0/> }}/>
+            </div>
+        }
+    });
+    ui.run_until_idle()?;
+    assert!(ui.bounds_of("save").is_some());
+    assert!(ui.bounds_of("composer-send").is_none());
+    ui.type_text("quiet piano");
+    ui.press("enter");
+    assert_eq!(sent.get(), ["quiet piano"]);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn up_in_an_empty_draft_asks_to_edit_the_last_message() -> TestResult {
     let draft = ComposerDraft::new(RichText::new());
     let (edits, edit) = counter();

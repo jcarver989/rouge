@@ -206,6 +206,7 @@ pub struct Composer {
     chips: Option<AnyView>,
     leading: Vec<AnyView>,
     trailing: Vec<AnyView>,
+    action: Option<AnyView>,
     triggers: Vec<Trigger>,
     read_only: Option<String>,
     on_send: Callback<(ComposerMessage,)>,
@@ -229,6 +230,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         chips: None,
         leading: Vec::new(),
         trailing: Vec::new(),
+        action: None,
         triggers: Vec::new(),
         read_only: None,
         on_send: Callback::default(),
@@ -287,6 +289,11 @@ impl Composer {
 
     pub fn trailing(mut self, action: impl View) -> Self {
         self.trailing.push(action.into_any());
+        self
+    }
+
+    pub fn action(mut self, action: impl View) -> Self {
+        self.action = Some(action.into_any());
         self
     }
 
@@ -506,7 +513,9 @@ impl View for Composer {
             .when_some(id.part("input"), EditableDocument::test_id)
             .when(self.autofocus, EditableDocument::autofocus);
         let field = scroll().w_full().max_h(FIELD_MAX_HEIGHT).child(field);
-        let action = send_button(busy, empty, on_stop, launch, id.clone(), send);
+        let action = self.action.unwrap_or_else(|| {
+            send_button(busy, empty, on_stop, launch, id.clone(), send).into_any()
+        });
         let formatting = signal(false);
         let tools = self.toolbar.then(|| {
             let id = id.part("tool");
