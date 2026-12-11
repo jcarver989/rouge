@@ -6,7 +6,7 @@ use framer::yaml::Yaml;
 pub(crate) const PREVIEWING: &str = "${{ inputs.channel == 'preview' }}";
 pub(crate) const CHECKING: &str = "${{ inputs.channel == 'check' }}";
 pub(crate) const PUBLISHING: &str = "${{ inputs.channel != 'check' }}";
-pub(crate) const CHECKOUT: &str = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803";
+pub(crate) const CHECKOUT: &str = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 const ARTIFACT: &str = "actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f";
 const INSTALL: &str = "taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83";
 const BINSTALL: &str = "cargo-binstall";
