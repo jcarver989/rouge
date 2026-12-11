@@ -40,8 +40,12 @@ fn two_stories_with_one_name_are_refused() {
     let stories = Stories::new()
         .story("Buttons/Plain", |_| button("One"))
         .story("buttons plain", |_| button("Two"));
-    let Err(StoriesError::DuplicateStory(name)) = stories.check() else {
+    let Err(StoriesError::DuplicateStory(name)) = stories.clone().check() else {
         panic!("two stories shared an id");
+    };
+    assert_eq!(name, "buttons plain");
+    let Err(StoriesError::DuplicateStory(name)) = stories.only("Buttons/Plain") else {
+        panic!("kept one of two stories that shared an id");
     };
     assert_eq!(name, "buttons plain");
 }

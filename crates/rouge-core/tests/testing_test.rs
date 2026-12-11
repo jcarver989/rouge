@@ -73,6 +73,17 @@ fn advance_and_wait_until_move_the_clock() -> TestResult {
 }
 
 #[rouge_core::test]
+fn wait_until_keeps_checking_after_its_steps_for_work_on_a_slow_thread() -> TestResult {
+    let mut ui = TestUi::new(div);
+    let mut checks = 0;
+    assert!(ui.wait_until(|_| {
+        checks += 1;
+        checks > 500
+    }));
+    Ok(())
+}
+
+#[rouge_core::test]
 fn test_ids_follow_dynamic_replacements_and_keep_paint_order() -> TestResult {
     let wide = signal(false);
     let clicks = signal(0);

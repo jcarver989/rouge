@@ -224,6 +224,7 @@ impl Stories {
     }
 
     pub fn only(mut self, name: &str) -> Result<Self, StoriesError> {
+        self.validate()?;
         let wanted = slug(name);
         let found = self.list.iter().find(|story| story.slug == wanted);
         let story = found.cloned().ok_or_else(|| StoriesError::UnknownStory {

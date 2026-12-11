@@ -33,6 +33,10 @@ use std::panic::Location;
 use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 mod room;
 mod transcript;
@@ -63,6 +67,8 @@ pub struct Coast {
 }
 
 const STEP: f64 = 0.05;
+const WAIT_STEPS: usize = 400;
+const WAIT_PATIENCE: Duration = Duration::from_secs(5);
 const CLICK_PAUSE: f64 = 1.0;
 const WINDOW: WindowId = WindowId(0);
 const FILM_GAP: u32 = 2;
@@ -444,14 +450,19 @@ impl TestUi {
     }
 
     pub fn wait_until(&mut self, mut done: impl FnMut(&mut TestUi) -> bool) -> bool {
-        for _ in 0..400 {
+        let deadline = Instant::now() + WAIT_PATIENCE;
+        let mut steps = 0;
+        loop {
             self.advance(STEP);
+            steps += 1;
             if done(self) {
                 return true;
             }
+            if steps >= WAIT_STEPS && Instant::now() >= deadline {
+                return false;
+            }
             sleep(Duration::from_millis(2));
         }
-        false
     }
 
     pub fn rect_of(&mut self, name: &str) -> Result<Rect, TestError> {
