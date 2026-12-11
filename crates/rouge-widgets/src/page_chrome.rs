@@ -13,7 +13,7 @@ use rouge_core::{
     IntoProp, Key, Motion, Prop, Rect, Size, Styled, Theme, Tween, View, anchor, div, motion,
     overlay, safe_area, show, text, view,
 };
-use rouge_reactive::{Callback, Signal, memo, signal, spawn};
+use rouge_reactive::{Callback, Signal, effect, memo, signal, spawn, untrack};
 use rouge_webview::WebPage;
 use std::f32::consts::PI;
 use std::rc::Rc;
@@ -156,9 +156,26 @@ impl Morph {
         }
     }
 
-    pub(crate) fn on_leave(mut self, on_leave: Callback) -> Self {
-        self.on_leave = on_leave;
-        self
+    pub(crate) fn presented<T>(
+        open: impl IntoProp<bool, T>,
+        on_close: impl Into<Callback>,
+    ) -> Self {
+        let morph = Morph {
+            on_leave: on_close.into(),
+            ..Morph::new()
+        };
+        let open = open.into_prop();
+        effect(move || {
+            let open = open.get();
+            untrack(|| {
+                if open {
+                    morph.expand()
+                } else {
+                    morph.collapse()
+                }
+            });
+        });
+        morph
     }
 
     fn leave(self) {

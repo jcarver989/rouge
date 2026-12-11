@@ -380,29 +380,49 @@ fn an_icon_button_paints_its_icon_in_the_given_color() -> TestResult {
 }
 
 #[rouge_core::test]
-fn the_selected_segment_is_an_accent_chip_on_the_sunken_track() -> TestResult {
-    let mut ui = component_test().size(320.0, 120.0).build(move || {
-        view! {
-            <segmented_control test_id="segments">
-                <segment test_id="first" label="First" w=80.0 selected=true/>
-                <segment test_id="second" label="Second" w=80.0/>
-            </segmented_control>
-        }
-    });
-    ui.run_until_idle()?;
+fn the_selected_segment_is_an_accent_chip_or_raised_an_elevated_one_on_the_sunken_track()
+-> TestResult {
     let light = UiPalette::light().map(Color::from);
-    let (first, second) = (ui.rect_of("first")?, ui.rect_of("second")?);
-    let y = first.center().y as u32;
-    assert_near(
-        ui.pixel(first.origin.x as u32 + 6, y)?,
-        light.accent.to_rgba8(),
-        "the selected segment sits on a solid accent chip",
-    );
-    assert_near(
-        ui.pixel(second.origin.x as u32 + 6, y)?,
-        light.sunken.to_rgba8(),
-        "the other segments show the sunken track",
-    );
+    for (raised, chip) in [(false, light.accent), (true, light.elevated)] {
+        let mut ui = component_test().size(320.0, 120.0).build(move || {
+            let control = view! {
+                <segmented_control test_id="segments">
+                    <segment test_id="first" label="First" w=80.0 selected=true/>
+                    <segment test_id="second" label="Second" w=80.0/>
+                </segmented_control>
+            };
+            if raised { control.raised() } else { control }
+        });
+        ui.run_until_idle()?;
+        let (first, second) = (ui.rect_of("first")?, ui.rect_of("second")?);
+        let y = first.center().y as u32;
+        assert_near(
+            ui.pixel(first.origin.x as u32 + 6, y)?,
+            chip.to_rgba8(),
+            "the chip",
+        );
+        assert_near(
+            ui.pixel(second.origin.x as u32 + 6, y)?,
+            light.sunken.to_rgba8(),
+            "the other segments show the sunken track",
+        );
+        let label = ui.text_bounds("First").ok_or("the label is shown")?;
+        let image = ui.render()?;
+        let darkest = (label.origin.x as u32..label.max().x as u32)
+            .flat_map(|x| (label.origin.y as u32..label.max().y as u32).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                image.pixel(x, y)[..3]
+                    .iter()
+                    .map(|c| u32::from(*c))
+                    .sum::<u32>()
+            })
+            .min()
+            .ok_or("the label has pixels")?;
+        assert!(
+            !raised || darkest < 300,
+            "a raised label keeps the text ink"
+        );
+    }
     Ok(())
 }
 

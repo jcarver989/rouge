@@ -80,7 +80,8 @@ impl AnchoredOverlay {
             let avoid: Vec<Rect> = (occlusions().into_iter())
                 .map(|page| page.translate(shift))
                 .collect();
-            let placed = side.solve(local, measured.size(), window.get(), gap, &avoid);
+            let window = window.try_get().unwrap_or_default();
+            let placed = side.solve(local, measured.size(), window, gap, &avoid);
             Placed {
                 safe: placed.safe.shift(Point::ZERO - shift),
                 ..placed

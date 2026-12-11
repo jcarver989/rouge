@@ -10,7 +10,7 @@ use rouge_core::{
     Key, Prop, Size, StyleDelta, Styled, Theme, View, anchor, component, div, focus_handle, text,
     view,
 };
-use rouge_reactive::{Callback, effect, memo, untrack};
+use rouge_reactive::{Callback, memo};
 use rouge_webview::{WebPage, WebView, exclusive_group, web_view};
 
 pub struct WebCard {
@@ -75,19 +75,8 @@ impl WebCard {
         source: Anchor,
         on_close: impl Into<Callback>,
     ) -> impl View {
-        let morph = Morph::new().on_leave(on_close.into());
-        let open = open.into_prop();
+        let morph = Morph::presented(open, on_close);
         let hint = by_touch("Tap", "Click");
-        effect(move || {
-            let open = open.get();
-            untrack(|| {
-                if open {
-                    morph.expand();
-                } else {
-                    morph.collapse();
-                }
-            });
-        });
         let status = self.chrome.status(move || format!("{hint} to interact"));
         let body = page_body(
             self.page,

@@ -1,15 +1,18 @@
 use crate::components::icon_button;
 use crate::icon::IconName;
+use crate::kbd::{kbd, key_hints};
 use crate::page_chrome::{Chromed, Morph, PageChrome, Screen, full_screen};
-use crate::tokens::{HAIRLINE, Radius, Space};
+use crate::popover::popover;
+use crate::tokens::{BAR_HEIGHT, HAIRLINE, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch};
 use rouge_core::{
     Anchor, BuildCx, Cursor, DelegateStyle, Div, DragPhase, FocusHandle, Ground, Ink, IntoProp,
-    Key, KeyEvent, Motion, Point, Prop, Rect, Size, StyleDelta, Styled, View, anchor, component,
-    div, each, focus_handle, modifiers, switch, text, view,
+    Key, KeyConvention, KeyEvent, Modifiers, Motion, Placement, Point, Prop, Rect, Size,
+    StyleDelta, Styled, View, anchor, component, div, each, focus_handle, key_convention,
+    modifiers, switch, text, view,
 };
-use rouge_reactive::{Memo, ReadSignal, Signal, effect, memo, signal, untrack};
+use rouge_reactive::{Callback, Memo, ReadSignal, Signal, effect, memo, signal, untrack, watch};
 use rouge_webview::{ExclusiveGroup, WebPage, exclusive_group, web_view};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +125,7 @@ pub struct Board {
     chrome: PageChrome,
     camera: Option<Signal<Option<Camera>>>,
     reveal: Option<Signal<Option<String>>>,
+    selected: Option<Signal<Option<String>>>,
     style: StyleDelta,
 }
 
@@ -136,6 +140,7 @@ pub fn board<T>(artboards: impl IntoProp<Vec<Artboard>, T>, #[prop(into)] name: 
         chrome: PageChrome::new(pages, name),
         camera: None,
         reveal: None,
+        selected: None,
         style: StyleDelta::default(),
     }
 }
@@ -162,6 +167,24 @@ impl Board {
         self.reveal = Some(reveal);
         self
     }
+
+    pub fn selected(mut self, selected: Signal<Option<String>>) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    pub fn present_full_screen<T>(
+        self,
+        open: impl IntoProp<bool, T>,
+        source: Anchor,
+        on_close: impl Into<Callback>,
+    ) -> impl View {
+        let morph = Morph::presented(open, on_close);
+        let placed = memo(move || arrange(self.artboards.get()));
+        let selected = self.selected.unwrap_or_else(|| signal(None));
+        let lifted = Stage::lifted(placed, selected, self.reveal, morph);
+        lifted.screen(self.chrome, source, morph, self.style.test_id)
+    }
 }
 
 impl View for Board {
@@ -169,63 +192,31 @@ impl View for Board {
         let placed = memo(move || arrange(self.artboards.get()));
         let morph = Morph::new();
         let camera = self.camera.unwrap_or_else(|| signal(None));
-        let inline = Stage::new(placed, camera, None, morph.fade);
-        let lifted = Stage::new(placed, signal(None), Some(exclusive_group()), morph.fade);
-        effect(move || {
-            if !morph.shown.get() {
-                lifted.camera.set(None);
-            }
-        });
+        let selected = self.selected.unwrap_or_else(|| signal(None));
+        let inline = Stage::new(placed, camera, selected, None, morph.fade);
+        let lifted = Stage::lifted(placed, selected, self.reveal, morph);
         inline.follow(self.reveal, move || !morph.shown.get());
-        lifted.follow(self.reveal, move || morph.shown.get());
         let id = self.style.test_id.clone();
-        let screen_id = id.part("screen");
-        let hint = by_touch("Tap", "Click");
-        let status = self
-            .chrome
-            .status(move || format!("{hint} a page to interact"));
+        let status = self.chrome.status(hint);
         let frame = anchor();
-        let tools = {
-            let id = screen_id.clone();
-            self.chrome.clone().action(move || lifted.tools(&id))
-        };
-        let screen = full_screen(
-            tools,
-            frame,
-            status.clone(),
-            morph,
-            id.clone(),
-            move |screen: Screen| {
-                lifted
-                    .canvas(screen_id.clone())
-                    .absolute()
-                    .left(0.0)
-                    .top(0.0)
-                    .w(move || screen.width())
-                    .h(move || screen.height())
-                    .on_key_down(move |event| lifted.shortcut(event))
-            },
-        );
+        let screen = lifted.screen(self.chrome.clone(), frame, morph, id.clone());
         let foot = self.chrome.foot(id.part("footer"));
-        let header = {
-            let id = id.clone();
-            self.chrome.action(move || inline.tools(&id))
-        };
         let status =
             view! { <text small muted truncate test_id?=id.part("status")>{status}</text> };
         let expand = view! {
             <icon_button icon=IconName::Maximize label="Full screen" on_click={move || morph.expand()}
                  test_id?=id.part("expand")/>
         };
-        let bar = header.bar(status, expand, &id);
+        let bar = self.chrome.bar(status, expand, &id);
+        let toolbar = inline.toolbar(&id);
         let canvas = inline.canvas(id).flex_1().min_h(0.0).bg(Ground::Canvas);
         let root = view! {
             <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=Ink::BorderSubtle
                  bg=Ground::Surface overflow_hidden anchor=frame
-                 opacity={move || if morph.shown.get() { 0.0 } else { 1.0 }}
-                 on_key_down={move |event| inline.shortcut(event)}>
+                 opacity={move || if morph.shown.get() { 0.0 } else { 1.0 }}>
                 {bar}
                 {canvas}
+                {toolbar}
                 {foot}
                 {screen}
             </div>
@@ -234,10 +225,16 @@ impl View for Board {
     }
 }
 
+fn hint() -> String {
+    format!("{} a page to interact", by_touch("Tap", "Click"))
+}
+
 #[derive(Clone, Copy)]
 struct Stage {
     placed: Memo<Vec<(Artboard, Rect)>>,
     camera: Signal<Option<Camera>>,
+    selected: Signal<Option<String>>,
+    shortcuts: Signal<bool>,
     group: Option<ExclusiveGroup>,
     fade: Motion,
     viewport: Anchor,
@@ -248,12 +245,15 @@ impl Stage {
     fn new(
         placed: Memo<Vec<(Artboard, Rect)>>,
         camera: Signal<Option<Camera>>,
+        selected: Signal<Option<String>>,
         group: Option<ExclusiveGroup>,
         fade: Motion,
     ) -> Self {
         let stage = Stage {
             placed,
             camera,
+            selected,
+            shortcuts: signal(false),
             group,
             fade,
             viewport: anchor(),
@@ -262,14 +262,64 @@ impl Stage {
         effect(move || {
             let size = stage.viewport.size();
             if camera.with(Option::is_none)
-                && size.width > 0.0
-                && size.height > 0.0
+                && shown(size)
                 && !placed.with(|items| bounds(items)).is_empty()
             {
                 stage.fit_all();
             }
         });
+        watch(
+            move || stage.viewport.size(),
+            move |size, previous| {
+                if let Some(previous) = previous.filter(|p| shown(**p) && shown(*size)) {
+                    let by = Point::new(size.width - previous.width, size.height - previous.height);
+                    camera.update(|c| *c = c.map(|c| c.panned(Point::new(by.x / 2.0, by.y / 2.0))));
+                }
+            },
+        );
         stage
+    }
+
+    fn lifted(
+        placed: Memo<Vec<(Artboard, Rect)>>,
+        selected: Signal<Option<String>>,
+        reveal: Option<Signal<Option<String>>>,
+        morph: Morph,
+    ) -> Self {
+        let stage = Stage::new(
+            placed,
+            signal(None),
+            selected,
+            Some(exclusive_group()),
+            morph.fade,
+        );
+        effect(move || {
+            if !morph.shown.get() {
+                stage.camera.set(None);
+            }
+        });
+        stage.follow(reveal, move || morph.shown.get());
+        stage
+    }
+
+    fn screen(
+        self,
+        chrome: PageChrome,
+        source: Anchor,
+        morph: Morph,
+        id: Option<Prop<String>>,
+    ) -> impl View {
+        let (screen_id, status) = (id.part("screen"), chrome.status(hint));
+        full_screen(chrome, source, status, morph, id, move |screen: Screen| {
+            let canvas = self.canvas(screen_id.clone()).flex_1().min_h(0.0);
+            view! {
+                <div absolute left=0.0 top=0.0 flex col
+                     w={move || screen.width()} h={move || screen.height()}>
+                    {canvas}
+                    {self.toolbar(&screen_id)}
+                </div>
+            }
+        })
     }
 
     fn follow(self, reveal: Option<Signal<Option<String>>>, active: impl Fn() -> bool + 'static) {
@@ -277,7 +327,7 @@ impl Stage {
         effect(move || {
             let Some(key) = reveal.get() else { return };
             let size = self.viewport.size();
-            if !active() || size.width <= 0.0 || size.height <= 0.0 {
+            if !active() || !shown(size) {
                 return;
             }
             let frame = self.placed.with(|items| {
@@ -328,32 +378,90 @@ impl Stage {
         self.zoom(factor, self.viewport.bounds().center());
     }
 
+    fn cycle(self, step: isize) {
+        let next = self.placed.with_untracked(|items| {
+            let selected = self.selected.get_untracked();
+            let at = items
+                .iter()
+                .position(|(a, _)| selected.as_ref() == Some(&a.key));
+            let at = at.map_or(isize::from(step < 0) - 1, |at| at as isize);
+            let (a, frame) =
+                items.get((at + step).rem_euclid(items.len().max(1) as isize) as usize)?;
+            Some((a.key.clone(), *frame))
+        });
+        if let Some((key, frame)) = next {
+            self.selected.set(Some(key));
+            self.fit(frame);
+        }
+    }
+
     fn shortcut(self, event: &KeyEvent) {
+        if event.modifiers.with(Modifiers::SHIFT) != Modifiers::SHIFT {
+            return;
+        }
         match &event.key {
             Key::Character(k) if k == "+" || k == "=" => self.step(STEP),
             Key::Character(k) if k == "-" => self.step(1.0 / STEP),
             Key::Character(k) if k == "0" => self.fit_all(),
+            Key::Character(k) if k == "?" => self.shortcuts.update(|open| *open = !*open),
+            Key::ArrowRight => self.cycle(1),
+            Key::ArrowLeft => self.cycle(-1),
             _ => return,
         }
         event.stop_propagation();
     }
 
-    fn tools(self, id: &impl TestId) -> Div {
+    fn toolbar(self, id: &impl TestId) -> Div {
         let zoom = move || {
             let zoom = self.camera.get().unwrap_or_default().zoom;
             format!("{:.0}%", zoom * 100.0)
         };
+        let command = if key_convention() == KeyConvention::Apple {
+            "⌘"
+        } else {
+            "Ctrl"
+        };
+        let zooming = by_touch("Pinch".to_owned(), format!("{command} scroll"));
+        let hints = [(zooming.clone(), "to zoom"), ("Drag".to_owned(), "to pan")];
+        let sheet = move || {
+            let rows = [
+                (zooming.clone(), "Zoom about the pointer"),
+                ("Drag".to_owned(), "Pan"),
+                ("+  −".to_owned(), "Zoom in or out"),
+                ("0".to_owned(), "Fit everything"),
+                ("←  →".to_owned(), "Show the previous or next page"),
+                ("Esc".to_owned(), "Leave the page, then exit full screen"),
+            ]
+            .map(|(keys, action)| {
+                view! {
+                    <div flex items_center justify_between gap=Space::X4>
+                        <text small secondary no_wrap>{action}</text>
+                        <kbd>{keys}</kbd>
+                    </div>
+                }
+            });
+            view! { <div flex col gap=Space::X2 p=Space::X3>{..rows}</div> }
+        };
+        let trigger = view! {
+            <icon_button icon=IconName::Info label="Keyboard shortcuts" shortcut="?"
+                 test_id?=id.part("shortcuts")/>
+        };
+        let shortcuts = popover(self.shortcuts, trigger, sheet).placement(Placement::Above);
         view! {
-            <div flex flex_none items_center gap=Space::X1>
-                <icon_button icon=IconName::Minus label="Zoom out" on_click={move || self.step(1.0 / STEP)}
-                     test_id?=id.part("zoom-out")/>
+            <div flex flex_none items_center gap=Space::X1 min_h=BAR_HEIGHT pl=Space::X3 pr=Space::X2
+                 border_t=HAIRLINE border_color=Ink::BorderSubtle bg=Ground::Surface
+                 test_id?=id.part("toolbar")>
+                <div flex_1 min_w=0.0 overflow_hidden test_id?=id.part("hints")>{key_hints(hints)}</div>
+                <icon_button icon=IconName::Minus label="Zoom out" shortcut="-"
+                     on_click={move || self.step(1.0 / STEP)} test_id?=id.part("zoom-out")/>
                 <div flex flex_none justify_center w=ZOOM_WIDTH>
                     <text small secondary no_wrap test_id?=id.part("zoom")>{zoom}</text>
                 </div>
-                <icon_button icon=IconName::Plus label="Zoom in" on_click={move || self.step(STEP)}
-                     test_id?=id.part("zoom-in")/>
-                <icon_button icon=IconName::Scan label="Fit everything" on_click={move || self.fit_all()}
-                     test_id?=id.part("fit")/>
+                <icon_button icon=IconName::Plus label="Zoom in" shortcut="+"
+                     on_click={move || self.step(STEP)} test_id?=id.part("zoom-in")/>
+                <icon_button icon=IconName::Scan label="Fit everything" shortcut="0"
+                     on_click={move || self.fit_all()} test_id?=id.part("fit")/>
+                {shortcuts}
             </div>
         }
     }
@@ -371,6 +479,7 @@ impl Stage {
         );
         view! {
             <div relative overflow_hidden focusable track_focus=self.focus cursor=Cursor::Grab anchor=self.viewport
+                 on_key_down={move |event| self.shortcut(event)}
                  on_drag={move |e| if e.phase == DragPhase::Move { self.pan(e.delta); }}
                  on_pinch={move |e| { e.stop_propagation(); self.zoom(e.scale, e.position); }}
                  on_scroll={move |e| {
@@ -392,7 +501,16 @@ fn card(item: ReadSignal<(Artboard, Rect)>, stage: Stage, id: Option<Prop<String
         .unwrap_or_else(focus_handle);
     let name = move || item.with(|(a, _)| a.name.clone());
     let anchor = item.with_untracked(|(a, _)| a.anchor.filter(|_| inline));
-    let selected = move || item.with(|(a, _)| a.selected);
+    let selected = memo(move || {
+        let picked = stage.selected.get();
+        item.with(|(a, _)| a.selected || picked.as_ref() == Some(&a.key))
+    });
+    effect(move || {
+        if focus.is_focused() {
+            let key = item.with(|(a, _)| a.key.clone());
+            untrack(|| stage.selected.set_if_changed(Some(key)));
+        }
+    });
     let screen = memo(move || {
         stage
             .camera
@@ -415,18 +533,22 @@ fn card(item: ReadSignal<(Artboard, Rect)>, stage: Stage, id: Option<Prop<String
     view! {
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
              w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=anchor>
-            <div absolute left=0.0 right=0.0 top=-24.0 h=24.0
+            <div absolute left=0.0 right=0.0 top=-24.0 h=24.0 cursor=Cursor::Pointer
                  on_activate={move || { stage.fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>
             </div>
             <div absolute inset=0.0 overflow_hidden flex items_center justify_center bg=Ground::Surface
-                 border=HAIRLINE border_color={move || if selected() || focus.is_focused() { Ink::Accent } else { Ink::BorderSubtle }}
+                 border=HAIRLINE border_color={move || if selected.get() || focus.is_focused() { Ink::Accent } else { Ink::BorderSubtle }}
                  access_label=name is_selected=selected track_focus=focus on_activate={move || focus.focus()}
                  on_key_down={move |e| if e.key == Key::Escape { e.stop_propagation(); stage.focus.focus(); }}>
                 {body}
             </div>
         </div>
     }
+}
+
+fn shown(size: Size) -> bool {
+    size.width > 0.0 && size.height > 0.0
 }
 
 fn bounds(items: &[(Artboard, Rect)]) -> Rect {

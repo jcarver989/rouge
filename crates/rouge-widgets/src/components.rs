@@ -626,10 +626,11 @@ impl<T: CheckModel> View for Checkbox<T> {
 const MARK_SCALE: f32 = 0.5;
 
 #[derive(Clone, Copy)]
-struct SegmentIndicator(Spot);
+struct SegmentIndicator(Spot, Ground);
 
 pub struct SegmentedControl {
     indicator: StyleDelta,
+    ground: Ground,
     children: Vec<AnyView>,
     style: StyleDelta,
 }
@@ -640,6 +641,7 @@ pub fn segmented_control() -> SegmentedControl {
         indicator: StyleDelta::default()
             .rounded(tokens::Radius::Inner)
             .bg(Ground::Accent),
+        ground: Ground::Accent,
         children: Vec::new(),
         style: StyleDelta::default(),
     }
@@ -663,6 +665,15 @@ pub(crate) fn scope_bar(
 impl SegmentedControl {
     pub fn indicator(mut self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
         self.indicator = f(self.indicator);
+        self
+    }
+
+    pub fn raised(mut self) -> Self {
+        self.ground = Ground::Elevated;
+        self.indicator = self
+            .indicator
+            .bg(Ground::Elevated)
+            .elevation(Elevation::Rest);
         self
     }
 }
@@ -694,7 +705,7 @@ impl View for SegmentedControl {
             </div>
         };
         self.style
-            .apply(root.provide(SegmentIndicator(spot)))
+            .apply(root.provide(SegmentIndicator(spot, self.ground)))
             .build(cx);
     }
 }
@@ -817,9 +828,9 @@ impl View for Segment {
         .hover(|style| style.text_color(Ink::Text))
         .selected(|style| style.text_color(Ink::Text));
         let root = match use_context::<SegmentIndicator>() {
-            Some(SegmentIndicator(spot)) => {
+            Some(SegmentIndicator(spot, ground)) => {
                 let on = selected.clone();
-                let root = root.selected(|style| style.ground(Ground::Accent));
+                let root = root.selected(|style| style.ground(ground));
                 spot.track(root, move || on.get())
             }
             None => root.selected(|style| style.bg(Ground::Accent)),

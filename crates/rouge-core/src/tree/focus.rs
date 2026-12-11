@@ -272,19 +272,19 @@ impl Tree {
         attached && usable && self.elements[id].focus().is_some()
     }
 
-    fn tab_stops(&self) -> Vec<ElementId> {
+    pub(crate) fn key_path(&self) -> Vec<ElementId> {
+        let path = self.focus_path();
+        let Some(owner) = self.focused.and(self.focus_owner()) else {
+            return path;
+        };
+        let owner = self.chain(owner);
+        let shared = path.iter().zip(&owner).take_while(|(a, b)| a == b).count();
+        [&path[..shared], &owner[shared..], &path[shared..]].concat()
+    }
+
+    fn focus_owner(&self) -> Option<ElementId> {
         let scoped = |id: &ElementId| self.elements[*id].flags.focus_scope;
-        let extension = |id: ElementId| {
-            self.elements[id]
-                .extras()
-                .and_then(|extras| extras.focus_extension)
-        };
-        let has_anchor = |id: ElementId, target| {
-            self.elements[id]
-                .extras()
-                .is_some_and(|extras| extras.anchors.contains(&target))
-        };
-        let scope = if let Some(focused) = self.focused {
+        if let Some(focused) = self.focused {
             let path = self.chain(focused);
             let mut owner = path.iter().rev().find(|id| scoped(id)).copied();
             for &id in path.iter().rev() {
@@ -295,7 +295,10 @@ impl Tree {
                     && !extras.anchors.is_empty()
                 {
                     let found = self.reachable(self.root, |scope| {
-                        extension(scope).is_some_and(|target| extras.anchors.contains(&target))
+                        let extension = self.elements[scope]
+                            .extras()
+                            .and_then(|e| e.focus_extension);
+                        extension.is_some_and(|target| extras.anchors.contains(&target))
                     });
                     if let Some(scope) = found.last() {
                         owner = Some(scope);
@@ -306,7 +309,21 @@ impl Tree {
             owner
         } else {
             self.reachable(self.root, |id| scoped(&id)).last()
+        }
+    }
+
+    fn tab_stops(&self) -> Vec<ElementId> {
+        let extension = |id: ElementId| {
+            self.elements[id]
+                .extras()
+                .and_then(|extras| extras.focus_extension)
         };
+        let has_anchor = |id: ElementId, target| {
+            self.elements[id]
+                .extras()
+                .is_some_and(|extras| extras.anchors.contains(&target))
+        };
+        let scope = self.focus_owner();
         let stop = |id: ElementId| {
             self.elements[id]
                 .focus()

@@ -497,6 +497,13 @@ fn full_screen_covers_the_window_but_what_it_leaves_in_reach() -> TestResult {
         "only the composer is in reach"
     );
     assert!(ui.bounds_of("card-screen").is_some(), "still full screen");
+    assert!(composer_focused.get());
+    ui.press("escape");
+    ui.run_until_idle()?;
+    assert!(
+        ui.bounds_of("card-screen").is_none(),
+        "Escape in the composer leaves full screen"
+    );
     Ok(())
 }
 

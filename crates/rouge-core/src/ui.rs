@@ -1298,7 +1298,7 @@ impl Ui {
         self.flush();
         let listeners = {
             let tree = &self.tree;
-            let path = tree.focus_path();
+            let path = tree.key_path();
             tree.listeners(&path, on)
         };
         self.emit(&listeners, event);

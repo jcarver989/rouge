@@ -1,5 +1,5 @@
 use rouge_core::testing::{TestError, TestResult, TestUi};
-use rouge_core::{Point, Rect, Styled, View, anchor, div, text, view};
+use rouge_core::{Point, Rect, Size, Styled, View, anchor, div, text, view};
 use rouge_reactive::{Signal, signal};
 use rouge_webview::testing::FakeEngine;
 use rouge_webview::{PageCommand, WebContent, web_page};
@@ -81,7 +81,7 @@ fn renaming_a_keyed_artboard_relabels_it_in_place() -> TestResult {
 }
 
 #[rouge_core::test]
-fn the_header_sits_above_the_canvas_with_its_controls_and_actions_and_the_footer_below()
+fn the_header_sits_above_the_canvas_with_its_actions_and_the_zoom_toolbar_and_footer_below()
 -> TestResult {
     let noted = signal(0);
     let (mut ui, _, _) = BoardTest::new(&["a", "b"])
@@ -102,15 +102,7 @@ fn the_header_sits_above_the_canvas_with_its_controls_and_actions_and_the_footer
         "the name sits above the canvas"
     );
     assert!(canvas.origin.y >= frame.origin.y + 40.0, "below the header");
-    for control in [
-        "note",
-        "board-zoom-out",
-        "board-zoom",
-        "board-zoom-in",
-        "board-fit",
-        "board-expand",
-        "board-reload",
-    ] {
+    for control in ["note", "board-expand", "board-reload"] {
         assert!(
             ui.rect_of(control)?.max().y <= canvas.origin.y,
             "{control} is in the header"
@@ -120,8 +112,27 @@ fn the_header_sits_above_the_canvas_with_its_controls_and_actions_and_the_footer
         ui.text_of("board-status").as_deref(),
         Some("Click a page to interact")
     );
+    let toolbar = ui.rect_of("board-toolbar")?;
+    assert_eq!(toolbar.origin.y, canvas.max().y, "right below the canvas");
+    for control in [
+        "board-hints",
+        "board-zoom-out",
+        "board-zoom",
+        "board-zoom-in",
+        "board-fit",
+        "board-shortcuts",
+    ] {
+        assert!(
+            toolbar.contains(ui.rect_of(control)?.center()),
+            "{control} is in the toolbar"
+        );
+    }
+    assert!(
+        ui.text_bounds("to pan").is_some(),
+        "the toolbar shows the gestures"
+    );
     let footer = ui.rect_of("board-footer")?;
-    assert_eq!(footer.origin.y, canvas.max().y, "right below the canvas");
+    assert_eq!(footer.origin.y, toolbar.max().y, "below the toolbar");
     assert!(
         frame.max().y - footer.max().y <= 1.0,
         "and nothing else below it"
@@ -259,6 +270,104 @@ fn with_motion_off_full_screen_stops_above_the_dock_and_zooms_its_own_canvas() -
     Ok(())
 }
 
+#[rouge_core::test]
+fn the_shortcuts_sheet_opens_from_its_button_and_from_the_question_mark() -> TestResult {
+    let (mut ui, _, _) = BoardTest::new(&["a"]).build()?;
+    const ROW: &str = "Show the previous or next page";
+    assert_eq!(ui.text_bounds(ROW), None);
+    ui.click_on("board-shortcuts")?;
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds(ROW).is_some());
+    ui.press("escape");
+    ui.run_until_idle()?;
+    assert_eq!(ui.text_bounds(ROW), None);
+    let canvas = ui.rect_of("board-canvas")?;
+    ui.click_at(canvas.origin.x + 4.0, canvas.max().y - 4.0);
+    assert!(ui.press("?"));
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds(ROW).is_some());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn the_arrows_select_and_fit_the_next_page_and_a_focused_page_is_selected() -> TestResult {
+    let selected = signal(None);
+    let (mut ui, _, _) = BoardTest::new(&["a", "b"])
+        .with(move |board| board.selected(selected))
+        .build()?;
+    let fitted = ui.rect_of(A)?;
+    let canvas = ui.rect_of("board-canvas")?;
+    ui.click_at(canvas.origin.x + 4.0, canvas.max().y - 4.0);
+    assert!(ui.press("right"));
+    assert_eq!(selected.get().as_deref(), Some("a"));
+    let a = ui.rect_of(A)?;
+    assert!(a.size.width > fitted.size.width, "zoomed to the page");
+    assert_eq!(canvas.intersect(&a), a);
+    assert!(ui.press("right"));
+    assert_eq!(selected.get().as_deref(), Some("b"));
+    assert!(ui.press("right"));
+    assert_eq!(selected.get().as_deref(), Some("a"), "it wraps around");
+    assert!(ui.press("left"));
+    assert_eq!(selected.get().as_deref(), Some("b"));
+    ui.press("0");
+    ui.click_on(A)?;
+    ui.run_until_idle()?;
+    assert_eq!(selected.get().as_deref(), Some("a"));
+    Ok(())
+}
+
+#[rouge_core::test]
+fn resizing_after_a_zoom_keeps_the_middle_of_the_view_in_place() -> TestResult {
+    let (mut ui, _, _) = BoardTest::new(&["a"]).build()?;
+    ui.click_on("board-zoom-in")?;
+    let (canvas, card) = (ui.rect_of("board-canvas")?, ui.rect_of(A)?);
+    let offset = card.center() - canvas.center();
+    ui.set_size(Size::new(1000.0, 700.0));
+    ui.run_until_idle()?;
+    let (canvas, card) = (ui.rect_of("board-canvas")?, ui.rect_of(A)?);
+    let drift = card.center() - canvas.center() - offset;
+    assert!(
+        drift.x.abs() <= 1.0 && drift.y.abs() <= 1.0,
+        "drifted by {drift:?}"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn presented_alone_full_screen_carries_the_actions_and_footer_and_reports_the_selection()
+-> TestResult {
+    let (open, selected) = (signal(false), signal(None));
+    let (mut ui, _, _) = BoardTest::new(&["a", "b"])
+        .still()
+        .docked()
+        .presented(open)
+        .with(move |board| {
+            (board.action(|| view! { <div test_id="note" w=24.0 h=24.0/> }))
+                .footer(|| text("2 comments"))
+                .selected(selected)
+        })
+        .build()?;
+    assert_eq!(ui.bounds_of("board-screen"), None);
+    open.set(true);
+    ui.advance_frames(1);
+    assert_eq!(
+        ui.rect_of("board-screen-container")?,
+        Rect::new(0.0, 0.0, 800.0, 500.0)
+    );
+    let canvas = ui.rect_of("board-screen-canvas")?;
+    assert!(ui.rect_of("note")?.max().y <= canvas.origin.y);
+    assert!(ui.rect_of("board-screen-toolbar")?.origin.y >= canvas.max().y);
+    assert!(ui.text_bounds("2 comments").is_some());
+    ui.click_on("board-screen-card-b")?;
+    ui.run_until_idle()?;
+    assert_eq!(selected.get().as_deref(), Some("b"));
+    ui.click_on("board-collapse")?;
+    ui.advance_frames(1);
+    assert!(!open.get());
+    assert_eq!(ui.bounds_of("board-screen"), None);
+    Ok(())
+}
+
 const A: &str = "board-card-a";
 const B: &str = "board-card-b";
 
@@ -270,6 +379,7 @@ struct BoardTest {
     keys: &'static [&'static str],
     still: bool,
     docked: bool,
+    presented: Option<Signal<bool>>,
     decorate: Box<dyn FnOnce(Board) -> Board>,
 }
 
@@ -279,6 +389,7 @@ impl BoardTest {
             keys,
             still: false,
             docked: false,
+            presented: None,
             decorate: Box::new(|board| board),
         }
     }
@@ -293,6 +404,11 @@ impl BoardTest {
         self
     }
 
+    fn presented(mut self, open: Signal<bool>) -> Self {
+        self.presented = Some(open);
+        self
+    }
+
     fn with(mut self, decorate: impl FnOnce(Board) -> Board + 'static) -> Self {
         self.decorate = Box::new(decorate);
         self
@@ -304,6 +420,7 @@ impl BoardTest {
             keys,
             still,
             docked,
+            presented,
             decorate,
         } = self;
         let (mut ui, items) = component_test()
@@ -319,11 +436,16 @@ impl BoardTest {
                     .collect();
                 let items = signal(cards);
                 let dock = anchor();
-                let board = decorate(board(items, "Checkout".into()))
-                    .flex_1()
-                    .min_h(0.0)
-                    .test_id("board");
+                let board = decorate(board(items, "Checkout".into())).test_id("board");
                 let board = if docked { board.bottom_dock(dock) } else { board };
+                let source = anchor();
+                let board = match presented {
+                    Some(open) => view! { <div flex_1 anchor=source>
+                        {board.present_full_screen(open, source, move || open.set(false))}
+                    </div> }
+                    .into_any(),
+                    None => board.flex_1().min_h(0.0).into_any(),
+                };
                 let view = view! {
                     <div size_full flex col>
                         {board}

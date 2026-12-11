@@ -3,7 +3,7 @@ use rouge_core::testing::{
 };
 use rouge_core::{
     Chord, ChordError, Color, Cursor, FocusHandle, ImeEvent, Key, KeyEvent, Modifiers, Point,
-    Styled, WindowCommand, div, focus_handle, show,
+    Styled, WindowCommand, anchor, div, focus_handle, show,
 };
 use rouge_reactive::signal;
 use std::cell::RefCell;
@@ -261,6 +261,37 @@ fn autofocus_takes_focus_inside_a_scope_and_restores_it_when_removed() {
     open.set(false);
     ui.advance(0.0);
     assert!(focused(&handles)[0], "focus returns to where it was");
+}
+
+#[rouge_core::test]
+fn keys_in_a_scopes_extension_reach_the_scope_after_the_extension_and_before_shared_ancestors() {
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let dock = anchor();
+    let (mut ui, field) = TestUiBuilder::default().build_with({
+        let heard = heard.clone();
+        move || {
+            let field = focus_handle();
+            let hear = |name: &'static str| {
+                let heard = heard.clone();
+                move |_: &KeyEvent| heard.borrow_mut().push(name)
+            };
+            let scope = div().focus_scope_with(dock).on_key_down(hear("scope"));
+            let extension = div().track_focus(field).on_key_down(hear("field"));
+            let docked = div()
+                .anchor(dock)
+                .on_key_down(hear("dock"))
+                .child(extension);
+            let root = div()
+                .on_key_down(hear("root"))
+                .child(scope.child(div().focusable()))
+                .child(docked);
+            (root, field)
+        }
+    });
+    field.focus();
+    ui.flush();
+    ui.key_down(KeyEvent::new(Key::Escape));
+    assert_eq!(*heard.borrow(), ["field", "dock", "scope", "root"]);
 }
 
 #[rouge_core::test]
