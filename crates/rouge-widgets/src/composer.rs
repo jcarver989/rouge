@@ -12,7 +12,7 @@ use crate::tokens::{
     ROW_HEIGHT, Radius, Space, TINT_ALPHA,
 };
 use crate::transient::{Transient, transient};
-use crate::typography::UiStyles;
+use crate::typography::{READING, UiStyles};
 use crate::util::{TestId, by_touch, entry, is_touch};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::editor::{
@@ -443,7 +443,7 @@ impl View for Composer {
                 <div flex items_center gap=Space::X2 min_h=COMPOSER_MIN_HEIGHT px=Space::X4
                      material=self.material>
                     {Icon::new(IconName::Lock, Ink::Muted)}
-                    <text body muted>{reason}</text>
+                    <text reading muted>{reason}</text>
                 </div>
             };
             self.style.apply(root).build(cx);
@@ -649,7 +649,7 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
         draft.rich.with(|rich| shape_of(rich, &doc, id))
     });
     dynamic(move || {
-        let field = view! { <editable value=id w_full body color=Ink::Text/> }.when_some(
+        let field = view! { <editable value=id w_full reading color=Ink::Text/> }.when_some(
             hint.clone(),
             |field, hint| {
                 let shown = move || {
@@ -665,8 +665,8 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
         match shape.get() {
             Shape::Plain => field.into_any(),
             Shape::Marker(label, depth) => view! {
-                <div flex items_start gap=Space::X2 w_full pl={Space::X4.px() * depth as f32}>
-                    <text body muted min_w=Space::X4>{label}</text>
+                <div flex items_start gap=Space::X2 w_full pl={Space::X6.px() * depth as f32}>
+                    <text reading muted min_w=Space::X4>{label}</text>
                     <div flex_1 min_w=0.0>{field}</div>
                 </div>
             }
@@ -1183,7 +1183,7 @@ fn trimmed(doc: Document, code_block: KindId) -> Document {
     model.document().clone()
 }
 
-const FIELD_MAX_HEIGHT: f32 = 6.0 * 20.0;
+const FIELD_MAX_HEIGHT: f32 = 6.0 * READING.size * READING.line_height;
 const MAX_MATCHES: usize = 50;
 const INLINE_TOOLS: usize = 3;
 const CODE_TINT: f32 = 0.04;

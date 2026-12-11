@@ -306,3 +306,28 @@ const BLOCKS: [(&str, &str); 11] = [
     ("a table", "| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |"),
     ("a rule", "---"),
 ];
+
+#[rouge_core::test]
+fn a_composer_sets_its_draft_in_the_type_that_markdown_reads_it_back_in() -> TestResult {
+    let draft = rouge_widgets::ComposerDraft::from_markdown(
+        rouge_markdown::RichText::new(),
+        "quiet piano",
+    )?;
+    let mut ui = component_test().size(400.0, 240.0).build(move || {
+        div()
+            .flex()
+            .col()
+            .p(10.0)
+            .child(markdown(MarkdownDocument::parse("loud drums")).compact())
+            .child(rouge_widgets::composer(draft).test_id("composer").w(360.0))
+    });
+    ui.run_until_idle()?;
+    let posted = ui.text_bounds("loud drums").ok_or("the posted paragraph")?;
+    let typed = ui.rect_of("composer-input")?;
+    assert_eq!(
+        typed.size.height, posted.size.height,
+        "one line of each is as tall"
+    );
+    assert_eq!(typed.size.height % UNIT, 0.0, "and on the grid");
+    Ok(())
+}

@@ -621,7 +621,7 @@ pub(crate) fn item_row<T>(
             {marker}
             {leading}
             {prefix}
-            <div flex col flex_1 min_w=0.0 overflow_hidden when:py=(subtitle.is_some(), 4.0)>
+            <div flex col flex_1 min_w=0.0 overflow_hidden when:py=(subtitle.is_some(), Space::X1.px())>
                 {line}
                 {subtitle}
             </div>

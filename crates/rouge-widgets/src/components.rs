@@ -439,17 +439,24 @@ impl View for IconButton {
                 })
                 .glyph()
         });
+        let radii = UiStyle::current().radii;
+        let sized = move |size: ControlSize| {
+            let side = size.metrics().0;
+            (side, Corners::all(radii.control_at(side)))
+        };
+        let (side, corners) = sized(self.size.unwrap_or(ControlSize::Small));
         let root = view! {
-            <div flex flex_none items_center justify_center rounded=tokens::Radius::Control
+            <div flex flex_none items_center justify_center size=side rounded=corners
                  border=1.0 border_color=Color::TRANSPARENT>
                 {icon.size(glyph)}
             </div>
         };
         let root = match self.size {
-            Some(size) => root.size(size.metrics().0),
-            None => root
-                .size(ControlSize::Small.metrics().0)
-                .touch(|style| style.size(ControlSize::Large.metrics().0)),
+            Some(_) => root,
+            None => {
+                let (tall, round) = sized(ControlSize::Large);
+                root.touch(move |style| style.size(tall).rounded(round))
+            }
         };
         let root = match self.variant {
             Some(variant) => {
@@ -473,7 +480,6 @@ impl View for IconButton {
         };
         let label = self.content.label.clone();
         let root = root.role(AccessRole::Button).access_label(label);
-        let corners = Corners::from(tokens::Radius::Control);
         let (root, content) = self.actuate(root, Prop::Static(false), corners);
         root.tooltip(content.label)
             .when_some(content.shortcut, Tooltip::shortcut)

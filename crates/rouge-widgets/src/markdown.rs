@@ -454,7 +454,7 @@ impl MarkdownRow {
                 .row()
                 .gap(Space::X2)
                 .child(view! {
-                    <div min_w=16.0 flex_none muted>
+                    <div min_w=Space::X4 flex_none muted>
                         {fragments.next()}
                     </div>
                 })

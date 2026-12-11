@@ -288,7 +288,7 @@ impl View for ColumnBrowser {
                         }
                     });
                     let rows = view! {
-                        <div flex col gap=2.0 p=Space::X2>
+                        <div flex col p=Space::X2>
                             <show when={move || inside.with(Vec::is_empty)}>
                                 <div p=Space::X2><muted_text>{empty.to_string()}</muted_text></div>
                             </show>

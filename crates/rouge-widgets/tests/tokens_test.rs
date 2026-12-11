@@ -4,11 +4,13 @@ use rouge_core::view;
 use rouge_core::{Color, InputKind, LayoutTransition, Styled, View, div};
 use rouge_reactive::{Runtime, Signal, keyed_list, signal};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::tokens::{MotionScale, Pace, Space, UNIT};
+use rouge_widgets::tokens::{
+    CONTROL_HEIGHT_LARGE, ICON_BUTTON_SIZE, MotionScale, Pace, ROW_HEIGHT, Radius, Space, UNIT,
+};
 use rouge_widgets::{
-    ButtonVariant, CheckState, ControlSize, IconName, NoticeTone, Slotted, badge, button, checkbox,
-    code_input, field, icon_button, kbd, number_field, progress, radio, segment, segmented_control,
-    select, skeleton, slider, tag_input, text_input, toggle,
+    ButtonVariant, CheckState, ControlSize, IconName, NoticeTone, Radii, Slotted, TypeScale, badge,
+    button, checkbox, code_input, field, icon_button, kbd, number_field, progress, radio, segment,
+    segmented_control, select, skeleton, slider, tag_input, text_input, toggle,
 };
 
 #[test]
@@ -106,6 +108,46 @@ fn a_space_sets_padding_and_gaps_wherever_a_length_does() -> TestResult {
     assert_eq!((first.origin.x, first.origin.y), (16.0, 16.0));
     assert_eq!(second.origin.y - first.max().y, 8.0);
     Ok(())
+}
+
+#[test]
+fn every_line_height_and_radius_is_a_whole_number_of_units() {
+    let scale = TypeScale::DEFAULT;
+    let presets = [
+        ("caption", scale.caption),
+        ("caption_strong", scale.caption_strong),
+        ("small", scale.small),
+        ("label", scale.label),
+        ("body", scale.body),
+        ("body_strong", scale.body_strong),
+        ("title", scale.title),
+        ("heading", scale.heading),
+        ("display", scale.display),
+        ("code", scale.code),
+        ("reading", scale.reading),
+    ];
+    for (name, preset) in presets {
+        let line = preset.size * preset.line_height;
+        assert_eq!(
+            (line.round() % UNIT, (line - line.round()).abs() < 1e-3),
+            (0.0, true),
+            "{name} line is {line}"
+        );
+    }
+    let radii = Radii::DEFAULT;
+    for radius in Radius::ALL {
+        assert_eq!(radii.px(radius) % UNIT, 0.0, "{radius:?}");
+    }
+    for height in [ICON_BUTTON_SIZE, ROW_HEIGHT, CONTROL_HEIGHT_LARGE] {
+        let corner = radii.control_at(height);
+        assert_eq!(
+            corner % UNIT,
+            0.0,
+            "a control {height} tall has corners of {corner}"
+        );
+    }
+    assert_eq!(Radii::SHARP.control_at(ICON_BUTTON_SIZE), 0.0);
+    assert_eq!(Radii::SHARP.control_at(CONTROL_HEIGHT_LARGE), 0.0);
 }
 
 #[rouge_core::test]

@@ -2,7 +2,7 @@ use rouge_core::testing::{TestResult, TestUi, assert_near};
 use rouge_core::{Color, MenuItem, PointerButton, Styled, UiPalette, div, view};
 use rouge_reactive::{Signal, memo, signal};
 use rouge_widgets::testing::component_test;
-use rouge_widgets::tokens::COLUMN_WIDTH;
+use rouge_widgets::tokens::{COLUMN_WIDTH, ROW_HEIGHT};
 use rouge_widgets::{IconName, PickerItem, column_browser};
 
 #[rouge_core::test]
@@ -18,6 +18,11 @@ fn branches_open_columns_tint_ancestors_and_update_on_click() -> TestResult {
     }
     assert_eq!(ui.rect_of("browser")?.size.width, 3.0 * COLUMN_WIDTH);
     assert!(ui.rect_of("browser-column-3").is_err() && ui.text_bounds("Records").is_some());
+    assert_eq!(
+        ui.rect_of("films")?.origin.y - ui.rect_of("music")?.origin.y,
+        ROW_HEIGHT,
+        "rows stack a row apart, keeping each on the grid"
+    );
     let palette = UiPalette::default().map(Color::from);
     let (tint, accent) = (
         palette.accent_tint.over(Color::WHITE).to_rgba8(),

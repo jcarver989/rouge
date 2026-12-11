@@ -60,7 +60,7 @@ pub const COLUMN_WIDTH: f32 = 58.0 * UNIT;
 pub const PREVIEW_WIDTH: f32 = 120.0 * UNIT;
 pub const COMPLETION_WIDTH: f32 = 75.0 * UNIT;
 pub const RAIL_WIDTH: f32 = 2.0 * HAIRLINE;
-pub const COMPOSER_MIN_HEIGHT: f32 = 19.0 * UNIT;
+pub const COMPOSER_MIN_HEIGHT: f32 = 20.0 * UNIT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -133,10 +133,10 @@ pub struct Radii {
 
 impl Radii {
     pub const DEFAULT: Self = Self {
-        inner: 6.0,
-        control: 10.0,
-        panel: 16.0,
-        window: 22.0,
+        inner: 2.0 * UNIT,
+        control: 3.0 * UNIT,
+        panel: 4.0 * UNIT,
+        window: 5.0 * UNIT,
     };
 
     pub const SHARP: Self = Self {
@@ -166,11 +166,12 @@ impl Radii {
         }
     }
 
+    /// A step of [`UNIT`] down for controls shorter than [`ROW_HEIGHT`] and up for taller ones.
     pub const fn control_at(self, height: f32) -> f32 {
         if height < ROW_HEIGHT {
-            self.control * 0.8
-        } else if height > ROW_HEIGHT {
-            self.control * 1.4
+            (self.control - UNIT).max(0.0)
+        } else if height > ROW_HEIGHT && self.control > 0.0 {
+            self.control + UNIT
         } else {
             self.control
         }
