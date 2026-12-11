@@ -506,7 +506,7 @@ pub(crate) fn bead(radius: f32) -> Glass {
         .tint(Color::WHITE.with_alpha(BEAD_TINT))
 }
 
-pub(crate) fn shimmering(block: Div) -> Div {
+pub fn shimmering(block: Div) -> Div {
     if MotionScale::current() == MotionScale::None {
         return block;
     }

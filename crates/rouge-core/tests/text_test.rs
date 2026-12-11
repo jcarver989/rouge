@@ -775,3 +775,33 @@ fn truncated() -> TextStyle {
         ..style(16.0)
     }
 }
+
+#[rouge_core::test]
+fn text_inside_an_invisible_element_has_no_bounds_but_keeps_its_space() -> TestResult {
+    let mut ui = TestUi::new(|| {
+        div()
+            .flex()
+            .col()
+            .child(text("Shown"))
+            .child(div().test_id("sizer").invisible().child(text("Hidden")))
+    });
+    ui.advance(0.0);
+    assert!(ui.text_bounds("Shown").is_some());
+    assert!(ui.text_bounds("Hidden").is_none());
+    assert!(ui.rect_of("sizer")?.size.width > 0.0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn the_text_of_an_element_leaves_out_its_invisible_children() -> TestResult {
+    let mut ui = TestUi::new(|| {
+        div()
+            .test_id("row")
+            .flex()
+            .child(text("Shown"))
+            .child(div().invisible().child(text("Hidden")))
+    });
+    ui.advance(0.0);
+    assert_eq!(ui.text_of("row").as_deref(), Some("Shown"));
+    Ok(())
+}

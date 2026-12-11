@@ -220,7 +220,7 @@ impl Tree {
             .visible_preorder(self.root)
             .find(|id| self.test_id(*id).as_deref() == Some(name))?;
         Some(
-            self.visible_preorder(found)
+            self.seen_preorder(found)
                 .filter_map(|id| self.elements[id].kind.text())
                 .map(|data| data.content.as_str())
                 .collect(),
@@ -228,7 +228,7 @@ impl Tree {
     }
 
     pub(crate) fn text_bounds(&self, needle: &str) -> Option<Rect> {
-        self.visible_preorder(self.root).find_map(|id| {
+        self.seen_preorder(self.root).find_map(|id| {
             let element = &self.elements[id];
             let text = element.kind.text()?;
             let start = text.content.find(needle)?;
@@ -346,6 +346,16 @@ impl Tree {
     pub(super) fn visible_preorder(&self, from: ElementId) -> impl Iterator<Item = ElementId> + '_ {
         self.walk([from], |_, element| {
             if element.hidden() {
+                Walk::Prune
+            } else {
+                Walk::Both
+            }
+        })
+    }
+
+    fn seen_preorder(&self, from: ElementId) -> impl Iterator<Item = ElementId> + '_ {
+        self.walk([from], move |id, element| {
+            if id != from && element.unseen() {
                 Walk::Prune
             } else {
                 Walk::Both
