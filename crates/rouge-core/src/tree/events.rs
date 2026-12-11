@@ -196,7 +196,7 @@ impl Tree {
     pub(crate) fn text_click(&self, path: &[ElementId], point: Point) {
         batch(|| {
             for id in path.iter().rev() {
-                let extras = self.elements[*id].extras();
+                let extras = self.elements.get(*id).and_then(Element::extras);
                 if let Some(callback) = extras.and_then(|extras| extras.text_click.as_ref()) {
                     callback(self.text_hit(*id, point));
                 }

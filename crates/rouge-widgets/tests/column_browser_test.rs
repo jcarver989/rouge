@@ -1,6 +1,6 @@
 use rouge_core::testing::{TestResult, TestUi, assert_near};
-use rouge_core::{Color, MenuItem, Styled, UiPalette, div, view};
-use rouge_reactive::{Signal, signal};
+use rouge_core::{Color, MenuItem, PointerButton, Styled, UiPalette, div, view};
+use rouge_reactive::{Signal, memo, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::COLUMN_WIDTH;
 use rouge_widgets::{IconName, PickerItem, column_browser};
@@ -168,6 +168,43 @@ fn a_click_or_enter_opens_but_arrows_only_browse_and_a_row_offers_its_menu() -> 
     ui.right_click_on("films")?;
     ui.click_on("menu-item-Rename films")?;
     assert_eq!(renamed.get(), "films");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn an_open_row_menu_survives_an_update_to_the_row() -> TestResult {
+    let label = signal("Music");
+    let renamed = signal(false);
+    let mut ui = component_test().build(move || {
+        column_browser(Vec::new(), move |_| match label.get() {
+            "" => Vec::new(),
+            name => vec![
+                PickerItem::new("music", name)
+                    .avatar("music")
+                    .picture(memo(|| None))
+                    .branch(name == "Albums"),
+            ],
+        })
+        .menu(move |_| {
+            let title = format!("Rename {}", label.get());
+            vec![MenuItem::callback(title, move || renamed.set(true))]
+        })
+        .h_full()
+    });
+    ui.hover_on("music")?;
+    label.set("Albums");
+    ui.pointer_down(PointerButton::Secondary);
+    ui.pointer_up(PointerButton::Secondary);
+    label.set("Records");
+    ui.click_on("menu-item-Rename Albums")?;
+    assert!(renamed.get());
+    assert!(ui.text_bounds("Records").is_some());
+
+    ui.right_click_on("music")?;
+    ui.rect_of("menu-item-Rename Records")?;
+    label.set("");
+    ui.run_until_idle()?;
+    assert!(ui.bounds_of("menu-item-Rename Records").is_none());
     Ok(())
 }
 

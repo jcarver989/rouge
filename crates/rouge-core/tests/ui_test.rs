@@ -164,6 +164,24 @@ fn click_requires_press_and_release_on_the_same_element() {
 }
 
 #[rouge_core::test]
+fn click_skips_a_child_removed_on_release_and_reaches_its_parent() -> TestResult {
+    let (shown, clicked) = (signal(true), signal(false));
+    let mut ui = TestUi::new(move || {
+        view! {
+            <div size_full on_click={move |_| clicked.set(true)}>
+                <show when={move || shown.get()}>
+                    <div size=50.0 test_id="child" on_press={move |down| shown.set(down)}/>
+                </show>
+            </div>
+        }
+    });
+    ui.click_on("child")?;
+    assert!(ui.bounds_of("child").is_none());
+    assert!(clicked.get());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn later_siblings_are_hit_first_and_overflow_hidden_clips() -> TestResult {
     let hit = signal("");
     let mut ui = TestUi::new(|| {

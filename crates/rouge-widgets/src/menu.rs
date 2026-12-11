@@ -15,7 +15,7 @@ use rouge_core::{
     StyleDelta, Styled, View, anchor, component, div, key_convention, text, view,
 };
 use rouge_core::{Ground, Ink};
-use rouge_reactive::{Signal, signal};
+use rouge_reactive::{Signal, signal, stored};
 use std::rc::Rc;
 
 pub use rouge_core::MenuItem;
@@ -189,7 +189,8 @@ fn floating_menu(panel: Div) -> Div {
 
 pub struct ContextMenu {
     root: Div,
-    items: Rc<[MenuItem]>,
+    items: Vec<MenuItem>,
+    load: Option<Rc<dyn Fn() -> Vec<MenuItem>>>,
     focus: MenuFocus,
     dropdown: bool,
     open: Option<Signal<bool>>,
@@ -202,11 +203,22 @@ pub fn context_menu(children: impl View, items: impl IntoIterator<Item = MenuIte
     ContextMenu {
         root: div().child(children),
         items: items.into_iter().collect(),
+        load: None,
         focus: MenuFocus::Take,
         dropdown: false,
         open: None,
         role: AccessRole::Button,
         style: StyleDelta::default(),
+    }
+}
+
+pub(crate) fn lazy_context_menu(
+    children: impl View,
+    load: impl Fn() -> Vec<MenuItem> + 'static,
+) -> ContextMenu {
+    ContextMenu {
+        load: Some(Rc::new(load)),
+        ..context_menu(children, [])
     }
 }
 
@@ -236,10 +248,11 @@ impl DelegateStyle for ContextMenu {
 
 impl View for ContextMenu {
     fn build(mut self, cx: &mut BuildCx<'_>) {
-        let (items, focus, dropdown) = (self.items, self.focus, self.dropdown);
+        let (items, focus, dropdown) = (stored(self.items), self.focus, self.dropdown);
         let open = self.open.unwrap_or_else(|| signal(false));
+        let close = Rc::new(move || open.set(false));
         let body =
-            move |panel| render_items(panel, &items, open, focus, Rc::new(move || open.set(false)));
+            move |panel| items.with(|items| render_items(panel, items, open, focus, close.clone()));
         let name = self.style.access_label.take();
         let name = if dropdown {
             field_name(name, None)
@@ -275,15 +288,28 @@ impl View for ContextMenu {
             (root, popup)
         } else {
             let at = signal(Point::ZERO);
+            let show = move || {
+                if let Some(load) = &self.load {
+                    let actions = load();
+                    if actions.is_empty() {
+                        return false;
+                    }
+                    items.set(actions);
+                }
+                open.set(true);
+                true
+            };
+            let press = show.clone();
             let root = root.on_pointer_down(move |event| {
                 at.set(event.position);
-                if event.button == PointerButton::Secondary {
-                    open.set(true);
+                if event.button == PointerButton::Secondary && press() {
                     event.stop_propagation();
                 }
             });
             let root = if is_touch() {
-                long_press(root, move || open.set(true))
+                long_press(root, move || {
+                    show();
+                })
             } else {
                 root
             };

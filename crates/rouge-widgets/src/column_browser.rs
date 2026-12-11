@@ -1,7 +1,7 @@
 use crate::components::{ListRow, list_row, muted_text};
 use crate::icon::{Icon, IconName};
-use crate::menu::context_menu;
-use crate::picker::{PickerItem, enabled_ids, grouped, item_row};
+use crate::menu::lazy_context_menu;
+use crate::picker::{PickerItem, enabled_ids, item_row, keyed_rows};
 use crate::tokens::{COLUMN_WIDTH, Pace, Space};
 use crate::typography::UiStyles;
 use crate::util::{Slotted, TestId};
@@ -261,16 +261,16 @@ impl View for ColumnBrowser {
                             .child(view! { <text body_strong no_wrap>{title}</text> });
                         view! { <div px=Space::X2 pt=Space::X2>{row}</div> }
                     });
-                    let rows = dynamic(move || {
-                        let inside = items(parent.as_deref());
-                        if inside.is_empty() {
-                            return view! { <div p=Space::X4><muted_text>{empty.to_string()}</muted_text></div> };
-                        }
-                        let picked = selector(move || path.with(|p| p.get(depth).cloned()));
-                        let last = memo(move || path.with(Vec::len) == depth + 1);
-                        let rows = grouped(inside, |_, item, columns| {
-                            let (id, disabled) = (item.id().to_owned(), item.is_disabled());
-                            let on = picked.is(Some(id.clone()));
+                    let inside = memo(move || items(parent.as_deref()));
+                    let picked = selector(move || path.with(|p| p.get(depth).cloned()));
+                    let last = memo(move || path.with(Vec::len) == depth + 1);
+                    let rows = keyed_rows(inside, move |entry| {
+                        let id = entry.with_untracked(|(item, _)| item.id().to_owned());
+                        let on = picked.is(Some(id.clone()));
+                        let picked_id = id.clone();
+                        let choose = Callback::from(move || on_open.call(go(depth, Some(picked_id.clone()))));
+                        let row = dynamic(move || entry.with(|(item, columns)| {
+                            let disabled = item.is_disabled();
                             let state = move || match (disabled, on.get()) {
                                 (true, _) => SelectionState::Disabled,
                                 (false, false) => SelectionState::None,
@@ -278,19 +278,23 @@ impl View for ColumnBrowser {
                                 (false, true) if focus.is_focused() => SelectionState::Focused,
                                 (false, true) => SelectionState::Selected,
                             };
-                            let items = menu.as_ref().map(|menu| menu(&id)).unwrap_or_default();
-                            let choose = Callback::from(move || on_open.call(go(depth, Some(id.clone()))));
-                            let row = item_row(item, columns, state, None, choose)
+                            item_row(item, columns, state, None, choose)
                                 .role(AccessRole::TreeItem)
-                                .focus_policy(FocusPolicy::None);
-                            if items.is_empty() {
-                                row.into_any()
-                            } else {
-                                context_menu(row, items).w_full().into_any()
-                            }
-                        });
-                        view! { <div flex col gap=2.0 p=Space::X2>{..rows}</div> }
+                                .focus_policy(FocusPolicy::None)
+                        }));
+                        match menu.clone() {
+                            Some(menu) => lazy_context_menu(row, move || menu(&id)).w_full().into_any(),
+                            None => row.into_any(),
+                        }
                     });
+                    let rows = view! {
+                        <div flex col gap=2.0 p=Space::X2>
+                            <show when={move || inside.with(Vec::is_empty)}>
+                                <div p=Space::X2><muted_text>{empty.to_string()}</muted_text></div>
+                            </show>
+                            {rows}
+                        </div>
+                    };
                     view! {
                         <div test_id?=id.part(format_args!("column-{depth}")) flex col flex_none h_full w=width
                              border_r=1.0 border_color=Ink::BorderSubtle role=AccessRole::Group>

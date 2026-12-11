@@ -18,7 +18,7 @@ use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     AnyView, Apply, BuildCx, Color, DelegateStyle, Div, ImageSource, IntoProp, Key, Length, Prop,
     ScrollHandle, Scrollable, SpanStyle, StyleDelta, Styled, Text, View, VirtualItems,
-    VirtualSource, component, div, dynamic, editable, pct, px, scroll, show, text, view,
+    VirtualSource, component, div, dynamic, each, editable, pct, px, scroll, show, text, view,
     virtual_list, virtual_list_handle,
 };
 use rouge_core::{Ground, Ink};
@@ -292,12 +292,15 @@ impl View for PickerList {
         let list = if items.is_empty() {
             view! { <div><muted_text>{empty.unwrap_or_else(|| "No results".into())}</muted_text></div> }
         } else {
-            let rows = grouped(items, |index, item, columns| {
+            let columns = Columns::new(&items);
+            let state = PickerState::new(items).unfiltered();
+            let rows = state.rows().into_iter().map(|row| {
+                let index = row.index();
                 let highlighted = highlighted.clone();
                 entry(
-                    PickerRow::Option(index),
-                    item,
-                    columns,
+                    row,
+                    &state.options()[index],
+                    &columns,
                     None,
                     move || highlighted.get() == Some(index),
                     spot,
@@ -411,22 +414,39 @@ fn spotlight(spot: Spot, snap: impl Fn() -> bool + 'static) -> Div {
     view! { <div absolute inset=0.0 pass_through>{highlight}</div> }
 }
 
-pub(crate) fn grouped(
-    items: Vec<PickerItem>,
-    mut row: impl FnMut(usize, &PickerItem, &Columns) -> AnyView,
-) -> Vec<AnyView> {
-    let columns = Columns::new(&items);
-    let state = PickerState::new(items).unfiltered();
-    state
-        .rows()
-        .into_iter()
-        .map(|entry| match entry {
-            PickerRow::Group(i) => {
-                header(state.options()[i].group.clone().unwrap_or_default()).into_any()
+pub(crate) fn keyed_rows(
+    items: Memo<Vec<PickerItem>>,
+    row: impl Fn(Memo<(PickerItem, Columns)>) -> AnyView + 'static,
+) -> impl View {
+    let entries = move || {
+        let state = PickerState::new(items.get()).unfiltered();
+        let columns = Columns::new(state.options());
+        state
+            .rows()
+            .into_iter()
+            .map(|entry| {
+                let item = &state.options()[entry.index()];
+                (
+                    matches!(entry, PickerRow::Group(_)),
+                    item.clone(),
+                    columns.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    each(
+        entries,
+        |(group, item, _)| (*group, item.id.clone()),
+        move |entry| {
+            if entry.with_untracked(|(group, ..)| *group) {
+                return dynamic(move || {
+                    header(entry.with(|(_, item, _)| item.group.clone().unwrap_or_default()))
+                })
+                .into_any();
             }
-            PickerRow::Option(i) => row(i, &state.options()[i], &columns),
-        })
-        .collect()
+            row(entry.select(|(_, item, columns)| (item.clone(), columns.clone())))
+        },
+    )
 }
 
 pub(crate) fn enabled_ids(items: Vec<PickerItem>) -> Vec<String> {
