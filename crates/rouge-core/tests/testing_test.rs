@@ -10,13 +10,12 @@ use rouge_core::testing::{
     BLUE, LINEAR, RED, TestError, TestResult, TestUi, TestUiBuilder, WHITE, assert_near,
 };
 use rouge_core::{
-    Color, Keyframes, Menu, MenuItem, Point, PointerButton, Rect, Styled, canvas, div, dynamic,
-    scroll,
+    Color, IncomingFile, Keyframes, Menu, MenuItem, Point, PointerButton, Rect, Styled, canvas,
+    div, dynamic, scroll,
 };
 use rouge_reactive::signal;
 use std::assert_matches;
 use std::fs::read;
-use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[rouge_core::test]
@@ -211,7 +210,7 @@ fn input_helpers_target_elements_by_test_id() -> TestResult {
                             }
                         })
                         .on_scroll(move |event| scrolled.set(event.delta.y))
-                        .on_file_drop(move |event| dropped.set(event.paths.clone())),
+                        .on_file_drop(move |event| dropped.set(event.files.clone())),
                 )
                 .child(item(0))
                 .child(item(1))
@@ -222,7 +221,7 @@ fn input_helpers_target_elements_by_test_id() -> TestResult {
     ui.drop_files_on("target", vec!["/tmp/a".into()])?;
     ui.click_nth("item", 1)?;
     assert_eq!((saved.get(), secondary.get(), scrolled.get()), (2, 1, -5.0));
-    assert_eq!(dropped.get(), [PathBuf::from("/tmp/a")]);
+    assert_eq!(dropped.get(), [IncomingFile::from("/tmp/a")]);
     assert!(second.get());
     Ok(())
 }

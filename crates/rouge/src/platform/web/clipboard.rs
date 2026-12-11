@@ -1,22 +1,29 @@
-use rouge_core::{Clipboard, PasteRequest};
+use super::files::read;
+use rouge_core::{Clipboard, ClipboardMedia, PasteRequest};
 use rouge_reactive::spawn;
 use std::cell::RefCell;
 use std::rc::Rc;
 use wasm_bindgen_futures::JsFuture;
+use web_sys::File;
 
 #[derive(Clone, Default)]
 pub(crate) struct WebClipboard(Rc<RefCell<Exchange>>);
 
+pub(crate) struct Pasted {
+    pub(crate) text: String,
+    pub(crate) files: Vec<File>,
+}
+
 #[derive(Default)]
 struct Exchange {
-    pasted: Option<String>,
+    pasted: Option<Pasted>,
     copied: Option<String>,
     capturing: bool,
 }
 
 impl WebClipboard {
-    pub(crate) fn paste_from(&self, text: String, paste: impl FnOnce() -> bool) -> bool {
-        self.0.borrow_mut().pasted = Some(text);
+    pub(crate) fn paste_from(&self, pasted: Pasted, paste: impl FnOnce() -> bool) -> bool {
+        self.0.borrow_mut().pasted = Some(pasted);
         let handled = paste();
         self.0.borrow_mut().pasted = None;
         handled
@@ -50,8 +57,12 @@ impl Clipboard for WebClipboard {
     }
 
     fn read(&mut self, request: PasteRequest) {
-        if let Some(text) = self.0.borrow_mut().pasted.take() {
-            request.text(text);
+        if let Some(Pasted { text, files }) = self.0.borrow_mut().pasted.take() {
+            if files.is_empty() || !request.wants_media() {
+                request.text(text);
+            } else {
+                spawn(async move { request.media(ClipboardMedia::Files(read(files).await)) });
+            }
             return;
         }
         let Some(clipboard) = web_sys::window().map(|window| window.navigator().clipboard()) else {

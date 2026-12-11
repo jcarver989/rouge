@@ -4,6 +4,8 @@ mod changes;
 #[cfg(devtools)]
 mod devtools;
 mod driver;
+#[cfg(feature = "files")]
+pub mod files;
 #[cfg(feature = "notifications")]
 pub mod notification;
 #[cfg(feature = "persist")]

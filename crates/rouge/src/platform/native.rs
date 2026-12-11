@@ -131,6 +131,10 @@ pub(crate) trait WinitPlatform: Platform + Sized {
 
     fn claim_keyboard(_window: &Window) {}
 
+    fn drag_location(_window: &Window) -> Option<Point> {
+        None
+    }
+
     fn menu_events(&mut self, _ui: Option<&mut Ui>) -> bool {
         false
     }

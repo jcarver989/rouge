@@ -20,11 +20,11 @@ use rouge_core::editor::{
     Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
 };
 use rouge_core::{
-    AnyView, Apply, BackgroundShape, BuildCx, Cursor, DelegateStyle, Div, Ease, Editable,
-    EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, IntoProp, Key, KeyEvent, Keyframes,
-    Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween, Underline,
-    View, component, div, dynamic, editable, editable_document, focus_handle, motion, pct, scroll,
-    show, switch, text, view,
+    AnyView, Apply, BackgroundShape, BuildCx, ClipboardMedia, Cursor, DelegateStyle, Div, Ease,
+    Editable, EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, IntoProp, Key, KeyEvent,
+    Keyframes, Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween,
+    Underline, View, component, div, dynamic, editable, editable_document, focus_handle, motion,
+    pct, scroll, show, switch, text, view,
 };
 use rouge_markdown::RichText;
 use rouge_reactive::{Callback, Memo, Signal, Stored, batch, effect, memo, signal, spawn, stored};
@@ -199,11 +199,13 @@ pub struct Composer {
     placeholder: Option<String>,
     busy: Prop<bool>,
     attached: Prop<bool>,
+    blocked: Prop<bool>,
     material: Material,
     toolbar: bool,
     autofocus: bool,
     focus: Option<FocusHandle>,
     chips: Option<AnyView>,
+    chips_shown: Prop<bool>,
     leading: Vec<AnyView>,
     trailing: Vec<AnyView>,
     action: Option<AnyView>,
@@ -213,6 +215,7 @@ pub struct Composer {
     on_stop: Callback,
     on_escape: Callback,
     on_edit_last: Callback,
+    on_paste: Callback<(ClipboardMedia,)>,
     style: StyleDelta,
 }
 
@@ -223,11 +226,13 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         placeholder: None,
         busy: Prop::Static(false),
         attached: Prop::Static(false),
+        blocked: Prop::Static(false),
         material: Material::SeaGlass,
         toolbar: false,
         autofocus: false,
         focus: None,
         chips: None,
+        chips_shown: Prop::Static(true),
         leading: Vec::new(),
         trailing: Vec::new(),
         action: None,
@@ -237,6 +242,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         on_stop: Callback::default(),
         on_escape: Callback::default(),
         on_edit_last: Callback::default(),
+        on_paste: Callback::default(),
         style: StyleDelta::default(),
     }
 }
@@ -254,6 +260,11 @@ impl Composer {
 
     pub fn attached<T>(mut self, attached: impl IntoProp<bool, T>) -> Self {
         self.attached = attached.into_prop();
+        self
+    }
+
+    pub fn blocked<T>(mut self, blocked: impl IntoProp<bool, T>) -> Self {
+        self.blocked = blocked.into_prop();
         self
     }
 
@@ -279,6 +290,11 @@ impl Composer {
 
     pub fn chips(mut self, chips: impl View) -> Self {
         self.chips = Some(chips.into_any());
+        self
+    }
+
+    pub fn chips_shown<T>(mut self, shown: impl IntoProp<bool, T>) -> Self {
+        self.chips_shown = shown.into_prop();
         self
     }
 
@@ -319,6 +335,11 @@ impl Composer {
 
     pub fn on_escape(mut self, on_escape: impl Into<Callback>) -> Self {
         self.on_escape = on_escape.into();
+        self
+    }
+
+    pub fn on_paste(mut self, on_paste: impl Into<Callback<(ClipboardMedia,)>>) -> Self {
+        self.on_paste = on_paste.into();
         self
     }
 
@@ -429,17 +450,19 @@ impl View for Composer {
             return;
         }
         let draft = self.draft;
-        let (on_send, on_stop, on_escape, on_edit_last) = (
+        let (on_send, on_stop, on_escape, on_edit_last, on_paste) = (
             self.on_send,
             self.on_stop,
             self.on_escape,
             self.on_edit_last,
+            self.on_paste,
         );
         let (focus, touch) = (self.focus.unwrap_or_else(focus_handle), is_touch());
         let busy = memo(move || self.busy.get());
         let attached = memo(move || self.attached.get());
         let blank = memo(move || draft.editor.with(|model| blank(model.document())));
-        let empty = memo(move || blank.get() && !attached.get());
+        let blocked = memo(move || self.blocked.get());
+        let empty = memo(move || blocked.get() || (blank.get() && !attached.get()));
         let launch = Launch::new(draft.rich());
         let send = move || {
             if busy.get_untracked() || empty.get_untracked() {
@@ -509,6 +532,9 @@ impl View for Composer {
                     event.stop_propagation();
                 }
             })
+            .when(on_paste.is_set(), |field| {
+                field.on_paste(move |media| on_paste.call(media))
+            })
             .when_some(self.placeholder, EditableDocument::access_label)
             .when_some(id.part("input"), EditableDocument::test_id)
             .when(self.autofocus, EditableDocument::autofocus);
@@ -538,8 +564,10 @@ impl View for Composer {
                 move || link_field(draft, prompt, focus, id.clone()),
             )
         };
+        let chips_shown = self.chips_shown;
         let chips = self.chips.map(|chips| {
             view! { <div flex flex_wrap items_center gap=Space::X1>{chips}</div> }
+                .when(move || !chips_shown.get(), |style| style.hidden())
         });
         let bar = view! {
             <div flex items_center gap=Space::X1 min_h=ROW_HEIGHT preserve_focus>

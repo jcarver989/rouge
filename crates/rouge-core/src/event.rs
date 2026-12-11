@@ -1,8 +1,8 @@
+use crate::file::IncomingFile;
 use rouge_reactive::expect_context;
 use rouge_render::{Point, Size};
 use std::cell::Cell;
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::path::PathBuf;
 use std::str::FromStr;
 use thiserror::Error;
 
@@ -508,16 +508,20 @@ pub enum FileDropPhase {
 pub struct FileDropEvent {
     pub phase: FileDropPhase,
     pub position: Option<Point>,
-    pub paths: Vec<PathBuf>,
+    pub files: Vec<IncomingFile>,
     pub(crate) stopped: Cell<bool>,
 }
 
 impl FileDropEvent {
-    pub(crate) fn new(phase: FileDropPhase, position: Option<Point>, paths: Vec<PathBuf>) -> Self {
+    pub(crate) fn new(
+        phase: FileDropPhase,
+        position: Option<Point>,
+        files: Vec<IncomingFile>,
+    ) -> Self {
         FileDropEvent {
             phase,
             position,
-            paths,
+            files,
             stopped: Cell::new(false),
         }
     }

@@ -1,6 +1,7 @@
 use rouge_core::testing::{TestUi, TestUiBuilder};
 use rouge_core::{
-    Clipboard, ClipboardMedia, EditAction, MemoryClipboard, Styled, div, editable, window_handle,
+    Clipboard, ClipboardMedia, EditAction, IncomingFile, MemoryClipboard, Styled, div, editable,
+    window_handle,
 };
 use rouge_reactive::signal;
 
@@ -102,7 +103,7 @@ fn only_editors_with_a_paste_handler_ask_for_media() {
     let pasted = signal(None);
     let clipboard = MemoryClipboard::new();
     let media = ClipboardMedia::Png(vec![1, 2, 3]);
-    clipboard.set_media(Some("caption".into()), media.clone());
+    clipboard.set_media(None, media.clone());
     let mut ui = TestUi::new(move || {
         div()
             .child(editable(plain).test_id("plain").w(100.0))
@@ -121,6 +122,26 @@ fn only_editors_with_a_paste_handler_ask_for_media() {
     ui.advance(0.0);
     assert_eq!(
         (plain.get().as_str(), rich.get().as_str(), pasted.get()),
-        ("caption", "", Some(media))
+        ("", "", Some(media))
     );
+}
+
+#[rouge_core::test]
+fn copied_text_wins_over_a_picture_of_it_and_copied_files_win_over_their_names() {
+    let value = signal(String::new());
+    let pasted = signal(None);
+    let clipboard = MemoryClipboard::new();
+    let mut ui =
+        TestUi::new(move || editable(value).on_paste(move |media| pasted.set(Some(media))));
+    ui.set_clipboard(clipboard.clone());
+    assert!(ui.focus_next(false));
+    clipboard.set_media(Some("A1 B1".into()), ClipboardMedia::Png(vec![1, 2, 3]));
+    ui.dispatch_action(EditAction::Paste);
+    ui.advance(0.0);
+    assert_eq!((value.get().as_str(), pasted.get()), ("A1 B1", None));
+    let files = ClipboardMedia::Files(vec![IncomingFile::from_bytes("a.png", None, vec![1])]);
+    clipboard.set_media(Some("a.png".into()), files.clone());
+    ui.dispatch_action(EditAction::Paste);
+    ui.advance(0.0);
+    assert_eq!((value.get().as_str(), pasted.get()), ("A1 B1", Some(files)));
 }

@@ -14,7 +14,7 @@ use pollster::block_on;
 use rouge_core::access::TreeUpdate;
 use rouge_core::{
     CompositorEvent, Decorations, FileDropPhase, Font, ImeEvent, InputKind, Key, KeyConvention,
-    KeyEvent, Menu, Modifiers, Pacing, WindowCommand, WindowId as LinkWindow,
+    KeyEvent, Menu, Modifiers, Pacing, Ui, WindowCommand, WindowId as LinkWindow,
 };
 #[cfg(feature = "tokio-rt")]
 use rouge_reactive::set_tokio;
@@ -24,6 +24,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::env::var;
 use std::mem::take;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -572,13 +573,13 @@ impl WindowState {
             WindowEvent::ThemeChanged(theme) => ui.set_appearance(appearance(Some(theme))),
             WindowEvent::Focused(focused) => ui.set_focused(focused),
             WindowEvent::HoveredFile(path) => {
-                ui.file_drop(FileDropPhase::Hover, vec![path]);
+                drag(&self.window, ui, FileDropPhase::Hover, path);
             }
             WindowEvent::HoveredFileCancelled => {
                 ui.file_drop(FileDropPhase::Leave, Vec::new());
             }
             WindowEvent::DroppedFile(path) => {
-                ui.file_drop(FileDropPhase::Drop, vec![path]);
+                drag(&self.window, ui, FileDropPhase::Drop, path);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let position = logical_point(position, ui.scale());
@@ -813,4 +814,11 @@ fn deliver(
 fn monitor_interval(window: &Window) -> Option<Duration> {
     let millihertz = Current::refresh_millihertz(window).filter(|rate| *rate > 0)?;
     Some(Duration::from_secs_f64(1000.0 / f64::from(millihertz)))
+}
+
+fn drag(window: &Window, ui: &mut Ui, phase: FileDropPhase, path: PathBuf) {
+    if let Some(at) = Current::drag_location(window) {
+        ui.pointer_moved(at);
+    }
+    ui.file_drop(phase, vec![path.into()]);
 }

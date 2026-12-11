@@ -75,7 +75,7 @@ fn dropped_files_reach_the_element_under_the_pointer_or_else_the_focus_path() {
             .size(100.0)
             .focusable()
             .on_file_drop(move |event: &FileDropEvent| {
-                dropped.update(|all| all.push((event.phase, event.paths.clone())));
+                dropped.update(|all| all.push((event.phase, event.files.clone())));
                 event.stop_propagation();
             });
         (div().size_full().child(target), dropped)

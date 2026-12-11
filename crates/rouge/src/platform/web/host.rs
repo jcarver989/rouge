@@ -1,5 +1,6 @@
-use super::clipboard::WebClipboard;
+use super::clipboard::{Pasted, WebClipboard};
 use super::dom_key;
+use super::files::{has_files, listed, read};
 use super::trace::PerformanceLayer;
 use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::changes::{TextInput, Tracked};
@@ -8,8 +9,8 @@ use crate::platform::{LINE_SCROLL, css_cursor, default_menus, warn, web_engine, 
 use crate::profile::{ProfileSettings, subscribe};
 use js_sys::{Array, Error as JsError, Function, Reflect};
 use rouge_core::{
-    Appearance, EditAction, Font, ImeEvent, InputKind, KeyConvention, KeyEvent, Menu, Modifiers,
-    Pacing, Point, PointerButton, TouchPhase, Ui, WindowCommand, WindowId,
+    Appearance, EditAction, FileDropPhase, Font, ImeEvent, InputKind, KeyConvention, KeyEvent,
+    Menu, Modifiers, Pacing, Point, PointerButton, TouchPhase, Ui, WindowCommand, WindowId,
 };
 use rouge_reactive::Runtime;
 use rouge_render::{Edges, Gpu, Warmup};
@@ -24,11 +25,11 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{
-    AddEventListenerOptions, ClipboardEvent, CompositionEvent, Document, DomRect, Element, Event,
-    EventTarget, HtmlCanvasElement, HtmlElement, HtmlTextAreaElement, InputEvent, KeyboardEvent,
-    MediaQueryList, PointerEvent, ResizeObserver, ResizeObserverBoxOptions, ResizeObserverEntry,
-    ResizeObserverOptions, ResizeObserverSize, UrlSearchParams, WebGl2RenderingContext, WheelEvent,
-    Window, console, window,
+    AddEventListenerOptions, ClipboardEvent, CompositionEvent, Document, DomRect, DragEvent,
+    Element, Event, EventTarget, HtmlCanvasElement, HtmlElement, HtmlTextAreaElement, InputEvent,
+    KeyboardEvent, MediaQueryList, PointerEvent, ResizeObserver, ResizeObserverBoxOptions,
+    ResizeObserverEntry, ResizeObserverOptions, ResizeObserverSize, UrlSearchParams,
+    WebGl2RenderingContext, WheelEvent, Window, console, window,
 };
 use web_time::Instant;
 use wgpu::util::new_instance_with_webgpu_detection;
@@ -107,6 +108,10 @@ const CANVAS_EVENTS: &[&str] = &[
     "copy",
     "cut",
     "paste",
+    "dragenter",
+    "dragover",
+    "dragleave",
+    "drop",
 ];
 const CONTEXT_EVENTS: &[&str] = &["webglcontextlost", "webglcontextrestored"];
 const INPUT_EVENTS: &[&str] = &[
@@ -899,6 +904,11 @@ impl Host {
             {
                 self.pointer(state, name, event);
             }
+            (Source::Canvas, "dragenter" | "dragover" | "dragleave" | "drop")
+                if let Some(event) = event.dyn_ref() =>
+            {
+                self.drag(state, name, event);
+            }
             (_, "keydown" | "keyup") if let Some(event) = event.dyn_ref() => {
                 self.key(state, name, event);
             }
@@ -1177,6 +1187,32 @@ impl Host {
         }
     }
 
+    fn drag(&self, state: &mut State, name: &str, event: &DragEvent) {
+        let Some(transfer) = event.data_transfer().filter(has_files) else {
+            return;
+        };
+        event.prevent_default();
+        let ui = state.driver.ui();
+        if name == "dragleave" {
+            ui.file_drop(FileDropPhase::Leave, Vec::new());
+            return;
+        }
+        ui.pointer_moved(self.local(event, ui));
+        if name != "drop" {
+            ui.file_drop(FileDropPhase::Hover, Vec::new());
+            return;
+        }
+        let (id, files) = (self.id, listed(transfer.files()));
+        spawn_local(async move {
+            let files = read(files).await;
+            if let Some(host) = host(id) {
+                host.update(|_, state| {
+                    state.driver.ui().file_drop(FileDropPhase::Drop, files);
+                });
+            }
+        });
+    }
+
     fn clipboard_event(&self, state: &mut State, name: &str, event: &ClipboardEvent) {
         let Some(data) = event.clipboard_data() else {
             return;
@@ -1186,8 +1222,16 @@ impl Host {
             let Ok(text) = data.get_data("text/plain") else {
                 return;
             };
-            self.clipboard
-                .paste_from(text, || ui.dispatch_action(EditAction::Paste))
+            let rich = data
+                .get_data("text/html")
+                .is_ok_and(|html| !html.is_empty());
+            let files = match text.is_empty() || !rich {
+                true => listed(data.files()),
+                false => Vec::new(),
+            };
+            self.clipboard.paste_from(Pasted { text, files }, || {
+                ui.dispatch_action(EditAction::Paste)
+            })
         } else {
             let action = if name == "cut" {
                 EditAction::Cut

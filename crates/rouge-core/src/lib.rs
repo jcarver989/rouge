@@ -10,6 +10,7 @@ mod control;
 mod editable;
 mod event;
 mod explain;
+mod file;
 mod focus;
 mod handle;
 mod image;
@@ -64,8 +65,12 @@ pub use event::{
     PointerButton, PointerEvent, ScrollEvent, TouchPhase, key_convention,
 };
 pub use explain::{Explanation, PatchEvent};
+pub use file::{FileReadError, IncomingFile};
 pub use focus::{FocusHandle, focus_handle};
-pub use image::{Fit, Image, ImageLoadError, ImageSource, decode_image, image};
+pub use image::{
+    Fit, Image, ImageLoadError, ImageSource, decode_image, decode_image_within, image,
+    image_dimensions,
+};
 pub use keymap::use_binding;
 pub use length::{Length, auto, pct, px};
 pub use motion::{Animation, Completion, MappedMotion, Motion, MotionProp, motion};

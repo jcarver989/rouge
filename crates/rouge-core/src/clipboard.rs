@@ -1,16 +1,16 @@
+use crate::file::IncomingFile;
 use crate::tree::ElementId;
 use crate::view::{Patch, Queue};
 use std::cell::RefCell;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::mem::take;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 pub(crate) struct ClipboardTarget(pub(crate) Rc<()>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipboardMedia {
-    Files(Vec<PathBuf>),
+    Files(Vec<IncomingFile>),
     Png(Vec<u8>),
 }
 
@@ -125,6 +125,7 @@ impl MemoryClipboard {
             (contents.text.clone(), contents.media.clone())
         };
         match (media.filter(|_| request.wants_media()), text) {
+            (Some(ClipboardMedia::Png(_)), Some(text)) if !text.is_empty() => request.text(text),
             (Some(media), _) => request.media(media),
             (None, Some(text)) => request.text(text),
             (None, None) => {}

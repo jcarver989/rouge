@@ -8,10 +8,10 @@ use muda::{
     Menu as NativeMenu, MenuEvent, MenuId, MenuItem as NativeItem, PredefinedMenuItem, Submenu,
 };
 use objc2::{AnyThread, MainThreadMarker};
-use objc2_app_kit::{NSApplication, NSImage, NSView};
+use objc2_app_kit::{NSApplication, NSImage, NSView, NSWindow};
 use objc2_foundation::NSData;
 use rouge_core::{Chord, Clipboard, Key, KeyConvention, Menu, MenuItem, Ui};
-use rouge_render::{Color, Presenter};
+use rouge_render::{Color, Point, Presenter};
 use std::collections::HashMap;
 #[cfg(feature = "persist")]
 use std::env::home_dir;
@@ -108,27 +108,36 @@ impl WinitPlatform for MacOs {
         self.menus.dispatch(ui)
     }
 
-    #[allow(unsafe_code)]
     fn claim_keyboard(window: &Window) {
-        let Ok(handle) = window.window_handle() else {
-            return;
-        };
-        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-            return;
-        };
-        let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-        let Some(native) = view.window() else {
-            return;
-        };
-        let held = native.firstResponder().is_some_and(|responder| {
-            responder
-                .downcast_ref::<NSView>()
-                .is_some_and(|held| held != view && held.isDescendantOf(view))
+        with_view(window, |view, native| {
+            let held = native.firstResponder().is_some_and(|responder| {
+                responder
+                    .downcast_ref::<NSView>()
+                    .is_some_and(|held| held != view && held.isDescendantOf(view))
+            });
+            if held {
+                native.makeFirstResponder(Some(view));
+            }
         });
-        if held {
-            native.makeFirstResponder(Some(view));
-        }
     }
+
+    fn drag_location(window: &Window) -> Option<Point> {
+        with_view(window, |view, native| {
+            let at = view.convertPoint_fromView(native.mouseLocationOutsideOfEventStream(), None);
+            Point::new(at.x as f32, at.y as f32)
+        })
+    }
+}
+
+#[allow(unsafe_code)]
+fn with_view<T>(window: &Window, f: impl FnOnce(&NSView, &NSWindow) -> T) -> Option<T> {
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return None;
+    };
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    let native = view.window()?;
+    Some(f(view, &native))
 }
 
 struct NativeMenus {

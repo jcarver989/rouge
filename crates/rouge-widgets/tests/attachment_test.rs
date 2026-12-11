@@ -3,7 +3,7 @@ use rouge_core::view;
 use rouge_core::{ImageData, ImageSource, Styled, div};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{IconName, file_card, file_chip, lightbox, thumbnail};
+use rouge_widgets::{AttachmentState, IconName, file_card, file_chip, lightbox, thumbnail};
 
 #[rouge_core::test]
 fn a_file_chip_names_its_file_on_one_line_and_can_be_removed() -> TestResult {
@@ -25,6 +25,57 @@ fn a_file_chip_names_its_file_on_one_line_and_can_be_removed() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_thumbnail_in_a_tray_can_be_removed_and_veils_while_it_is_busy() -> TestResult {
+    let red = ImageSource::Data(ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?);
+    let (removed, remove) = counter();
+    let state = signal(AttachmentState::Busy);
+    let mut ui = component_test().size(200.0, 120.0).build(move || {
+        view! {
+            <div p=10.0 flex>
+                <thumbnail source={red.clone()} side=64.0 name="pixel.png" state={move || state.get()}
+                     on_remove=remove test_id="thumb"/>
+            </div>
+        }
+    });
+    ui.run_until_idle()?;
+    let thumb = ui.rect_of("thumb")?;
+    let corner = (thumb.origin.x as u32 + 6, thumb.max().y as u32 - 6);
+    let [veiled, ..] = ui.pixel(corner.0, corner.1)?;
+    state.set(AttachmentState::Ready);
+    ui.run_until_idle()?;
+    let [shown, ..] = ui.pixel(corner.0, corner.1)?;
+    assert!(veiled < shown, "a busy thumbnail is dimmed");
+    ui.click_on("thumb-remove")?;
+    assert_eq!(removed.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_lightbox_steps_through_images_with_its_buttons_and_the_arrow_keys() -> TestResult {
+    let red = ImageSource::Data(ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?);
+    let shown = signal(Some(red));
+    let at = signal(0_i32);
+    let mut ui = component_test().size(480.0, 320.0).build(move || {
+        view! {
+            <div size_full>
+                <lightbox shown on_previous={move || at.update(|at| *at -= 1)}
+                     on_next={move || at.update(|at| *at += 1)} test_id="lightbox"/>
+            </div>
+        }
+    });
+    ui.run_until_idle()?;
+    ui.click_on("lightbox-next")?;
+    ui.click_on("lightbox-next")?;
+    ui.click_on("lightbox-previous")?;
+    assert_eq!(at.get(), 1);
+    ui.press("right");
+    ui.press("left");
+    ui.press("left");
+    assert_eq!(at.get(), 0);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_file_card_shows_its_kind_and_size_and_offers_a_download() -> TestResult {
     let (downloads, download) = counter();
     let mut ui = component_test().size(320.0, 80.0).build(move || {
@@ -41,6 +92,34 @@ fn a_file_card_shows_its_kind_and_size_and_offers_a_download() -> TestResult {
     assert!(ui.text_bounds("Patch · 4.1 KB").is_some());
     ui.click_on("card-download")?;
     assert_eq!(downloads.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_file_card_in_a_tray_can_be_removed_and_swaps_its_icon_while_it_is_busy() -> TestResult {
+    let (removed, remove) = counter();
+    let state = signal(AttachmentState::Busy);
+    let mut ui = component_test().size(320.0, 80.0).build(move || {
+        view! {
+            <div p=10.0 flex>
+                <file_card icon=IconName::File name="budget.pdf" detail="1.2 MB" state={move || state.get()}
+                     on_remove=remove test_id="card"/>
+            </div>
+        }
+    });
+    ui.run_until_idle()?;
+    let card = ui.rect_of("card")?;
+    let tile = (card.origin.x as u32 + 22, card.center().y as u32);
+    let busy = ui.pixel(tile.0, tile.1)?;
+    state.set(AttachmentState::Ready);
+    ui.run_until_idle()?;
+    assert_ne!(
+        busy,
+        ui.pixel(tile.0, tile.1)?,
+        "a busy card shows a spinner in place of its icon"
+    );
+    ui.click_on("card-remove")?;
+    assert_eq!(removed.get(), 1);
     Ok(())
 }
 

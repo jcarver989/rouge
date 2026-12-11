@@ -9,6 +9,7 @@ use crate::event::{
     ScrollEvent, TouchPhase,
 };
 use crate::explain::{Explanation, PatchEvent};
+use crate::file::IncomingFile;
 use crate::inspect::{Input, Journal, Session, Snapshot, Target};
 use crate::keymap::Keymap;
 use crate::motion::{Clock, UiContext};
@@ -37,7 +38,6 @@ use std::any::Any;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::mem::take;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1482,7 +1482,7 @@ impl Ui {
         }
     }
 
-    pub fn file_drop(&mut self, phase: FileDropPhase, paths: Vec<PathBuf>) -> bool {
+    pub fn file_drop(&mut self, phase: FileDropPhase, files: Vec<IncomingFile>) -> bool {
         let _turn = self.turn();
         self.flush();
         let position = self.pointer;
@@ -1494,7 +1494,7 @@ impl Ui {
             };
             tree.listeners(&path, On::FileDrop)
         };
-        let event = FileDropEvent::new(phase, position, paths);
+        let event = FileDropEvent::new(phase, position, files);
         self.emit(&listeners, Event::FileDrop(&event));
         event.stopped.get()
     }

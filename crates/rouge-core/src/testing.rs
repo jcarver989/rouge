@@ -6,6 +6,7 @@ use crate::compositor::{
 use crate::container::InputKind;
 use crate::event::{FileDropPhase, KeyConvention, PointerButton, TouchPhase};
 use crate::explain::Explanation;
+use crate::file::IncomingFile;
 use crate::inspect::{
     Actor, DRAG_STEPS, Gesture, Journal, Missing, Stage, Step, Target as On, drag_pointer,
     immediate, locate, perform, press_chords, settle_pointer, steps,
@@ -635,12 +636,12 @@ impl TestUi {
         Err(TestError::NotScrolledIntoView(name.to_owned()))
     }
 
-    pub fn drop_files_on(&mut self, name: &str, paths: Vec<PathBuf>) -> Result<(), TestError> {
+    pub fn drop_files_on(&mut self, name: &str, files: Vec<IncomingFile>) -> Result<(), TestError> {
         self.run_until_idle()?;
         let point = self.center_of(name)?;
         self.ui.pointer_moved(point);
-        self.ui.file_drop(FileDropPhase::Hover, paths.clone());
-        self.ui.file_drop(FileDropPhase::Drop, paths);
+        self.ui.file_drop(FileDropPhase::Hover, files.clone());
+        self.ui.file_drop(FileDropPhase::Drop, files);
         self.advance(0.0);
         Ok(())
     }

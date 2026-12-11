@@ -2,7 +2,8 @@ use crate::prop::{IntoProp, Prop, PropFrom};
 use crate::style::{DelegateStyle, Styled};
 use crate::tree::{ElementId, Kind};
 use crate::view::{BuildCx, Div, Patch, Queue, View, div};
-use image::{ImageError as DecodeError, load_from_memory};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageError as DecodeError, ImageReader, load_from_memory};
 use rouge_macros::component;
 #[cfg(not(target_arch = "wasm32"))]
 use rouge_reactive::{TaskError, spawn_blocking};
@@ -10,6 +11,7 @@ use rouge_reactive::{effect, spawn};
 use rouge_render::{ImageData, ImageError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::read;
+use std::io::Cursor;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Error as IoError;
 #[cfg(not(target_arch = "wasm32"))]
@@ -78,7 +80,39 @@ pub enum ImageLoadError {
 }
 
 pub fn decode_image(bytes: &[u8]) -> Result<ImageData, ImageLoadError> {
-    let rgba = load_from_memory(bytes)?.into_rgba8();
+    rgba(load_from_memory(bytes)?)
+}
+
+pub fn decode_image_within(bytes: &[u8], max_side: u32) -> Result<ImageData, ImageLoadError> {
+    let mut decoder = decoder(bytes)?;
+    let orientation = decoder.orientation()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    if image.width().max(image.height()) > max_side {
+        image = image.thumbnail(max_side, max_side);
+    }
+    rgba(image)
+}
+
+pub fn image_dimensions(bytes: &[u8]) -> Result<(u32, u32), ImageLoadError> {
+    let mut decoder = decoder(bytes)?;
+    let (width, height) = decoder.dimensions();
+    Ok(match decoder.orientation()? {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (height, width),
+        _ => (width, height),
+    })
+}
+
+fn decoder(bytes: &[u8]) -> Result<impl ImageDecoder + '_, ImageLoadError> {
+    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+    Ok(reader.map_err(DecodeError::IoError)?.into_decoder()?)
+}
+
+fn rgba(image: DynamicImage) -> Result<ImageData, ImageLoadError> {
+    let rgba = image.into_rgba8();
     Ok(ImageData::rgba8(
         rgba.width(),
         rgba.height(),

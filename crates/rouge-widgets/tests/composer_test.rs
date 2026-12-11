@@ -1,7 +1,7 @@
 use rouge_core::access::Role as AccessRole;
 use rouge_core::testing::{TestResult, counter};
 use rouge_core::view;
-use rouge_core::{Point, Styled, View, div, show};
+use rouge_core::{ClipboardMedia, MemoryClipboard, Point, Styled, View, div, show};
 use rouge_markdown::{MentionSyntax, RichText};
 use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
@@ -60,6 +60,36 @@ fn a_composer_sends_on_enter_or_its_button_and_turns_into_stop_while_busy() -> T
     ui.click_on("composer-input")?;
     ui.press("enter");
     assert_eq!(sent.get().len(), 3);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_composer_sends_attachments_without_text_waits_while_blocked_and_hands_over_pasted_media()
+-> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let (attached, blocked) = (signal(true), signal(true));
+    let (sent, pasted) = (signal(Vec::new()), signal(None));
+    let clipboard = MemoryClipboard::new();
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        view! {
+            <div p=10.0 pt=60.0>
+                <composer draft=draft test_id="composer" attached=attached blocked=blocked
+                     on_send={recorder(sent)} on_paste={move |media| pasted.set(Some(media))} w=360.0/>
+            </div>
+        }
+    });
+    ui.set_clipboard(clipboard.clone());
+    ui.click_on("composer-input")?;
+    ui.press("enter");
+    assert!(sent.get().is_empty(), "a blocked composer does not send");
+    blocked.set(false);
+    ui.press("enter");
+    assert_eq!(sent.get(), [""], "attachments send without text");
+    let media = ClipboardMedia::Png(vec![1, 2, 3]);
+    clipboard.set_media(None, media.clone());
+    ui.press("cmd-v");
+    ui.run_until_idle()?;
+    assert_eq!(pasted.get(), Some(media));
     Ok(())
 }
 

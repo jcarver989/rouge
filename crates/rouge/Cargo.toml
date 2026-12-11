@@ -19,6 +19,7 @@ default = ["all-languages"]
 all-languages = ["rouge-widgets/all-languages", "rouge-syntax?/all-languages", "rouge-markdown?/all-languages"]
 markdown = ["syntax", "rouge-widgets/markdown", "dep:rouge-markdown"]
 notifications = ["dep:mac-usernotifications", "dep:notify-rust"]
+files = ["dep:rfd"]
 open-url = ["dep:block2", "dep:open"]
 syntax = ["rouge-widgets/syntax", "dep:rouge-syntax"]
 emoji-font = ["rouge-widgets/emoji-font"]
@@ -58,6 +59,7 @@ winit.workspace = true
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
 open = { version = "5", optional = true }
+rfd = { workspace = true, optional = true }
 arboard.workspace = true
 image.workspace = true
 
@@ -92,9 +94,10 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
-    "AddEventListenerOptions", "Clipboard", "ClipboardEvent", "CompositionEvent", "CssStyleDeclaration",
-    "DataTransfer", "Document", "DomRect", "Element", "Event", "EventTarget", "HtmlCanvasElement",
-    "HtmlElement", "HtmlTextAreaElement", "InputEvent", "KeyboardEvent", "Location", "MediaQueryList",
+    "AddEventListenerOptions", "Blob", "Clipboard", "ClipboardEvent", "CompositionEvent", "CssStyleDeclaration",
+    "DataTransfer", "Document", "DomRect", "DragEvent", "Element", "Event", "EventTarget", "File", "FileList",
+    "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "ImageBitmap", "ImageData",
+    "InputEvent", "KeyboardEvent", "Location", "MediaQueryList", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d",
     "MediaQueryListEvent", "Navigator", "Notification", "NotificationOptions", "NotificationPermission", "Performance", "PointerEvent", "ResizeObserver",
     "ResizeObserverBoxOptions", "ResizeObserverEntry", "ResizeObserverOptions", "ResizeObserverSize",
     "Storage", "UrlSearchParams", "WebGl2RenderingContext", "WheelEvent", "Window", "console",

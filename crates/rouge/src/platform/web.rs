@@ -1,4 +1,5 @@
 mod clipboard;
+pub(crate) mod files;
 mod host;
 mod trace;
 
