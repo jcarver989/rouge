@@ -16,8 +16,9 @@ use rouge_render::{Edges, Gpu, Warmup};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::mem::{forget, replace, take};
 use std::ops::Range;
+use std::panic::{PanicHookInfo, set_hook};
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::time::Duration;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
@@ -186,7 +187,17 @@ pub(crate) async fn mount(app: App) -> Result<Mounted, AppError> {
         .map_err(|(_, error)| error)
 }
 
+fn report_panics() {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| set_hook(Box::new(report_panic)));
+}
+
+fn report_panic(info: &PanicHookInfo<'_>) {
+    console::error_1(&JsError::new(&format!("rouge: {info}")));
+}
+
 async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppError)> {
+    report_panics();
     let bar = !app.menus.is_empty();
     let menus = default_menus(app.menus);
     let params = window()

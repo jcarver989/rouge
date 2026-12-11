@@ -703,6 +703,7 @@ fn paint_path(
     }
 }
 
+#[inline(never)]
 fn paint_canvas(
     canvas: &CanvasData,
     origin: Point,
@@ -768,6 +769,7 @@ struct ScopePaint {
     caret_color: Option<Color>,
 }
 
+#[inline(never)]
 fn paint_text(
     text: &TextData,
     mut origin: Point,
