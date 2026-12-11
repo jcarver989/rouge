@@ -18,7 +18,7 @@ all-features = true
 default = ["all-languages"]
 all-languages = ["rouge-widgets/all-languages", "rouge-syntax?/all-languages", "rouge-markdown?/all-languages"]
 markdown = ["syntax", "rouge-widgets/markdown", "dep:rouge-markdown"]
-notifications = ["dep:notify-rust"]
+notifications = ["dep:mac-usernotifications", "dep:notify-rust"]
 open-url = ["dep:block2", "dep:open"]
 syntax = ["rouge-widgets/syntax", "dep:rouge-syntax"]
 emoji-font = ["rouge-widgets/emoji-font"]
@@ -105,7 +105,7 @@ workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22.1", default-features = false }
-notify-rust = { workspace = true, optional = true, features = ["preview-macos-un"] }
+mac-usernotifications = { workspace = true, optional = true }
 objc2 = "0.6.3"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }

@@ -1,12 +1,15 @@
 #![cfg(all(feature = "notifications", not(target_arch = "wasm32")))]
 
 use rouge::core::testing::{TestResult, TestUi, TestUiBuilder};
-use rouge::notification::{MemoryNotifier, Shown, provide_notifier};
+use rouge::notification::{
+    MemoryNotifier, Permission, Shown, notification_permission, provide_notifier,
+    request_notification_permission,
+};
 use rouge::prelude::*;
 use std::rc::Rc;
 
 #[rouge::test]
-fn a_notification_is_shown_with_its_title_and_body() -> TestResult {
+fn a_notification_is_shown_with_its_title_body_and_tag() -> TestResult {
     let notifier = MemoryNotifier::default();
     let (mut ui, _chat) = chat(Some(notifier.clone()));
     ui.click_on("mention")?;
@@ -15,6 +18,7 @@ fn a_notification_is_shown_with_its_title_and_body() -> TestResult {
         vec![Shown {
             title: "Ada in #general".into(),
             body: "ship it".into(),
+            tag: Some("general".into()),
         }]
     );
     Ok(())
@@ -52,11 +56,29 @@ fn a_notification_without_a_notifier_is_dropped() -> TestResult {
     ui.click_on("mention")?;
     ui.advance(0.0);
     assert_eq!(chat.opened.get_untracked(), None);
+    assert_eq!(chat.permission.get_untracked(), Permission::Denied);
+    Ok(())
+}
+
+#[rouge::test]
+fn a_notification_is_dropped_until_permission_is_granted() -> TestResult {
+    let notifier = MemoryNotifier::with_permission(Permission::Prompt);
+    let (mut ui, chat) = chat(Some(notifier.clone()));
+    assert_eq!(chat.permission.get_untracked(), Permission::Prompt);
+    ui.click_on("mention")?;
+    assert_eq!(notifier.shown(), []);
+
+    ui.click_on("allow")?;
+    ui.advance(0.0);
+    assert_eq!(chat.permission.get_untracked(), Permission::Granted);
+    ui.click_on("mention")?;
+    assert_eq!(notifier.shown().len(), 1);
     Ok(())
 }
 
 struct Chat {
     opened: Signal<Option<&'static str>>,
+    permission: Signal<Permission>,
     focused: ReadSignal<bool>,
 }
 
@@ -68,9 +90,13 @@ fn chat(notifier: Option<MemoryNotifier>) -> (TestUi, Chat) {
         let opened = signal(None);
         let chat = Chat {
             opened,
+            permission: signal(notification_permission()),
             focused: window_focused(),
         };
-        (mention(opened), chat)
+        (
+            div().child(mention(opened)).child(allow(chat.permission)),
+            chat,
+        )
     });
     ui.advance(0.0);
     (ui, chat)
@@ -81,8 +107,18 @@ fn mention(opened: Signal<Option<&'static str>>) -> impl View {
         .on_click(move || {
             notify(
                 Notification::new("Ada in #general", "ship it")
+                    .tag("general")
                     .on_click(move || opened.set(Some("general"))),
             );
         })
         .test_id("mention")
+}
+
+fn allow(permission: Signal<Permission>) -> impl View {
+    button("Allow")
+        .on_click(move || {
+            let requested = request_notification_permission();
+            spawn(async move { permission.set(requested.await) });
+        })
+        .test_id("allow")
 }

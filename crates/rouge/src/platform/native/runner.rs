@@ -2,7 +2,7 @@ use super::{
     Handed, Input, UserEvent, Wheel, WheelGesture, WinitPlatform, appearance, cursor_icon,
     logical_point, modifiers, named_key, pointer_button, touch_phase, window_command,
 };
-use crate::app::{App, AppError, RootFn, WindowOptions};
+use crate::app::{App, AppError, Identity, RootFn, WindowOptions};
 use crate::changes::Tracked;
 #[cfg(devtools)]
 use crate::devtools::Devtools;
@@ -16,9 +16,9 @@ use rouge_core::{
     CompositorEvent, Decorations, FileDropPhase, Font, ImeEvent, InputKind, Key, KeyConvention,
     KeyEvent, Menu, Modifiers, Pacing, WindowCommand, WindowId as LinkWindow,
 };
-use rouge_reactive::Runtime;
 #[cfg(feature = "tokio-rt")]
 use rouge_reactive::set_tokio;
+use rouge_reactive::{Runtime, provide_context};
 use rouge_render::{Color, Gpu, Handoff, Point, Presenter, Presenting, TargetFrame, Warmup};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -69,6 +69,7 @@ pub(crate) fn run(app: App) -> Result<(), AppError> {
     event_loop.set_control_flow(ControlFlow::Wait);
     let profile = ProfileSettings::read(|name| var(name.to_ascii_uppercase()).ok());
     let mut runner = Runner {
+        identity: app.identity,
         platform,
         _trace: trace(&profile),
         waker,
@@ -99,6 +100,7 @@ pub(crate) fn run(app: App) -> Result<(), AppError> {
 }
 
 struct Runner {
+    identity: Option<Identity>,
     platform: Current,
     _trace: Option<FlushGuard>,
     waker: EventLoopProxy<UserEvent>,
@@ -136,6 +138,9 @@ impl Runner {
             .with_decorations(options.decorations == Decorations::Server)
             .with_resizable(options.resizable)
             .with_window_icon(self.window_icon.clone());
+        if let Some(identity) = &self.identity {
+            attributes = Current::identify(attributes, identity);
+        }
         if !Current::MOBILE {
             attributes = attributes
                 .with_inner_size(LogicalSize::new(options.size.width, options.size.height));
@@ -176,6 +181,7 @@ impl Runner {
         };
         let title = options.title;
         let engine = web_engine(window.clone());
+        let identity = self.identity.clone();
         let monitor = monitor_interval(&window);
         let interval = monitor.unwrap_or(Duration::from_secs_f64(1.0 / 60.0));
         let text_scale = self.platform.text_scale(&window);
@@ -211,7 +217,12 @@ impl Runner {
             setup,
             compositor.messages.clone(),
             Current::clipboard(),
-            move || window_root(title, bar, chrome, root, engine),
+            move || {
+                if let Some(identity) = identity {
+                    provide_context(identity);
+                }
+                window_root(title, bar, chrome, root, engine)
+            },
         )?;
         let presenter = HostPresenter {
             delay: self.profile.present_delay,

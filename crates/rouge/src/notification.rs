@@ -1,6 +1,10 @@
 cfg_select! {
-    any(target_os = "linux", target_os = "macos") => {
-        #[path = "notification/desktop.rs"]
+    target_os = "linux" => {
+        #[path = "notification/linux.rs"]
+        mod backend;
+    }
+    target_os = "macos" => {
+        #[path = "notification/macos.rs"]
         mod backend;
     }
     target_arch = "wasm32" => {
@@ -16,22 +20,41 @@ cfg_select! {
 use crate::platform::warn;
 use rouge_core::WindowHandle;
 use rouge_reactive::{provide_context, spawn, use_context};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
-use std::future::Future;
+use std::future::{Future, ready};
 use std::pin::Pin;
 use std::rc::Rc;
 use tokio::sync::oneshot::{Sender, channel};
 
 pub type Clicked = Pin<Box<dyn Future<Output = bool>>>;
 
+pub type Requested = Pin<Box<dyn Future<Output = Permission>>>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Permission {
+    #[default]
+    Granted,
+    Prompt,
+    Denied,
+}
+
 pub trait Notifier {
     fn show(&self, notification: &Notification) -> Clicked;
+
+    fn permission(&self) -> Permission {
+        Permission::Granted
+    }
+
+    fn request_permission(&self) -> Requested {
+        Box::pin(ready(self.permission()))
+    }
 }
 
 pub struct Notification {
     title: String,
     body: String,
+    tag: Option<String>,
     on_click: Option<Box<dyn FnOnce()>>,
 }
 
@@ -40,8 +63,14 @@ impl Notification {
         Notification {
             title: title.into(),
             body: body.into(),
+            tag: None,
             on_click: None,
         }
+    }
+
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        self.tag = Some(tag.into());
+        self
     }
 
     pub fn on_click(mut self, on_click: impl FnOnce() + 'static) -> Self {
@@ -57,6 +86,10 @@ impl Notification {
         &self.body
     }
 
+    pub fn tag_name(&self) -> Option<&str> {
+        self.tag.as_deref()
+    }
+
     pub fn clickable(&self) -> bool {
         self.on_click.is_some()
     }
@@ -67,6 +100,7 @@ impl Debug for Notification {
         f.debug_struct("Notification")
             .field("title", &self.title)
             .field("body", &self.body)
+            .field("tag", &self.tag)
             .field("clickable", &self.clickable())
             .finish_non_exhaustive()
     }
@@ -96,9 +130,20 @@ pub fn notify(notification: Notification) {
     });
 }
 
+pub fn notification_permission() -> Permission {
+    use_context::<Rc<dyn Notifier>>().map_or(Permission::Denied, |notifier| notifier.permission())
+}
+
+pub fn request_notification_permission() -> Requested {
+    match use_context::<Rc<dyn Notifier>>() {
+        Some(notifier) => notifier.request_permission(),
+        None => Box::pin(ready(Permission::Denied)),
+    }
+}
+
 pub(crate) fn provide_system_notifier() {
     if use_context::<Rc<dyn Notifier>>().is_none() {
-        provide_notifier(Rc::new(backend::System));
+        provide_notifier(Rc::new(backend::System::new()));
     }
 }
 
@@ -106,6 +151,7 @@ pub(crate) fn provide_system_notifier() {
 pub struct Shown {
     pub title: String,
     pub body: String,
+    pub tag: Option<String>,
 }
 
 struct Posted {
@@ -114,11 +160,20 @@ struct Posted {
 }
 
 #[derive(Clone, Default)]
-pub struct MemoryNotifier(Rc<RefCell<Vec<Posted>>>);
+pub struct MemoryNotifier {
+    posted: Rc<RefCell<Vec<Posted>>>,
+    permission: Rc<Cell<Permission>>,
+}
 
 impl MemoryNotifier {
+    pub fn with_permission(permission: Permission) -> Self {
+        let notifier = Self::default();
+        notifier.permission.set(permission);
+        notifier
+    }
+
     pub fn shown(&self) -> Vec<Shown> {
-        self.0
+        self.posted
             .borrow()
             .iter()
             .map(|posted| posted.shown.clone())
@@ -127,7 +182,7 @@ impl MemoryNotifier {
 
     pub fn click(&self, index: usize) -> bool {
         let click = self
-            .0
+            .posted
             .borrow_mut()
             .get_mut(index)
             .and_then(|posted| posted.click.take());
@@ -137,16 +192,31 @@ impl MemoryNotifier {
 
 impl Notifier for MemoryNotifier {
     fn show(&self, notification: &Notification) -> Clicked {
+        if self.permission() != Permission::Granted {
+            return Box::pin(ready(false));
+        }
         let shown = Shown {
             title: notification.title.clone(),
             body: notification.body.clone(),
+            tag: notification.tag.clone(),
         };
         let (click, clicked) = channel();
-        self.0.borrow_mut().push(Posted {
+        self.posted.borrow_mut().push(Posted {
             shown,
             click: Some(click),
         });
         Box::pin(async move { clicked.await.is_ok() })
+    }
+
+    fn permission(&self) -> Permission {
+        self.permission.get()
+    }
+
+    fn request_permission(&self) -> Requested {
+        if self.permission() == Permission::Prompt {
+            self.permission.set(Permission::Granted);
+        }
+        Box::pin(ready(self.permission()))
     }
 }
 

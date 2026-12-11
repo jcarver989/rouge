@@ -117,7 +117,15 @@ pub enum AppError {
 
 pub(crate) type RootFn = Box<dyn FnOnce() -> AnyView>;
 
+#[derive(Clone, Debug)]
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
+pub(crate) struct Identity {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
 pub struct App {
+    pub(crate) identity: Option<Identity>,
     pub(crate) windows: Vec<(WindowOptions, RootFn)>,
     pub(crate) menus: Vec<Menu>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -133,6 +141,7 @@ pub struct App {
 impl Default for App {
     fn default() -> Self {
         App {
+            identity: None,
             windows: Vec::new(),
             menus: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -158,6 +167,14 @@ impl App {
 
     pub fn new() -> App {
         App::default()
+    }
+
+    pub fn identity(mut self, id: impl Into<String>, name: impl Into<String>) -> Self {
+        self.identity = Some(Identity {
+            id: id.into(),
+            name: name.into(),
+        });
+        self
     }
 
     /// Sets the app icon from PNG bytes on supported desktop platforms.

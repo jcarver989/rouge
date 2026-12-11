@@ -1,8 +1,12 @@
 use super::Platform;
 use super::native::clipboard::DesktopClipboard;
 #[cfg(target_os = "linux")]
+use super::native::desktop_entry;
+#[cfg(target_os = "linux")]
 use super::native::portal::Portal;
 use super::native::{UserEvent, WinitInput, WinitPlatform, run};
+#[cfg(target_os = "linux")]
+use crate::app::Identity;
 use crate::app::{App, AppError};
 use image::imageops::FilterType;
 use image::{ImageFormat, load_from_memory_with_format};
@@ -21,10 +25,12 @@ use winit::event_loop::EventLoopProxy;
 use winit::keyboard::Key;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 #[cfg(target_os = "linux")]
-use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::platform::wayland::WindowAttributesExtWayland;
 #[cfg(target_os = "linux")]
-use winit::window::Window;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Icon;
+#[cfg(target_os = "linux")]
+use winit::window::{Window, WindowAttributes};
 
 #[derive(Debug, Error)]
 pub enum Error {}
@@ -43,6 +49,10 @@ impl Platform for Desktop {
     const WINDOW_MENU: bool = true;
 
     fn run(app: App, _options: Self::Options) -> Result<(), AppError> {
+        #[cfg(target_os = "linux")]
+        if let Some(identity) = &app.identity {
+            desktop_entry::register(identity, app.icon.as_deref());
+        }
         run(app)
     }
 
@@ -92,6 +102,11 @@ impl WinitPlatform for Desktop {
     #[cfg(target_os = "linux")]
     fn poll_settings(&mut self) -> bool {
         self.portal.poll()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn identify(attributes: WindowAttributes, identity: &Identity) -> WindowAttributes {
+        attributes.with_name(&identity.id, &identity.id)
     }
 
     fn clipboard() -> impl Clipboard + 'static {

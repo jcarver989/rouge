@@ -1,4 +1,4 @@
-use super::{Clicked, Notification, Notifier};
+use super::{Clicked, Notification, Notifier, Permission, Requested};
 use crate::platform::warn;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -10,13 +10,20 @@ use web_sys::{Notification as Native, NotificationOptions, NotificationPermissio
 
 pub(super) struct System;
 
+impl System {
+    pub(super) fn new() -> Self {
+        System
+    }
+}
+
 impl Notifier for System {
     fn show(&self, notification: &Notification) -> Clicked {
         let title = notification.title().to_owned();
         let body = notification.body().to_owned();
+        let tag = notification.tag_name().map(str::to_owned);
         let clickable = notification.clickable();
         Box::pin(async move {
-            match show(&title, &body, clickable).await {
+            match show(&title, &body, tag.as_deref(), clickable).await {
                 Ok(clicked) => clicked,
                 Err(error) => {
                     warn(&format!("failed to show a notification: {error:?}"));
@@ -25,17 +32,45 @@ impl Notifier for System {
             }
         })
     }
+
+    fn permission(&self) -> Permission {
+        match is_supported().then(Native::permission) {
+            Some(NotificationPermission::Granted) => Permission::Granted,
+            Some(NotificationPermission::Default) => Permission::Prompt,
+            _ => Permission::Denied,
+        }
+    }
+
+    fn request_permission(&self) -> Requested {
+        let requested = is_supported().then(Native::request_permission);
+        Box::pin(async move {
+            if let Some(Ok(requested)) = requested {
+                let _ = JsFuture::from(requested).await;
+            }
+            System.permission()
+        })
+    }
 }
 
-async fn show(title: &str, body: &str, clickable: bool) -> Result<bool, JsValue> {
-    if Native::permission() == NotificationPermission::Default {
-        JsFuture::from(Native::request_permission()?).await?;
-    }
-    if Native::permission() != NotificationPermission::Granted {
+fn is_supported() -> bool {
+    js_sys::Reflect::has(&js_sys::global(), &JsValue::from_str("Notification")).unwrap_or(false)
+}
+
+async fn show(
+    title: &str,
+    body: &str,
+    tag: Option<&str>,
+    clickable: bool,
+) -> Result<bool, JsValue> {
+    if System.permission() != Permission::Granted {
         return Err("notifications are not allowed for this page".into());
     }
     let options = NotificationOptions::new();
     options.set_body(body);
+    if let Some(tag) = tag {
+        options.set_tag(tag);
+        options.set_renotify(true);
+    }
     let native = Native::new_with_options(title, &options)?;
     if !clickable {
         return Ok(false);

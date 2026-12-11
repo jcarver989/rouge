@@ -1,12 +1,22 @@
 use super::{Clicked, Notification, Notifier};
+use crate::app::Identity;
 use crate::platform::warn;
-use notify_rust::Notification as Native;
-use notify_rust::error::Error;
-use rouge_reactive::spawn_blocking;
+use notify_rust::{Hint, Notification as Native, error::Error};
+use rouge_reactive::{spawn_blocking, use_context};
 
 const OPEN: &str = "default";
 
-pub(super) struct System;
+pub(super) struct System {
+    identity: Option<Identity>,
+}
+
+impl System {
+    pub(super) fn new() -> Self {
+        System {
+            identity: use_context(),
+        }
+    }
+}
 
 impl Notifier for System {
     fn show(&self, notification: &Notification) -> Clicked {
@@ -15,7 +25,11 @@ impl Notifier for System {
             .summary(notification.title())
             .body(notification.body());
         let clickable = notification.clickable();
-        #[cfg(target_os = "linux")]
+        if let Some(identity) = &self.identity {
+            native
+                .appname(&identity.name)
+                .hint(Hint::DesktopEntry(identity.id.clone()));
+        }
         if clickable {
             native.action(OPEN, "Open");
         }
@@ -34,10 +48,6 @@ impl Notifier for System {
 }
 
 fn show(native: &Native, clickable: bool) -> Result<bool, Error> {
-    #[cfg(target_os = "macos")]
-    if !notify_rust::request_auth_blocking()? {
-        return Err("notifications are not allowed for this app".into());
-    }
     let shown = native.show()?;
     let mut clicked = false;
     if clickable {

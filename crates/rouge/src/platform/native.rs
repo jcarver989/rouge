@@ -1,13 +1,15 @@
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) mod clipboard;
 #[cfg(target_os = "linux")]
+pub(crate) mod desktop_entry;
+#[cfg(target_os = "linux")]
 pub(crate) mod portal;
 mod runner;
 
 pub(crate) use runner::run;
 
 use super::{LINE_SCROLL, Platform, css_cursor};
-use crate::app::AppError;
+use crate::app::{AppError, Identity};
 use crate::changes::TextInput;
 use crate::driver::Driver;
 use rouge_core::{
@@ -24,7 +26,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{KeyEvent, MouseButton, MouseScrollDelta, TouchPhase};
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
-use winit::window::{CursorIcon, Icon, ResizeDirection, Theme, Window};
+use winit::window::{CursorIcon, Icon, ResizeDirection, Theme, Window, WindowAttributes};
 
 pub(crate) type UserEvent = Option<accesskit_winit::Event>;
 
@@ -85,6 +87,10 @@ pub(crate) trait WinitPlatform: Platform + Sized {
 
     fn app_icon(_png: &[u8]) -> Option<Icon> {
         None
+    }
+
+    fn identify(attributes: WindowAttributes, _identity: &Identity) -> WindowAttributes {
+        attributes
     }
 
     fn surface_size(window: &Window) -> PhysicalSize<u32> {
