@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1](https://github.com/jcarver989/rouge/compare/rouge-core-v0.21.0...rouge-core-v0.21.1) - 2026-12-12
+
+### Other
+
+- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+
 ## [0.21.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.20.1...rouge-core-v0.21.0) - 2026-12-12
 
 ### Added
