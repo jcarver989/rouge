@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.2](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.12.1...rouge-webview-v0.12.2) - 2026-12-12
+
+### Other
+
+- settle Rouge tests with run_until_idle instead of timed waits ([fb0d111](https://github.com/jcarver989/rouge/commit/fb0d11175fafd210b2156c4579cd4110d535a771))
+
 ## [0.12.1](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.12.0...rouge-webview-v0.12.1) - 2026-12-09
 
 ### Other
