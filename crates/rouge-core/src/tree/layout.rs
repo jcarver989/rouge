@@ -259,9 +259,10 @@ impl Tree {
                 (size.width - border.left - border.right).max(0.0),
                 (size.height - border.top - border.bottom).max(0.0),
             );
+            let overflow = |scrolls: bool, by: f32| if scrolls { by } else { 0.0 };
             let content = Size::new(
-                viewport.width + layout.scroll_width(),
-                viewport.height + layout.scroll_height(),
+                viewport.width + overflow(scroll.axis.horizontal(), layout.scroll_width()),
+                viewport.height + overflow(scroll.axis.vertical(), layout.scroll_height()),
             );
             let extent = ScrollExtent { viewport, content };
             if replace(&mut scroll.extent, extent) != extent {

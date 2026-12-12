@@ -2,6 +2,7 @@ use crate::anchor::{Anchor, anchor};
 use crate::animation::{RectFence, SpanFence};
 use crate::compositor::{LayerId, ScrollExtent, ScrollState};
 use crate::control::each;
+use crate::event::ScrollAxis;
 use crate::handle::{Demand, Handle, Optimistic, Watch, Watches, wake};
 use crate::motion::UiContext;
 use crate::prop::{IntoProp, Prop};
@@ -368,6 +369,11 @@ pub fn virtual_list<T: View, U: VirtualSource, V>(
 }
 
 impl<T, U> VirtualList<T, U> {
+    pub fn scroll_axis(mut self, axis: ScrollAxis) -> Self {
+        self.container = self.container.scroll_axis(axis);
+        self
+    }
+
     pub fn measure_rows(mut self) -> Self {
         self.measure = true;
         self

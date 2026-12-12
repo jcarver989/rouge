@@ -1,6 +1,7 @@
 use super::layers::Slot;
 use super::{Element, ElementId, Tree};
 use crate::compositor::{LayerId, ScrollExtent};
+use crate::event::ScrollAxis;
 use crate::scroll::ScrollHandle;
 use crate::style::Dirty;
 use rouge_render::Point;
@@ -9,6 +10,7 @@ use std::mem::take;
 #[derive(Default)]
 pub(crate) struct ScrollSpec {
     pub handles: Vec<ScrollHandle>,
+    pub(crate) axis: ScrollAxis,
     pub(super) pending: Option<Point>,
     pub(super) extent: ScrollExtent,
 }

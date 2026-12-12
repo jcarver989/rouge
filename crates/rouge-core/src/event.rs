@@ -531,6 +531,24 @@ impl FileDropEvent {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ScrollAxis {
+    Horizontal,
+    Vertical,
+    #[default]
+    Both,
+}
+
+impl ScrollAxis {
+    pub(crate) fn horizontal(self) -> bool {
+        matches!(self, ScrollAxis::Horizontal | ScrollAxis::Both)
+    }
+
+    pub(crate) fn vertical(self) -> bool {
+        matches!(self, ScrollAxis::Vertical | ScrollAxis::Both)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DragAxis {
     Horizontal,

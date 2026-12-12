@@ -9,8 +9,8 @@ use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, Ink, IntoProp, Prop,
-    StyleDelta, Styled, View, VirtualItems, component, div, dynamic, pct, show, text, view,
-    virtual_list, virtual_list_handle, window_focused,
+    ScrollAxis, StyleDelta, Styled, View, VirtualItems, component, div, dynamic, pct, show, text,
+    view, virtual_list, virtual_list_handle, window_focused,
 };
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{Callback, KeyedList, ReadSignal, Signal, effect, memo, signal, untrack};
@@ -163,7 +163,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         let list = view! {
             <virtual_list rows=messages row_height=ROW_HEIGHT let:index handle=handle
                  measure_rows follow_end=following content_insets=(inset_top, inset_bottom)
-                 flex_1 min_h=0.0>
+                 scroll_axis=ScrollAxis::Vertical flex_1 min_h=0.0>
                 {
                     let row = untrack(|| messages.with_item(index, |message| read(message)));
                     div().children(row).when_some(row_id.row("message"), Div::test_id)

@@ -7,7 +7,7 @@ use crate::compositor::{EffectSlot, Leader, Link, MotionId};
 use crate::container::{COMPACT_WIDTH, Container, InputKind, input};
 use crate::event::{
     Cursor, DragAxis, DragEvent, FileDropEvent, FocusEvent, ImeEvent, IntoChord, Key, KeyEvent,
-    PinchEvent, PointerEvent, ScrollEvent,
+    PinchEvent, PointerEvent, ScrollAxis, ScrollEvent,
 };
 use crate::focus::FocusHandle;
 use crate::motion::{Motion, MotionOp, UiContext};
@@ -507,6 +507,11 @@ impl Div {
 
     pub(crate) fn scrollable(mut self) -> Self {
         self.spec.extras().scroll.get_or_insert_default();
+        self
+    }
+
+    pub(crate) fn scroll_axis(mut self, axis: ScrollAxis) -> Self {
+        self.spec.extras().scroll.get_or_insert_default().axis = axis;
         self
     }
 

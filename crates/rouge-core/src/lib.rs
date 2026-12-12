@@ -62,7 +62,7 @@ pub use editable::{EditBinding, Editable, EditableDocument, editable, editable_d
 pub use event::{
     Chord, ChordError, Cursor, DragAxis, DragEvent, DragPhase, FileDropEvent, FileDropPhase,
     FocusEvent, ImeEvent, IntoChord, Key, KeyConvention, KeyEvent, Modifiers, PinchEvent,
-    PointerButton, PointerEvent, ScrollEvent, TouchPhase, key_convention,
+    PointerButton, PointerEvent, ScrollAxis, ScrollEvent, TouchPhase, key_convention,
 };
 pub use explain::{Explanation, PatchEvent};
 pub use file::{FileReadError, IncomingFile};

@@ -6,9 +6,9 @@ use rouge_core::testing::{
 use rouge_core::view;
 use rouge_core::{
     Align, Color, DragAxis, DragEvent, IntoProp, Leader, Link, Point, Pose, RectFence, RowHeight,
-    ScrollEvent, ScrollExtent, ScrollHandle, Scrollable, Size, SpanFence, Styled, TouchPhase, View,
-    VirtualItems, VirtualListHandle, VirtualSource, div, dynamic, scroll, scroll_handle, show,
-    text, virtual_list, virtual_list_handle, virtual_row_index,
+    ScrollAxis, ScrollEvent, ScrollExtent, ScrollHandle, Scrollable, Size, SpanFence, Styled,
+    TouchPhase, View, VirtualItems, VirtualListHandle, VirtualSource, div, dynamic, scroll,
+    scroll_handle, show, text, virtual_list, virtual_list_handle, virtual_row_index,
 };
 use rouge_reactive::{KeyedList, Runtime, Signal, batch, effect, keyed_list, on_cleanup, signal};
 use std::cell::{Cell, RefCell};
@@ -333,6 +333,29 @@ fn virtual_list_mounts_only_the_rows_near_the_viewport() -> TestResult {
         "clamped to the last row"
     );
     assert_eq!(ui.pixel(10, 95)?, BLUE, "which sits at the bottom edge");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_vertical_virtual_list_does_not_scroll_horizontally_when_a_row_overflows() -> TestResult {
+    let handle = virtual_list_handle();
+    let mut ui = TestUiBuilder::default().size(290.0, 100.0).build(move || {
+        virtual_list(|| 100, 20.0, |_| div().w(360.0).h(20.0))
+            .scroll_axis(ScrollAxis::Vertical)
+            .handle(handle)
+            .size_full()
+    });
+    ui.update();
+    assert_eq!(handle.scroll_handle().extent().max_offset().x, 0.0);
+
+    ui.pointer_moved(Point::new(50.0, 50.0));
+    ui.scroll(Point::new(100.0, 0.0));
+    ui.update();
+    assert_eq!(handle.scroll_handle().offset().x, 0.0);
+
+    ui.scroll_drag(Point::new(100.0, 0.0));
+    ui.advance(0.0);
+    assert_eq!(handle.scroll_handle().offset().x, 0.0);
     Ok(())
 }
 
