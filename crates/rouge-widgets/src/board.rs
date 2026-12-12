@@ -384,9 +384,12 @@ impl Stage {
             let at = items
                 .iter()
                 .position(|(a, _)| selected.as_ref() == Some(&a.key));
-            let at = at.map_or(isize::from(step < 0) - 1, |at| at as isize);
-            let (a, frame) =
-                items.get((at + step).rem_euclid(items.len().max(1) as isize) as usize)?;
+            let at = at.map_or(isize::from(step < 0) - 1, usize::cast_signed);
+            let (a, frame) = items.get(
+                (at + step)
+                    .rem_euclid(items.len().max(1).cast_signed())
+                    .cast_unsigned(),
+            )?;
             Some((a.key.clone(), *frame))
         });
         if let Some((key, frame)) = next {

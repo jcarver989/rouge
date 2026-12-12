@@ -81,9 +81,12 @@ impl IncomingFile {
     }
 
     pub async fn read(&self, limit: u64) -> Result<Arc<[u8]>, FileReadError> {
-        let fits = move |size: u64| match size > limit {
-            true => Err(FileReadError::TooLarge { size, limit }),
-            false => Ok(()),
+        let fits = move |size: u64| {
+            if size > limit {
+                Err(FileReadError::TooLarge { size, limit })
+            } else {
+                Ok(())
+            }
         };
         match &self.contents {
             Contents::Bytes(bytes) => fits(bytes.len() as u64).map(|()| bytes.clone()),

@@ -49,7 +49,9 @@ fn entry(identity: &Identity, exe: &str, icon: Option<&str>) -> String {
         value(&identity.id),
     );
     if let Some(icon) = icon {
-        entry.push_str(&format!("Icon={}\n", value(icon)));
+        entry.push_str("Icon=");
+        entry.push_str(&value(icon));
+        entry.push('\n');
     }
     entry
 }

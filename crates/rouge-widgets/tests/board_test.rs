@@ -272,8 +272,8 @@ fn with_motion_off_full_screen_stops_above_the_dock_and_zooms_its_own_canvas() -
 
 #[rouge_core::test]
 fn the_shortcuts_sheet_opens_from_its_button_and_from_the_question_mark() -> TestResult {
-    let (mut ui, _, _) = BoardTest::new(&["a"]).build()?;
     const ROW: &str = "Show the previous or next page";
+    let (mut ui, _, _) = BoardTest::new(&["a"]).build()?;
     assert_eq!(ui.text_bounds(ROW), None);
     ui.click_on("board-shortcuts")?;
     ui.run_until_idle()?;
