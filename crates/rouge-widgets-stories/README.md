@@ -1,6 +1,6 @@
 # rouge-widgets-stories
 
-The stories of every widget in `rouge-widgets`, and of the foundations they share. This is the workbench for Rouge's design system. The crate is not published.
+This workbench shows selected `rouge-widgets` components and the design foundations they share. The crate is not published.
 
 ```sh
 mise run stories                                        # open the workbench, with devtools
@@ -26,11 +26,9 @@ pub(crate) fn stories(stories: Stories) -> Stories {
 
 In a file, the stories follow the order of the sidebar. The sample data of a story is above it and its helpers are below it. Sample data and images that more than one file uses are in `src/fixtures.rs`, and layout helpers in `src/support.rs`.
 
-A test fails when a function that `rouge-widgets` exports, such as `slider` or `chip_row`, is used in no story. A function that needs no story of its own is listed with a reason in `tests/lib_test.rs`.
+## When to add a story
 
-## One story for each widget
-
-A widget has one story, named `Category/Widget`. The story is the widget's playground: a control for each property that a person would change, and `controls.action` for each callback.
+Stories are optional. Add one when seeing a widget in different states or trying an interaction helps explain its behavior. Name it `Category/Widget`, expose useful properties as controls, and use `controls.action` for callbacks.
 
 `.states([...])` names the controls whose combinations make the widget's States view. The workbench builds the story once for each combination, side by side, and `--shots` and `--check` cover that view too. A bool takes both values, a choice each option, and a number its least value, its default and its greatest. Name only the controls that change how the widget looks, and keep the combinations to 48 or fewer. For content, use a choice such as `fixtures::Length` (short, long, empty) rather than a text control, so the States view shows it.
 

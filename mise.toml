@@ -12,7 +12,7 @@ raw = true
 run = 'scripts/run-example run "$usage_example" "$usage_platform"'
 
 [tasks.stories]
-description = "Open the design-system workbench on the stories of every widget, with devtools (pass --list, --shots <dir> or --check to run without a window)"
+description = "Open the design-system workbench with devtools (pass --list, --shots <dir> or --check to run without a window)"
 raw_args = true
 run = "cargo run -p rouge-widgets-stories --features devtools --example workbench --"
 
