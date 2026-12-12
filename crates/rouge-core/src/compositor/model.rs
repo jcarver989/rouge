@@ -927,13 +927,20 @@ impl LayerModel {
         running
     }
 
-    fn glide(&mut self, id: LayerId, axis: usize, delta: f32, timing: Timing) {
-        if delta != 0.0 {
-            self.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
-                flip.shift(delta, at);
-                flip.animate_to(0.0, timing, at);
-            });
+    fn glide(&mut self, id: LayerId, axis: usize, delta: f32, timing: Timing, capped: bool) {
+        if delta == 0.0 {
+            return;
         }
+        self.retarget(Key::Layer(id, Channel::Flip(axis)), |flip, at| {
+            let lag = flip.value(at);
+            let shift = if capped && lag * delta > 0.0 {
+                (lag + delta).clamp(-delta.abs(), delta.abs()) - lag
+            } else {
+                delta
+            };
+            flip.shift(shift, at);
+            flip.animate_to(0.0, timing, at);
+        });
     }
 
     fn glide_edges(
@@ -958,8 +965,13 @@ impl LayerModel {
             } else {
                 (timing, timing)
             };
-            self.glide(id, near_edge, near, near_timing);
-            self.glide(id, far_edge, far, far_timing);
+            // Moves that come faster than an edge settles, as with key repeat, would add up its
+            // unfinished lag. Holding both edges to the latest move keeps them in order, so the
+            // layer neither stretches over every step nor turns inside out. A resize glides one
+            // edge alone and keeps what that edge still has to travel.
+            let moving = near == far;
+            self.glide(id, near_edge, near, near_timing, moving);
+            self.glide(id, far_edge, far, far_timing, moving);
         }
     }
 

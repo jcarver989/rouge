@@ -517,30 +517,74 @@ fn a_trailing_edge_holds_back_so_a_moving_layer_stretches_and_then_lets_go() -> 
             );
         div().size_full().child(moved)
     });
-    let width = |ui: &mut TestUi| -> Result<u32, TestError> {
-        let image = ui.render()?;
-        Ok((0..image.width)
-            .filter(|x| image.pixel(*x, 10) == RED)
-            .count() as u32)
-    };
-    assert_eq!(width(&mut ui)?, 20);
+    assert_eq!(red_width(&mut ui)?, 20);
 
     pushed.set(true);
     ui.advance(0.0);
     ui.advance(1.0);
     assert_eq!(ui.first_x(RED, 10)?, 50, "the trailing edge is halfway");
-    assert_eq!(width(&mut ui)?, 70, "while the leading edge has arrived");
+    assert_eq!(
+        red_width(&mut ui)?,
+        70,
+        "while the leading edge has arrived"
+    );
     ui.run_until_idle()?;
-    assert_eq!((ui.first_x(RED, 10)?, width(&mut ui)?), (100, 20));
+    assert_eq!((ui.first_x(RED, 10)?, red_width(&mut ui)?), (100, 20));
 
     pushed.set(false);
     ui.advance(0.0);
     ui.advance(1.0);
     assert_eq!(
-        (ui.first_x(RED, 10)?, width(&mut ui)?),
+        (ui.first_x(RED, 10)?, red_width(&mut ui)?),
         (0, 70),
         "going back, the other edge leads"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn moves_faster_than_a_stretch_settles_keep_the_layer_within_one_step() -> TestResult {
+    const STEP: u32 = 20;
+    let row = signal(0_u32);
+    let mut ui = TestUiBuilder::default()
+        .size(400.0, 100.0)
+        .clear(Color::WHITE)
+        .build(move || {
+            let moved = div()
+                .size(STEP as f32)
+                .bg(Color::RED)
+                .ml(move || (row.get() * STEP) as f32)
+                .layout_transition(
+                    LayoutTransition::new(Spring::new(600.0, 40.0))
+                        .size()
+                        .trailing(Tween::new(0.34).ease(Ease::InOut)),
+                );
+            div().size_full().child(moved)
+        });
+
+    let mut from = 0;
+    for to in (1..=10).chain((0..10).rev()) {
+        row.set(to);
+        ui.advance(0.0);
+        // Key repeat: the next move comes before either edge has settled.
+        for _ in 0..6 {
+            let (left, right) = red_span(&mut ui)?;
+            let (near, far) = (from.min(to) * STEP, (from.max(to) + 1) * STEP);
+            assert!(
+                near <= left && right <= far,
+                "moving from row {from} to {to}, {left}..{right} spans more than the two rows"
+            );
+            assert!(
+                right - left >= STEP - 1,
+                "moving from row {from} to {to}, {left}..{right} is thinner than a row"
+            );
+            ui.advance(0.005);
+        }
+        from = to;
+    }
+
+    ui.run_until_idle()?;
+    assert_eq!(red_span(&mut ui)?, (0, STEP));
     Ok(())
 }
 
@@ -1239,4 +1283,21 @@ fn run(ui: &mut TestUi, max_frames: usize, hz: f64) -> Result<Vec<u32>, TestErro
         positions.push(ui.first_x(RED, 10)?);
     }
     Ok(positions)
+}
+
+fn red_width(ui: &mut TestUi) -> Result<u32, TestError> {
+    let (left, right) = red_span(ui)?;
+    Ok(right - left)
+}
+
+/// The fully red pixels of row 10, as `left..right`.
+fn red_span(ui: &mut TestUi) -> Result<(u32, u32), TestError> {
+    let image = ui.render()?;
+    let red: Vec<u32> = (0..image.width)
+        .filter(|x| image.pixel(*x, 10) == RED)
+        .collect();
+    Ok(match (red.first(), red.last()) {
+        (Some(left), Some(right)) => (*left, right + 1),
+        _ => (0, 0),
+    })
 }
