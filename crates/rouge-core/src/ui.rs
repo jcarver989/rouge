@@ -690,6 +690,10 @@ impl Ui {
         self.mutate(Tree::sync_inputs);
     }
 
+    pub fn input_kind(&self) -> InputKind {
+        self.input.get_untracked()
+    }
+
     pub fn set_device_scale(&mut self, scale: f32) {
         self.device_scale.set_if_changed(scale);
         self.rescale();

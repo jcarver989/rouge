@@ -839,31 +839,37 @@ impl Host {
             .set_timeout_with_callback_and_timeout_and_arguments_0(warm.unchecked_ref(), 0);
     }
 
-    fn sync(&self, state: &mut State) -> Option<TextInput> {
-        let changes = state.tracked.changes(state.driver.ui());
+    fn sync(&self, state: &mut State) -> Option<(TextInput, InputKind)> {
+        let ui = state.driver.ui();
+        let changes = state.tracked.changes(ui);
         if let Some(cursor) = changes.cursor {
             let _ = self
                 .canvas
                 .style()
                 .set_property("cursor", css_cursor(cursor));
         }
-        changes.text_input
+        changes.text_input.map(|input| (input, ui.input_kind()))
     }
 
-    fn place_input(&self, input: Option<TextInput>, focus: bool) {
-        if let Some(input) = input {
+    fn place_input(&self, input: Option<(TextInput, InputKind)>, focus: bool) {
+        if let Some((input, input_kind)) = input {
             self.editable.set(matches!(input, TextInput::On { .. }));
-            if let TextInput::On { area: Some(area) } = input {
-                let rect = self.rect();
-                let ratio = self.window.device_pixel_ratio();
-                let _ = self.input.style().set_property(
-                    "transform",
-                    &format!(
-                        "translate({}px,{}px)",
-                        rect.left() + f64::from(area.origin.x) / ratio,
-                        rect.top() + f64::from(area.origin.y + area.size.height) / ratio
-                    ),
-                );
+            if let TextInput::On { area } = input {
+                if input_kind.is_touch() {
+                    // Keep the textarea at the top so the keyboard doesn't pan the page.
+                    let _ = self.input.style().set_property("transform", "none");
+                } else if let Some(area) = area {
+                    let rect = self.rect();
+                    let ratio = self.window.device_pixel_ratio();
+                    let _ = self.input.style().set_property(
+                        "transform",
+                        &format!(
+                            "translate({}px,{}px)",
+                            rect.left() + f64::from(area.origin.x) / ratio,
+                            rect.top() + f64::from(area.origin.y + area.size.height) / ratio
+                        ),
+                    );
+                }
             }
         }
         let (from, to): (&HtmlElement, &HtmlElement) = if self.editable.get() {
