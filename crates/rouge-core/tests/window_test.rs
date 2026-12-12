@@ -147,3 +147,16 @@ fn the_route_follows_the_host_and_navigation_is_sent_to_it() {
     handle.navigate("/completed");
     assert!(ui.take_window_commands().is_empty());
 }
+
+#[rouge_core::test]
+fn a_redirect_changes_the_route_and_asks_the_host_to_replace_its_location() {
+    let (mut ui, (route, handle)) =
+        TestUiBuilder::default().build_with(|| (div(), (route(), window_handle())));
+    handle.redirect("/active");
+    assert_eq!(route.get_untracked(), "/active");
+    assert!(
+        matches!(&ui.take_window_commands()[..], [WindowCommand::Redirect(path)] if path == "/active")
+    );
+    handle.redirect("/active");
+    assert!(ui.take_window_commands().is_empty());
+}

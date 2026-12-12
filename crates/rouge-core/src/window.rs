@@ -251,6 +251,7 @@ impl EditAction {
 pub enum WindowCommand {
     SetTitle(String),
     Navigate(String),
+    Redirect(String),
     Minimize,
     Zoom,
     Close,
@@ -355,6 +356,13 @@ impl WindowHandle {
         let path = path.into();
         if self.route.is_alive() && self.route.set_if_changed(path.clone()) {
             self.send(WindowCommand::Navigate(path));
+        }
+    }
+
+    pub fn redirect(self, path: impl Into<String>) {
+        let path = path.into();
+        if self.route.is_alive() && self.route.set_if_changed(path.clone()) {
+            self.send(WindowCommand::Redirect(path));
         }
     }
 

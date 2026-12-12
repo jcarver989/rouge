@@ -701,6 +701,12 @@ impl Host {
                 WindowCommand::Navigate(path) => {
                     let _ = self.window.location().set_hash(&path);
                 }
+                WindowCommand::Redirect(path) => {
+                    let url = format!("#{path}");
+                    if let Ok(history) = self.window.history() {
+                        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
+                    }
+                }
                 WindowCommand::Focus => {
                     let _ = self.canvas.focus();
                 }

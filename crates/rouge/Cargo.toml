@@ -96,7 +96,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "AddEventListenerOptions", "Blob", "Clipboard", "ClipboardEvent", "CompositionEvent", "CssStyleDeclaration",
     "DataTransfer", "Document", "DomRect", "DragEvent", "Element", "Event", "EventTarget", "File", "FileList",
-    "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "ImageBitmap", "ImageData",
+    "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "History", "ImageBitmap", "ImageData",
     "InputEvent", "KeyboardEvent", "Location", "MediaQueryList", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d",
     "MediaQueryListEvent", "Navigator", "Notification", "NotificationOptions", "NotificationPermission", "Performance", "PointerEvent", "ResizeObserver",
     "ResizeObserverBoxOptions", "ResizeObserverEntry", "ResizeObserverOptions", "ResizeObserverSize",

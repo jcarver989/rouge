@@ -313,6 +313,7 @@ pub(crate) fn window_command(window: &Window, command: WindowCommand) {
         | WindowCommand::Quit
         | WindowCommand::ClaimKeyboard
         | WindowCommand::Menu(_)
-        | WindowCommand::Navigate(_) => {}
+        | WindowCommand::Navigate(_)
+        | WindowCommand::Redirect(_) => {}
     }
 }
