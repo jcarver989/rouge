@@ -567,7 +567,7 @@ impl View for Composer {
         let chips_shown = self.chips_shown;
         let chips = self.chips.map(|chips| {
             view! { <div flex flex_wrap items_center gap=Space::X1>{chips}</div> }
-                .when(move || !chips_shown.get(), |style| style.hidden())
+                .when(move || !chips_shown.get(), Styled::hidden)
         });
         let bar = view! {
             <div flex items_center gap=Space::X1 min_h=ROW_HEIGHT preserve_focus>

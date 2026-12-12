@@ -169,7 +169,7 @@ impl Stories {
             }
         })?;
         match fitted {
-            Ok(shot) => shot,
+            Ok(result) => result,
             Err(tall) => self.frame(tall).with_ui(story, true, |ui, _| shoot(ui))?,
         }
     }

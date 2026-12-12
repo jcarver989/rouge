@@ -1,14 +1,14 @@
 use crate::support::{message_list, window_mock, with_status};
 use rouge::core::{
     Apply, Chord, Ground, Ink, Key, Menu, MenuItem, Modifiers, Scrollable, Styled, View, div,
-    dynamic, pct, scroll, scroll_handle, text, view, window_handle,
+    dynamic, is_compact, pct, scroll, scroll_handle, text, view, window_handle,
 };
 use rouge::reactive::{Callback, Signal, signal};
 use rouge::widgets::tokens::{Radius, Space};
 use rouge::widgets::{
-    ButtonVariant, IconName, Material, MaterialExt, NavBar, NavParams, Slotted, Tabs, UiStyles,
-    breadcrumb, button, icon_button, icon_tile, list_group, list_row, menu_bar, nav_bar, nav_stack,
-    page_dots, pager, tabs, text_input,
+    ButtonVariant, IconName, Material, MaterialExt, NavBar, NavParams, PickerItem, Slotted, Tabs,
+    UiStyles, breadcrumb, button, column_browser, icon_button, icon_tile, list_group, list_row,
+    menu_bar, nav_bar, nav_stack, page_dots, pager, tabs, text_input,
 };
 use rouge_stories::{Controls, Stories};
 
@@ -16,6 +16,8 @@ pub(crate) fn stories(stories: Stories) -> Stories {
     stories
         .story("Navigation/Breadcrumb", breadcrumb_playground)
         .states(["links"])
+        .story("Navigation/Column browser", column_browser_playground)
+        .states(["columns"])
         .story("Navigation/Menu bar", menu_bar_playground)
         .desktop_only()
         .story("Navigation/Nav bar", nav_bar_playground)
@@ -53,6 +55,32 @@ fn breadcrumb_playground(controls: Controls) -> impl View {
 const WINDOW_WIDTH: f32 = 640.0;
 const WINDOW_HEIGHT: f32 = 320.0;
 const RECENT: [&str; 3] = ["notes.md", "roadmap.md", "budget.csv"];
+
+fn column_browser_playground(controls: Controls) -> impl View {
+    let columns = controls.choice("columns", [1_usize, 2, 3], 3);
+    let compact = is_compact();
+    let limit = move || if compact.get() { 1 } else { columns.get() };
+    let open = controls.action("open");
+    let path = signal(vec!["Projects".to_owned(), "Rouge".to_owned()]);
+    let items = |parent: Option<&str>| {
+        let folder = |name: &str| {
+            PickerItem::new(name, name)
+                .icon(IconName::Folder)
+                .branch(true)
+        };
+        let file = |name: &str| PickerItem::new(name, name);
+        match parent {
+            None => vec![folder("Projects"), folder("Archive"), file("notes.md")],
+            Some("Projects") => vec![folder("Rouge"), file("budget.csv")],
+            Some("Rouge") => vec![file("roadmap.md"), file("README.md")],
+            _ => Vec::new(),
+        }
+    };
+    view! {
+        <column_browser path items fill max_columns=limit h=WINDOW_HEIGHT
+            on_select={move |next| path.set(next)} on_open={move |_| open.call()}/>
+    }
+}
 
 fn menu_bar_playground(controls: Controls) -> impl View {
     let chosen = controls.action("choose");

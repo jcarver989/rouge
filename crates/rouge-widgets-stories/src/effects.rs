@@ -9,7 +9,7 @@ use rouge::reactive::{signal, untrack};
 use rouge::widgets::tokens::{CARD_WIDTH, FLOATING_INSET, HAIRLINE, MENU_WIDTH, Radius, Space};
 use rouge::widgets::{
     Aurora, ButtonVariant, Icon, IconName, Material, MaterialExt, Slotted, Stream, UiStyles,
-    afloat, button, drained, list_row, poured, rippling, skeleton,
+    afloat, button, drained, list_row, poured, rippling, shimmering, skeleton,
 };
 use rouge_stories::{Controls, Stories};
 
@@ -41,8 +41,19 @@ pub(crate) fn stories(stories: Stories) -> Stories {
         .story("Foundations/Effects/Pour", pour)
         .states(["open"])
         .story("Foundations/Effects/Ripple", ripple)
+        .story("Foundations/Effects/Shimmer", shimmer)
+        .states(["reduced motion"])
         .story("Foundations/Effects/Aurora", aurora)
         .states(["afloat"])
+}
+
+fn shimmer(controls: Controls) -> impl View {
+    let width = controls.number("width", CARD_WIDTH, 120.0..=CARD_WIDTH);
+    reduced_motion(controls, move || {
+        shimmering(view! {
+            <div w=width h=SCENERY_HEIGHT rounded=Radius::Panel bg=Ground::SurfaceSelected/>
+        })
+    })
 }
 
 fn aurora(controls: Controls) -> impl View {

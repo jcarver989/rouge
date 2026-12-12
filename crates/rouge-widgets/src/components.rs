@@ -451,12 +451,11 @@ impl View for IconButton {
                 {icon.size(glyph)}
             </div>
         };
-        let root = match self.size {
-            Some(_) => root,
-            None => {
-                let (tall, round) = sized(ControlSize::Large);
-                root.touch(move |style| style.size(tall).rounded(round))
-            }
+        let root = if self.size.is_none() {
+            let (tall, round) = sized(ControlSize::Large);
+            root.touch(move |style| style.size(tall).rounded(round))
+        } else {
+            root
         };
         let root = match self.variant {
             Some(variant) => {

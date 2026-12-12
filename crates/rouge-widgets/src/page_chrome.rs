@@ -169,9 +169,9 @@ impl Morph {
             let open = open.get();
             untrack(|| {
                 if open {
-                    morph.expand()
+                    morph.expand();
                 } else {
-                    morph.collapse()
+                    morph.collapse();
                 }
             });
         });
