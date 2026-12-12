@@ -51,6 +51,8 @@ arrayvec = "0.7"
 smallvec = { version = "1", features = ["serde", "union", "const_generics"] }
 imara-diff = { version = "0.2", default-features = false }
 notify-rust = "4.19"
+mac-usernotifications = { version = "0.3.1", default-features = false }
+rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
