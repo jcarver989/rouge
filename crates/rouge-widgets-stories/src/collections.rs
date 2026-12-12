@@ -455,7 +455,7 @@ fn profile_card_playground(controls: Controls) -> impl View {
             Vec::new()
         };
         view! {
-            <profile_card name identity?=identity image?=picture presence?=status role?=role detail?=detail
+            <profile_card name identity?=identity image=picture presence?=status role?=role detail?=detail
                  actions test_id="card"/>
         }
         .material(Material::Foam)
