@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0](https://github.com/jcarver989/rouge/compare/rouge-v0.13.2...rouge-v0.14.0) - 2026-12-12
+
+### Added
+
+- attach files to messages in channel chat ([4d7422e](https://github.com/jcarver989/rouge/commit/4d7422e8009d786391100141cf639f59c53e1569))
+- show OS notifications for DMs, mentions and followed thread replies ([7a8df92](https://github.com/jcarver989/rouge/commit/7a8df920d1e22b43379fe82a8fb3208200283e63))
+
+### Fixed
+
+- avoid a temporary allocation when writing the Linux desktop icon entry ([#76](https://github.com/jcarver989/rouge/pull/76))
+- stop the web app crashing when it opens an agent session's files ([4787cd7](https://github.com/jcarver989/rouge/commit/4787cd7967b4194b82bca305f11bd38ad1c412ab))
+
+### Other
+
+- settle Rouge tests with run_until_idle instead of timed waits ([fb0d111](https://github.com/jcarver989/rouge/commit/fb0d11175fafd210b2156c4579cd4110d535a771))
+
 ## [0.13.2](https://github.com/jcarver989/rouge/compare/rouge-v0.13.1...rouge-v0.13.2) - 2026-12-09
 
 ### Other

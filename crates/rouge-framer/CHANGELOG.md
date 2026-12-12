@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.3](https://github.com/jcarver989/rouge/compare/rouge-framer-v0.10.2...rouge-framer-v0.10.3) - 2026-12-12
+
+### Fixed
+
+- publish CLI releases to the releases site ([5d510f7](https://github.com/jcarver989/rouge/commit/5d510f78be046796595887947dfb5afd36bba25e))
+
+### Other
+
+- exclude Framer's rouge-macos-updates workflow from Dependabot and pin checkout v7.0.1 ([f9a2fff](https://github.com/jcarver989/rouge/commit/f9a2fffcc8ac6d6a8570c39f1da5f0eec2570c9b))
+
 ## [0.10.2](https://github.com/jcarver989/rouge/compare/rouge-framer-v0.10.1...rouge-framer-v0.10.2) - 2026-12-05
 
 ### Fixed

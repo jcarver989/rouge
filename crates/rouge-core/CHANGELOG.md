@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.20.1...rouge-core-v0.21.0) - 2026-12-12
+
+### Added
+
+- attach files to messages in channel chat ([4d7422e](https://github.com/jcarver989/rouge/commit/4d7422e8009d786391100141cf639f59c53e1569))
+- link to agent sessions with ! and show the ones a channel agent starts ([01891a2](https://github.com/jcarver989/rouge/commit/01891a27fbaa26318567d277c14ba41288e18653))
+- show artifact variations one at a time and compare them in full screen ([7f66864](https://github.com/jcarver989/rouge/commit/7f66864b55753e3320e00770bff149a66f6ab5ac))
+
+### Fixed
+
+- cover column browser and shimmer in the workbench and address pedantic lints
+- keep workspace lists and desktop interactions stable during sync ([46b757d](https://github.com/jcarver989/rouge/commit/46b757d3a99bc869f1b5a9e047440d8395887ebc))
+- stop the web app crashing when it opens an agent session's files ([4787cd7](https://github.com/jcarver989/rouge/commit/4787cd7967b4194b82bca305f11bd38ad1c412ab))
+
+### Other
+
+- make mise run verify about 7x faster ([31864bf](https://github.com/jcarver989/rouge/commit/31864bfc7cac8188ed9e60e91258e616615fe049))
+- settle Rouge tests with run_until_idle instead of timed waits ([fb0d111](https://github.com/jcarver989/rouge/commit/fb0d11175fafd210b2156c4579cd4110d535a771))
+
 ## [0.20.1](https://github.com/jcarver989/rouge/compare/rouge-core-v0.20.0...rouge-core-v0.20.1) - 2026-12-09
 
 ### Fixed

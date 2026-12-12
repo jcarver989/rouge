@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.2...rouge-widgets-v0.17.0) - 2026-12-12
+
+### Added
+
+- show avatar pictures in chat ([01168a2](https://github.com/jcarver989/rouge/commit/01168a26205dbe466347a1360e3e7338b3de906b))
+- attach files to messages in channel chat ([4d7422e](https://github.com/jcarver989/rouge/commit/4d7422e8009d786391100141cf639f59c53e1569))
+- link to agent sessions with ! and show the ones a channel agent starts ([01891a2](https://github.com/jcarver989/rouge/commit/01891a27fbaa26318567d277c14ba41288e18653))
+- show artifact variations one at a time and compare them in full screen ([7f66864](https://github.com/jcarver989/rouge/commit/7f66864b55753e3320e00770bff149a66f6ab5ac))
+- navigate channels in Miller columns, with a breadcrumb header and Cmd-K ([4862359](https://github.com/jcarver989/rouge/commit/4862359d807587d07bfc328dba879e4553b34cf5))
+- trim the message action bar to three reactions, a picker and a More menu ([8f9f401](https://github.com/jcarver989/rouge/commit/8f9f401dcc91490483dafea707dcb0387bf00c3a))
+
+### Fixed
+
+- cover column browser and shimmer in the workbench and address pedantic lints
+- match composer type to messages and keep type and spacing on the 4px grid ([f2b0578](https://github.com/jcarver989/rouge/commit/f2b0578fe08a48c570a630da16b2ec212e49e824))
+- keep workspace lists and desktop interactions stable during sync ([46b757d](https://github.com/jcarver989/rouge/commit/46b757d3a99bc869f1b5a9e047440d8395887ebc))
+- put Cancel and Save in place of the send arrow when editing a message ([ed0a86e](https://github.com/jcarver989/rouge/commit/ed0a86eacb4e95e58a05d6295ca5da574d0ba98d))
+
+### Other
+
+- settle Rouge tests with run_until_idle instead of timed waits ([fb0d111](https://github.com/jcarver989/rouge/commit/fb0d11175fafd210b2156c4579cd4110d535a771))
+
 ## [0.16.2](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.1...rouge-widgets-v0.16.2) - 2026-12-09
 
 ### Other

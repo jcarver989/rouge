@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.3.2...rouge-stories-v0.3.3) - 2026-12-12
+
+### Fixed
+
+- cover column browser and shimmer in the workbench and address pedantic lints
+
+### Other
+
+- make mise run verify about 7x faster ([31864bf](https://github.com/jcarver989/rouge/commit/31864bfc7cac8188ed9e60e91258e616615fe049))
+- settle Rouge tests with run_until_idle instead of timed waits ([fb0d111](https://github.com/jcarver989/rouge/commit/fb0d11175fafd210b2156c4579cd4110d535a771))
+- make the vendored crates members of the root workspace ([5562e2b](https://github.com/jcarver989/rouge/commit/5562e2b27b0c5f14c2706928d948b2cda28cc50f))
+
 ## [0.3.2](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.3.1...rouge-stories-v0.3.2) - 2026-12-09
 
 ### Other

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/jcarver989/rouge/compare/rouge-theme-v0.12.0...rouge-theme-v0.13.0) - 2026-12-12
+
+### Added
+
+- navigate channels in Miller columns, with a breadcrumb header and Cmd-K ([4862359](https://github.com/jcarver989/rouge/commit/4862359d807587d07bfc328dba879e4553b34cf5))
+
 ## [0.12.0](https://github.com/jcarver989/rouge/compare/rouge-theme-v0.11.0...rouge-theme-v0.12.0) - 2026-12-09
 
 ### Other
