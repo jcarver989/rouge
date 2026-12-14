@@ -48,6 +48,7 @@ pub use crate::inspect::{InspectError as TestError, Shot};
 pub use room::{Member, Room, RoomBuilder};
 pub use rouge_inspect::Entry;
 pub use rouge_reactive::testing::{TestResult, counter, recorder};
+use rouge_reactive::testing::{advance_time, pause_time};
 pub use rouge_render::headless::assert_near;
 pub use transcript::Transcript;
 pub use work::{Work, WorkError};
@@ -190,6 +191,7 @@ impl TestUiBuilder {
         for font in self.fonts {
             text.add_font(font);
         }
+        pause_time();
         let mut ui = Ui::with_input(
             self.size,
             input,
@@ -396,12 +398,17 @@ impl TestUi {
         (stats.layouts, stats.paints)
     }
 
+    pub fn now(&self) -> f64 {
+        self.clock
+    }
+
     pub fn advance(&mut self, seconds: f64) -> bool {
         self.advance_to(self.clock + seconds)
     }
 
     fn advance_to(&mut self, at: f64) -> bool {
         self.ui.flush();
+        advance_time(Duration::from_secs_f64((at - self.clock).max(0.0)));
         self.clock = at;
         let changed = self.ui.update_at(self.clock);
         loop {

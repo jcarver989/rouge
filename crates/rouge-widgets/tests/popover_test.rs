@@ -12,7 +12,6 @@ use rouge_theme::UiPalette;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::MotionScale;
 use rouge_widgets::{Hint, Material, hover_card, popover, tooltip};
-use std::thread::sleep;
 use std::time::Duration;
 
 #[rouge_core::test]
@@ -434,14 +433,16 @@ fn tooltip_appears_after_hovering_for_the_delay_and_hides_on_leave() -> TestResu
             .child(div().test_id("outside").flex_1())
     });
     ui.hover_on("trigger")?;
+    ui.advance(0.019);
     assert!(ui.text_bounds("Helpful").is_none(), "nothing yet");
-    assert!(ui.wait_until(|ui| ui.text_bounds("Helpful").is_some()));
+    ui.advance(0.001);
+    assert!(ui.text_bounds("Helpful").is_some());
     ui.hover_on("outside")?;
     assert!(ui.wait_until(|ui| ui.text_bounds("Helpful").is_none()));
 
     ui.hover_on("trigger")?;
     ui.hover_on("outside")?;
-    sleep(delay * 2);
+    ui.advance(delay.as_secs_f64());
     ui.run_until_idle()?;
     assert!(
         ui.text_bounds("Helpful").is_none(),
@@ -643,7 +644,7 @@ fn tooltip_unmounted_while_pending_never_opens() -> TestResult {
     ui.hover_on("trigger")?;
     mounted.set(false);
     ui.advance(0.0);
-    sleep(Duration::from_millis(40));
+    ui.advance(0.04);
     ui.run_until_idle()?;
     assert!(ui.text_bounds("Helpful").is_none());
     Ok(())

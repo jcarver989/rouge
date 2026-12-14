@@ -5,7 +5,6 @@ use rouge_core::{Edges, Point, Styled, div};
 use rouge_reactive::signal;
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{NoticeTone, Toasts, button, tabs, toast};
-use std::thread::sleep;
 use std::time::Duration;
 
 #[rouge_core::test]
@@ -17,7 +16,6 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
                  on_click={|| {
                      toast("Saved")
                          .tone(NoticeTone::Positive)
-                         .duration(Duration::from_millis(60))
                          .show();
                  }}/>
         };
@@ -42,15 +40,13 @@ fn toasts_stack_in_the_overlay_fan_out_on_hover_and_dismiss_themselves() -> Test
         "hovering fans the stack out"
     );
     let overlap = ui.stats().elements;
-    sleep(Duration::from_millis(120));
+    ui.advance(5.0);
     ui.run_until_idle()?;
     assert_eq!(toasts.len(), 2, "hovering pauses the timers");
     assert_eq!(ui.stats().elements, overlap);
     ui.pointer_moved(Point::new(5.0, 5.0));
-    assert!(
-        ui.wait_until(|_| toasts.is_empty()),
-        "they dismiss themselves"
-    );
+    ui.advance(4.0);
+    assert!(toasts.is_empty(), "they dismiss themselves");
     ui.run_until_idle()?;
     assert!(ui.bounds_of("toast-0").is_none() && ui.bounds_of("toast-1").is_none());
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");

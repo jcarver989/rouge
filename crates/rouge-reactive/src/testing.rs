@@ -1,4 +1,4 @@
-use crate::runtime::{Entered, Runtime};
+use crate::runtime::{Entered, Runtime, with_rt};
 use crate::scope::Scope;
 use crate::task::poll_tasks;
 use std::cell::{Cell, RefCell};
@@ -21,6 +21,22 @@ pub fn recorder<T: 'static>() -> (Rc<RefCell<Vec<T>>>, impl Fn(T) + Clone + 'sta
     let seen = Rc::new(RefCell::new(Vec::new()));
     let s = seen.clone();
     (seen, move |value| s.borrow_mut().push(value))
+}
+
+pub fn pause_time() {
+    with_rt(|rt| {
+        rt.paused.get_or_init(Default::default);
+    });
+}
+
+#[track_caller]
+pub fn advance_time(by: Duration) {
+    with_rt(|rt| {
+        rt.paused
+            .get()
+            .expect("rouge-reactive: call `pause_time` before `advance_time`")
+            .advance(by);
+    });
 }
 
 pub fn in_root(f: impl FnOnce()) {

@@ -13,9 +13,10 @@ use rouge_core::{
     Color, IncomingFile, Keyframes, Menu, MenuItem, Point, PointerButton, Rect, Styled, canvas,
     div, dynamic, scroll,
 };
-use rouge_reactive::signal;
+use rouge_reactive::{signal, sleep, spawn};
 use std::assert_matches;
 use std::fs::read;
+use std::time::Duration;
 use tempfile::tempdir;
 
 #[rouge_core::test]
@@ -68,6 +69,24 @@ fn advance_and_wait_until_move_the_clock() -> TestResult {
     assert!(ui.wait_until(|ui| ui.first_x(RED, 10).is_ok_and(|x| x == 100)));
     assert_eq!(ui.draw()?.damaged, 0, "the settled frame is already drawn");
     ui.wait()?;
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_sleep_under_paused_time_ends_when_the_clock_passes_it() -> TestResult {
+    let (mut ui, woke) = TestUiBuilder::default().build_with(|| {
+        let woke = signal(false);
+        spawn(async move {
+            sleep(Duration::from_secs(60)).await;
+            woke.set(true);
+        });
+        (div(), woke)
+    });
+    ui.advance(59.0);
+    assert!(!woke.get_untracked());
+    ui.advance(1.0);
+    assert!(woke.get_untracked());
+    assert_eq!(ui.now(), 60.0);
     Ok(())
 }
 

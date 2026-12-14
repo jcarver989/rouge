@@ -128,6 +128,7 @@ fn the_header_reloads_the_page_and_opens_it_elsewhere() -> TestResult {
         }
     })?;
     ui.click_on("card-reload")?;
+    ui.pointer_left();
     ui.click_on("card-open")?;
     ui.run_until_idle()?;
     assert!(engine.calls(0).contains(&PageCommand::Reload));

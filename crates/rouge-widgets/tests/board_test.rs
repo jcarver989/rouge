@@ -150,6 +150,7 @@ fn zooming_in_and_out_steps_about_the_middle_and_the_keys_do_the_same() -> TestR
     let fitted = ui.rect_of(A)?;
     let shown = ui.text_of("board-zoom").ok_or("zoom")?;
     ui.click_on("board-zoom-in")?;
+    ui.pointer_left();
     let closer = ui.rect_of(A)?;
     assert!((closer.size.width - 1.25 * fitted.size.width).abs() <= 1.0);
     let drift = closer.center() - fitted.center();

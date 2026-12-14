@@ -4,8 +4,6 @@ use rouge_core::{InputKind, Point, Styled, TouchPhase, div};
 use rouge_reactive::signal;
 use rouge_widgets::number_field;
 use rouge_widgets::testing::component_test;
-use std::thread::sleep;
-use std::time::Duration;
 
 #[rouge_core::test]
 fn a_number_is_typed_stepped_with_arrows_and_scrubbed_by_its_label() -> TestResult {
@@ -83,14 +81,13 @@ fn on_touch_a_number_is_stepped_by_buttons_that_repeat_while_held() -> TestResul
     ui.swipe(label, Point::new(label.x + 40.0, label.y));
     assert_eq!(guests.get(), 1.0, "the label does not scrub on touch");
     ui.touch(TouchPhase::Start, plus.center());
-    assert!(
-        ui.wait_until(|_| guests.get() >= 4.0),
-        "holding a button repeats it"
-    );
+    ui.advance(0.4);
+    ui.advance(0.08);
+    ui.advance(0.08);
+    assert_eq!(guests.get(), 4.0, "holding a button repeats it");
     ui.touch(TouchPhase::End, plus.center());
     let held = guests.get();
-    sleep(Duration::from_millis(200));
-    ui.advance(0.0);
+    ui.advance(0.2);
     assert_eq!(
         guests.get(),
         held,

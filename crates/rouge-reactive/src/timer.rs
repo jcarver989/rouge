@@ -1,3 +1,5 @@
+use crate::runtime::{try_with_rt, with_rt};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -42,28 +44,74 @@ fn run(rx: Receiver<Entry>) {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct PausedClock {
+    now: Cell<Duration>,
+    sleepers: RefCell<Vec<(Duration, Waker)>>,
+}
+
+impl PausedClock {
+    fn poll(&self, deadline: Duration, waker: &Waker) -> Poll<()> {
+        if self.now.get() >= deadline {
+            return Poll::Ready(());
+        }
+        self.sleepers.borrow_mut().push((deadline, waker.clone()));
+        Poll::Pending
+    }
+
+    pub(crate) fn advance(&self, by: Duration) {
+        let now = self.now.get() + by;
+        self.now.set(now);
+        let due: Vec<_> = {
+            let mut sleepers = self.sleepers.borrow_mut();
+            sleepers.sort_by_key(|(deadline, _)| *deadline);
+            let due = sleepers.partition_point(|(deadline, _)| *deadline <= now);
+            sleepers.drain(..due).collect()
+        };
+        due.into_iter().for_each(|(_, waker)| waker.wake());
+    }
+}
+
+enum Deadline {
+    Real(Instant),
+    Paused(Duration),
+}
+
 #[must_use = "futures do nothing unless awaited"]
 pub struct Sleep {
-    deadline: Instant,
+    deadline: Deadline,
 }
 
 pub fn sleep(duration: Duration) -> Sleep {
-    Sleep {
-        deadline: Instant::now() + duration,
-    }
+    let paused = try_with_rt(|rt| rt.paused.get().map(|clock| clock.now.get())).flatten();
+    let deadline = match paused {
+        Some(now) => Deadline::Paused(now + duration),
+        None => Deadline::Real(Instant::now() + duration),
+    };
+    Sleep { deadline }
 }
 
 impl Future for Sleep {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        if Instant::now() >= self.deadline {
-            return Poll::Ready(());
+        match self.deadline {
+            Deadline::Real(deadline) => {
+                if Instant::now() >= deadline {
+                    return Poll::Ready(());
+                }
+                assert!(
+                    timer().send((deadline, cx.waker().clone())).is_ok(),
+                    "rouge-reactive: the timer thread stopped unexpectedly"
+                );
+                Poll::Pending
+            }
+            Deadline::Paused(deadline) => with_rt(|rt| {
+                rt.paused
+                    .get()
+                    .expect("rouge-reactive: a sleep started while time was paused must be polled in the same runtime")
+                    .poll(deadline, cx.waker())
+            }),
         }
-        assert!(
-            timer().send((self.deadline, cx.waker().clone())).is_ok(),
-            "rouge-reactive: the timer thread stopped unexpectedly"
-        );
-        Poll::Pending
     }
 }

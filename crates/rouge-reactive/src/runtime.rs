@@ -2,10 +2,14 @@
 use crate::pool::Pool;
 use crate::stats::ReactiveStats;
 use crate::task::Executor;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::timer::PausedClock;
 use crate::trace::{TraceEvent, TraceKind};
 use indexmap::IndexSet;
 use slotmap::{Key, SecondaryMap, SlotMap, new_key_type};
 use std::any::{Any, TypeId};
+#[cfg(not(target_arch = "wasm32"))]
+use std::cell::OnceCell;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::{DropGuard, take};
@@ -124,6 +128,8 @@ pub(crate) struct Graph {
     trace: RefCell<Option<Box<Trace>>>,
     #[cfg(feature = "tokio-rt")]
     pub(crate) tokio: RefCell<Option<Handle>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) paused: OnceCell<PausedClock>,
 }
 
 thread_local! {
