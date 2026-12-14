@@ -34,6 +34,7 @@ pub struct WindowOptions {
     pub(crate) min_size: Option<Size>,
     pub(crate) maximized: bool,
     pub(crate) decorations: Decorations,
+    pub(crate) path_routing: bool,
     pub(crate) canvas: Option<String>,
 }
 
@@ -46,6 +47,7 @@ impl Default for WindowOptions {
             min_size: None,
             maximized: false,
             decorations: Decorations::Server,
+            path_routing: false,
             canvas: None,
         }
     }
@@ -79,6 +81,11 @@ impl WindowOptions {
 
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
+        self
+    }
+
+    pub fn path_routing(mut self, enabled: bool) -> Self {
+        self.path_routing = enabled;
         self
     }
 

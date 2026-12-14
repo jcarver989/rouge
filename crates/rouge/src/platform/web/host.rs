@@ -92,7 +92,14 @@ const FRAME_MS: Range<f64> = 4.0..50.0;
 const FRAME_SMOOTHING: f64 = 0.1;
 const SPARE_WORK: f64 = 0.75;
 const KEYBOARD_SLACK: f32 = 1.0;
-const PAGE_EVENTS: &[&str] = &["resize", "scroll", "focus", "blur", "hashchange"];
+const PAGE_EVENTS: &[&str] = &[
+    "resize",
+    "scroll",
+    "focus",
+    "blur",
+    "hashchange",
+    "popstate",
+];
 const DOCUMENT_EVENTS: &[&str] = &["visibilitychange"];
 const CANVAS_EVENTS: &[&str] = &[
     "pointerdown",
@@ -473,6 +480,7 @@ impl State {
 }
 
 struct Host {
+    path_routing: bool,
     window: Window,
     document: Document,
     canvas: HtmlCanvasElement,
@@ -572,7 +580,7 @@ impl Host {
                 move || window_root(title, bar, false, root, engine),
             )?;
             driver.attach(target);
-            driver.ui().set_route(route(&window));
+            driver.ui().set_route(route(&window, options.path_routing));
             driver
         };
         let animate = Closure::new(bind(&slot, Host::draw));
@@ -586,6 +594,7 @@ impl Host {
         let observer = ResizeObserver::new(measured.as_ref().unchecked_ref())?;
         let listeners = listeners(&slot, &window, &document, &canvas, &input)?;
         let host = Rc::new(Host {
+            path_routing: options.path_routing,
             id,
             waking: Cell::new(false),
             window,
@@ -698,11 +707,20 @@ impl Host {
         for command in commands.drain(..) {
             match command {
                 WindowCommand::SetTitle(title) => self.document.set_title(&title),
+                WindowCommand::Navigate(path) if self.path_routing => {
+                    if let Ok(history) = self.window.history() {
+                        let _ = history.push_state_with_url(&JsValue::NULL, "", Some(&path));
+                    }
+                }
                 WindowCommand::Navigate(path) => {
                     let _ = self.window.location().set_hash(&path);
                 }
                 WindowCommand::Redirect(path) => {
-                    let url = format!("#{path}");
+                    let url = if self.path_routing {
+                        path
+                    } else {
+                        format!("#{path}")
+                    };
                     if let Ok(history) = self.window.history() {
                         let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
                     }
@@ -897,7 +915,12 @@ impl Host {
             (Source::Page, "blur") if !self.document.has_focus().unwrap_or(false) => {
                 self.blur(state);
             }
-            (Source::Page, "hashchange") => state.driver.ui().set_route(route(&self.window)),
+            (Source::Page, "hashchange" | "popstate") => {
+                state
+                    .driver
+                    .ui()
+                    .set_route(route(&self.window, self.path_routing));
+            }
             (Source::Document, _) => self.visibility(state),
             (Source::Scheme, _) => state.driver.ui().set_appearance(appearance(&self.window)),
             (Source::Resolution, _) => {
@@ -1301,7 +1324,10 @@ fn listeners(
         .collect()
 }
 
-fn route(window: &Window) -> String {
+fn route(window: &Window, path_routing: bool) -> String {
+    if path_routing {
+        return window.location().pathname().unwrap_or_default();
+    }
     window
         .location()
         .hash()

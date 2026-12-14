@@ -3,7 +3,7 @@
 mod support;
 
 use gloo_timers::future::TimeoutFuture;
-use rouge::core::{Styled, div, editable, input, window_handle};
+use rouge::core::{Styled, div, editable, input, route, window_handle};
 use rouge::reactive::{effect, signal, sleep, spawn};
 use rouge::{App, WindowOptions};
 use std::time::Duration;
@@ -14,6 +14,43 @@ use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{ClipboardEvent, ClipboardEventInit, DataTransfer};
 
 wasm_bindgen_test_configure!(run_in_browser);
+
+#[wasm_bindgen_test]
+async fn path_routing_restores_the_initial_location_on_back() -> Result<(), JsValue> {
+    let document = document()?;
+    let container = container(&document, "route-host")?;
+    let browser = web_sys::window().ok_or("no window")?;
+    let history = browser.history()?;
+    let original = browser.location().href()?;
+    history.replace_state_with_url(&JsValue::NULL, "", Some("/first"))?;
+    let _mounted = App::new()
+        .window(
+            WindowOptions::default()
+                .path_routing(true)
+                .canvas("route-host"),
+            || {
+                let (window, route) = (window_handle(), route());
+                effect(move || window.set_title(route.get()));
+                div().size_full().on_click(move |_| {
+                    window.navigate("/second");
+                    window.redirect("/final");
+                })
+            },
+        )
+        .mount()
+        .await
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let canvas = drawn(&document, &container, "/first").await?;
+    click(&canvas)?;
+    until("redirect", || {
+        browser.location().pathname().as_deref() == Ok("/final")
+    })
+    .await?;
+    assert_eq!(browser.location().hash()?, "");
+    history.back()?;
+    until("back", || document.title() == "/first").await?;
+    history.replace_state_with_url(&JsValue::NULL, "", Some(&original))
+}
 
 #[wasm_bindgen_test]
 async fn a_mounted_app_sizes_its_canvas_and_answers_dom_pointer_events() -> Result<(), JsValue> {
