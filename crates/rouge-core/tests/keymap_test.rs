@@ -1,6 +1,6 @@
 use rouge_core::testing::{TestResult, TestUiBuilder};
 use rouge_core::{
-    Chord, Key, KeyConvention, Modifiers, Styled, div, key_convention, text, use_binding,
+    Chord, Key, KeyConvention, Modifiers, Styled, anchor, div, key_convention, text, use_binding,
 };
 use rouge_reactive::signal;
 
@@ -46,6 +46,21 @@ fn binding_queries_follow_focus_and_ignore_shadowed_chords() -> TestResult {
     assert_eq!(binding.get(), None);
     assert!(close.get().is_some());
     Ok(())
+}
+
+#[rouge_core::test]
+fn a_focus_extension_does_not_inherit_the_scopes_bindings() {
+    let dock = anchor();
+    let (mut ui, save) = TestUiBuilder::default().build_with(move || {
+        let scope = div()
+            .focus_scope_with(dock)
+            .bind_key("cmd-s", Save)
+            .on_action(|_: &Save| {});
+        let field = div().anchor(dock).autofocus();
+        (div().child(scope).child(field), use_binding::<Save>())
+    });
+    assert_eq!(save.get(), None);
+    assert!(!ui.press("cmd-s"));
 }
 
 #[rouge_core::test]

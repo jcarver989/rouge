@@ -2,8 +2,8 @@ use crate::common::handheld_test;
 use rouge_core::access::{Action, Role, Toggled};
 use rouge_core::testing::{TestError, TestResult, TestUi, TestUiBuilder, assert_near, counter};
 use rouge_core::{
-    AnyView, Color, Cursor, Div, InputKind, Key, KeyEvent, Point, PointerButton, Rect, Size,
-    Styled, Theme, UiPalette, View, anchor, div, dynamic, show, text, view,
+    AnyView, Color, Cursor, Div, ImeEvent, InputKind, Key, KeyEvent, Point, PointerButton, Rect,
+    Size, Styled, Theme, UiPalette, View, anchor, div, dynamic, show, text, view,
 };
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
@@ -1306,6 +1306,26 @@ fn a_backdrop_presents_any_panel_over_a_scrim_or_below_an_anchor_and_reports_dis
     open.set(false);
     ui.run_until_idle()?;
     assert!(ui.rect_of("panel").is_err(), "it leaves when it closes");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_backdrop_allows_typing_in_a_text_field() -> TestResult {
+    let value = signal(String::new());
+    let mut ui = component_test().size(600.0, 400.0).build(move || {
+        backdrop(
+            || true,
+            move || text_input(value).test_id("handle").w(200.0),
+        )
+    });
+    ui.run_until_idle()?;
+    ui.click_on("handle")?;
+    assert!(ui.accepts_text());
+    assert!(!ui.key_down(KeyEvent::new(Key::character("l"))));
+    ui.ime(ImeEvent::Commit("l".into()));
+    assert_eq!(value.get(), "l");
+    assert!(ui.press("backspace"));
+    assert_eq!(value.get(), "");
     Ok(())
 }
 

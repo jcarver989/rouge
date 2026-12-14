@@ -272,14 +272,37 @@ impl Tree {
         attached && usable && self.elements[id].focus().is_some()
     }
 
+    pub(crate) fn binding_path(&self) -> Vec<ElementId> {
+        self.limit_to_modal(self.focus_path())
+    }
+
     pub(crate) fn key_path(&self) -> Vec<ElementId> {
+        self.limit_to_modal(self.focus_path_with_owner())
+    }
+
+    fn focus_path_with_owner(&self) -> Vec<ElementId> {
         let path = self.focus_path();
-        let Some(owner) = self.focused.and(self.focus_owner()) else {
+        let Some(owner) = self.focused.and_then(|_| self.focus_owner()) else {
             return path;
         };
         let owner = self.chain(owner);
         let shared = path.iter().zip(&owner).take_while(|(a, b)| a == b).count();
         [&path[..shared], &owner[shared..], &path[shared..]].concat()
+    }
+
+    fn limit_to_modal(&self, mut path: Vec<ElementId>) -> Vec<ElementId> {
+        if let Some(start) = path
+            .iter()
+            .rposition(|id| self.elements[*id].flags.modal_focus_scope)
+        {
+            path.drain(..start);
+        }
+        path
+    }
+
+    pub(crate) fn in_modal(&self, path: &[ElementId]) -> bool {
+        path.first()
+            .is_some_and(|id| self.elements[*id].flags.modal_focus_scope)
     }
 
     fn focus_owner(&self) -> Option<ElementId> {

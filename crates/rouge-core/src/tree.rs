@@ -215,6 +215,7 @@ pub(crate) struct Flags {
     pub preserve_focus: bool,
     pub root_host: bool,
     pub focus_scope: bool,
+    pub modal_focus_scope: bool,
     pub unselectable: bool,
     pub drag_axis: Option<DragAxis>,
 }

@@ -874,6 +874,45 @@ fn text_of_reads_the_current_text_inside_a_test_id() {
 }
 
 #[rouge_core::test]
+fn a_modal_blocks_app_shortcuts_but_keeps_its_own() {
+    let open = signal(true);
+    let (app_keys, app_key) = counter();
+    let (refreshes, refresh) = counter();
+    let (menu_actions, menu_action) = counter();
+    let mut ui = TestUi::new(move || {
+        let modal = move || {
+            let refresh = refresh.clone();
+            div()
+                .modal_focus_scope()
+                .bind_key("cmd-r", Refresh)
+                .on_action(move |_: &Refresh| refresh())
+                .child(div().autofocus())
+        };
+        div()
+            .on_key_down(move |_| app_key())
+            .bind_key("cmd-k", Refresh)
+            .on_action(|_: &Refresh| {})
+            .child(show(move || open.get(), modal))
+    });
+    ui.bind_menus(&[Menu::new(
+        "View",
+        vec![MenuItem::callback("Print", menu_action).shortcut("cmd-p")],
+    )]);
+    assert!(!ui.press("cmd-k"));
+    assert!(!ui.press("cmd-p"));
+    assert!(ui.press("cmd-r"));
+    assert_eq!(app_keys.get(), 0);
+    assert_eq!(menu_actions.get(), 0);
+    assert_eq!(refreshes.get(), 1);
+
+    open.set(false);
+    ui.flush();
+    assert!(ui.press("cmd-k"));
+    assert!(ui.press("cmd-p"));
+    assert_eq!(menu_actions.get(), 1);
+}
+
+#[rouge_core::test]
 fn menu_shortcuts_dispatch_when_no_element_binding_handles_the_chord() -> TestResult {
     let (refreshed, quit) = (signal(0), signal(0));
     let menus = vec![Menu::new(

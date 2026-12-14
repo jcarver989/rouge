@@ -113,7 +113,7 @@ impl Tree {
     }
 
     fn effective_bindings(&self) -> Vec<(TypeId, Chord)> {
-        let path = self.focus_path();
+        let path = self.binding_path();
         let mut bindings = Vec::new();
         let mut seen: Vec<Chord> = Vec::new();
         let extras = path

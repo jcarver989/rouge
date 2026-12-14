@@ -990,7 +990,7 @@ impl Ui {
 
     pub fn accepts_text(&self) -> bool {
         let tree = &self.tree;
-        let path = tree.focus_path();
+        let path = tree.key_path();
         tree.focused().is_some() && !tree.listeners(&path, On::Ime).is_empty()
     }
 
@@ -1204,13 +1204,8 @@ impl Ui {
         if self.key_event(&event, On::KeyDown) {
             return true;
         }
-        let (path, binding) = {
-            let tree = &self.tree;
-            let path = tree.focus_path();
-            let binding = tree.binding(&path, &event);
-            (path, binding)
-        };
-        if let Some((action, handlers)) = binding {
+        let path = self.tree.binding_path();
+        if let Some((action, handlers)) = self.tree.binding(&path, &event) {
             return self.invoke_action(&*action, &handlers);
         }
         let selected = if event.key == Key::Escape {
@@ -1223,16 +1218,18 @@ impl Ui {
             self.flush();
             return true;
         }
-        let shortcut = self
-            .shortcuts
-            .iter()
-            .find(|(chord, _)| chord.matches(&event))
-            .map(|(_, item)| item.clone());
-        if let Some(item) = shortcut {
-            return item.dispatch(self);
-        }
-        if event.key == Key::Escape && self.go_back() {
-            return true;
+        if !self.tree.in_modal(&path) {
+            let shortcut = self
+                .shortcuts
+                .iter()
+                .find(|(chord, _)| chord.matches(&event))
+                .map(|(_, item)| item.clone());
+            if let Some(item) = shortcut {
+                return item.dispatch(self);
+            }
+            if event.key == Key::Escape && self.go_back() {
+                return true;
+            }
         }
         let Modifiers {
             shift,

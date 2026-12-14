@@ -699,6 +699,11 @@ impl Div {
         self
     }
 
+    pub fn modal_focus_scope(mut self) -> Self {
+        self.spec.flags.modal_focus_scope = true;
+        self.focus_scope()
+    }
+
     pub fn focus_scope_with(mut self, anchor: Anchor) -> Self {
         self.spec.extras().focus_extension = Some(anchor);
         self.focus_scope()

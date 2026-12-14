@@ -1552,13 +1552,8 @@ impl View for Backdrop {
                 }
             };
             let root = view! {
-                <div flex col focus_scope autofocus tab_index=-1 test_id?={test_id.clone()}
-                     when:role=(access_label.is_some(), AccessRole::Dialog) access_label?={access_label.clone()}
-                     on_key_down={move |event| {
-                         if event.key != Key::Tab {
-                             event.stop_propagation();
-                         }
-                     }}/>
+                <div flex col modal_focus_scope autofocus tab_index=-1 test_id?={test_id.clone()}
+                     when:role=(access_label.is_some(), AccessRole::Dialog) access_label?={access_label.clone()}/>
             };
             let root = if anchor_below.is_some() {
                 root
