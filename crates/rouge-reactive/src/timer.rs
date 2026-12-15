@@ -68,7 +68,9 @@ impl PausedClock {
             let due = sleepers.partition_point(|(deadline, _)| *deadline <= now);
             sleepers.drain(..due).collect()
         };
-        due.into_iter().for_each(|(_, waker)| waker.wake());
+        for (_, waker) in due {
+            waker.wake();
+        }
     }
 }
 
