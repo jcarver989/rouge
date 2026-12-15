@@ -590,7 +590,7 @@ fn swapchain(
     config.format = match format {
         Some(format) if formats.any(|supported| supported == format) => format,
         Some(_) => return Err(AppError::UnsupportedSurface),
-        None => (formats.find(|format| !format.is_srgb())).unwrap_or(config.format),
+        None => (formats.find(|format| !format.has_srgb_suffix())).unwrap_or(config.format),
     };
     config.present_mode = PresentMode::AutoVsync;
     if let Some(mode) = present_mode {

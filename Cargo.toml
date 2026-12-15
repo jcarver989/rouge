@@ -20,7 +20,7 @@ rouge-render = { path = "crates/rouge-render", version = "0.12.3" }
 rouge-core = { path = "crates/rouge-core", version = "0.21.0" }
 rouge-editor = { path = "crates/rouge-editor", version = "0.10.6" }
 rouge-macros = { path = "crates/rouge-macros", version = "0.11.4" }
-wgpu = "30"
+wgpu = "31"
 winit = "0.30"
 taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "block_layout", "float_layout", "calc", "content_size"] }
 bytemuck = { version = "1", features = ["derive"] }

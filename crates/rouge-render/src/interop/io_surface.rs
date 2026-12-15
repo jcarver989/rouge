@@ -16,7 +16,7 @@ use wgpu::hal::api::Metal;
 use wgpu::hal::{CopyExtent, metal};
 use wgpu::{
     Device, Extent3d, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
-    TextureUses,
+    TextureUses, TextureViewDimension,
 };
 
 const BGRA: i32 = 0x4247_5241;
@@ -117,12 +117,18 @@ pub fn import_io_surface(
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
+        texture_binding_view_dimension: Some(TextureViewDimension::D2),
         format,
         usage,
         view_formats: &[],
     };
     Ok(unsafe {
-        device.create_texture_from_hal::<Metal>(texture, &descriptor, TextureUses::UNINITIALIZED)
+        device.create_texture_from_hal::<Metal>(
+            texture,
+            &descriptor,
+            TextureUses::UNINITIALIZED,
+            false,
+        )
     })
 }
 
