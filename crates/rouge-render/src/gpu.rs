@@ -7,7 +7,8 @@ use wgpu::{
     PrimitiveTopology, Queue, RenderPass, RenderPassColorAttachment, RenderPassDescriptor,
     RenderPipeline, RenderPipelineDescriptor, RequestAdapterError, RequestAdapterOptions,
     RequestDeviceError, ShaderModule, StoreOp, Surface, Texture, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureUsages, TextureView, VertexBufferLayout, VertexState,
+    TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDimension,
+    VertexBufferLayout, VertexState,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,6 +95,7 @@ pub(crate) fn create_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
+        texture_binding_view_dimension: Some(TextureViewDimension::D2),
         format,
         usage,
         view_formats: &[],
