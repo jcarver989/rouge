@@ -130,6 +130,34 @@ impl ComposerDraft {
         });
     }
 
+    fn delete_final_block(self) -> bool {
+        let paragraph = self.rich.with(|rich| rich.paragraph);
+        let target = self.editor.with_untracked(|model| {
+            let selection = model.selection(self.view).ok()?;
+            let [selected] = selection.ranges() else {
+                return None;
+            };
+            let range = selected.range();
+            let doc = model.document();
+            if range.end != doc.text().len_bytes() {
+                return None;
+            }
+            let block = doc.block_containing(range.start).ok()?;
+            (block.kind() != paragraph && range.start == block.range().start)
+                .then_some((block.id(), range))
+        });
+        let Some((id, range)) = target else {
+            return false;
+        };
+        self.edit(|tx| {
+            tx.select(Selection::caret(range.start));
+            tx.replace(range, "")?;
+            tx.retype(id, paragraph, Attrs::new())?;
+            tx.set_depth(id, 0)
+        });
+        true
+    }
+
     fn apply(self, tool: Tool) {
         self.edit(|tx| match tool {
             Tool::Mark(mark) | Tool::Link(mark) => tx.toggle_mark(Mark::new(mark)),
@@ -515,6 +543,9 @@ impl View for Composer {
                             }
                             edit
                         }
+                    }
+                    Key::Backspace | Key::Delete if event.modifiers == Modifiers::NONE => {
+                        draft.delete_final_block()
                     }
                     Key::Tab if event.modifiers == Modifiers::NONE => menu.accept(),
                     Key::Escape => {

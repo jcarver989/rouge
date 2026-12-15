@@ -257,6 +257,50 @@ fn typed_markdown_and_shortcuts_become_formatting_that_sends_as_markdown() -> Te
 }
 
 #[rouge_core::test]
+fn deleting_an_empty_formatted_block_returns_to_plain_text() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    for prefix in ["```", "- ", "1. ", "> "] {
+        ui.type_text(prefix);
+        assert_ne!(draft.markdown(), "");
+        ui.press("backspace");
+        ui.type_text("plain");
+        assert_eq!(draft.markdown(), "plain", "after {prefix:?}");
+        ui.press("cmd-a backspace");
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn deleting_a_fenced_draft_is_undoable_and_leaves_no_fence() -> TestResult {
+    let draft = ComposerDraft::from_markdown(RichText::new(), "```rust\none\ntwo\n```")?;
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    ui.press("cmd-a delete");
+    assert_eq!(draft.markdown(), "");
+    ui.press("cmd-z");
+    assert_eq!(draft.markdown(), "```rust\none\ntwo\n```");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn backspace_leaves_an_empty_final_code_line_without_erasing_the_previous_line() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    ui.type_text("```code");
+    ui.press("shift-enter");
+    ui.type_text("x");
+    ui.press("backspace");
+    assert_eq!(draft.markdown(), "```\ncode\n\n```");
+    ui.press("backspace");
+    ui.type_text("plain");
+    assert_eq!(draft.markdown(), "```\ncode\n```\n\nplain");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_chosen_mention_is_one_styled_token_that_sends_as_the_hosts_syntax() -> TestResult {
     let rich = RichText::new().mentions(Tokens);
     let (draft, sent) = (ComposerDraft::new(rich), signal(Vec::<String>::new()));
