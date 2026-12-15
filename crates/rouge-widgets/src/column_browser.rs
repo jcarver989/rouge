@@ -21,6 +21,7 @@ type Level = (usize, Option<String>, String);
 
 pub struct ColumnBrowser {
     path: Prop<Vec<String>>,
+    open: Prop<Vec<String>>,
     items: Source,
     on_select: Callback<(Vec<String>,)>,
     on_open: Callback<(Vec<String>,)>,
@@ -42,6 +43,7 @@ pub fn column_browser<T>(
 ) -> ColumnBrowser {
     ColumnBrowser {
         path: path.into_prop(),
+        open: Prop::Static(Vec::new()),
         items: Rc::new(items),
         on_select: Callback::default(),
         on_open: Callback::default(),
@@ -58,6 +60,11 @@ pub fn column_browser<T>(
 }
 
 impl ColumnBrowser {
+    pub fn open<T>(mut self, open: impl IntoProp<Vec<String>, T>) -> Self {
+        self.open = open.into_prop();
+        self
+    }
+
     pub fn on_select(mut self, on_select: impl Into<Callback<(Vec<String>,)>>) -> Self {
         self.on_select = on_select.into();
         self
@@ -172,6 +179,7 @@ impl View for ColumnBrowser {
     fn build(self, cx: &mut BuildCx<'_>) {
         let ColumnBrowser {
             path,
+            open,
             items,
             on_select,
             on_open,
@@ -186,6 +194,7 @@ impl View for ColumnBrowser {
             style,
         } = self;
         let path = memo(move || path.get());
+        let open = memo(move || open.get());
         let levels = memo({
             let items = items.clone();
             move || path.with(|p| levels(&items, p))
@@ -194,23 +203,24 @@ impl View for ColumnBrowser {
         let compact = memo(move || limit.get() == 1);
         let filled = memo(move || fill || compact.get());
         let first_shown = memo(move || levels.with(Vec::len).saturating_sub(limit.get()));
+        let visible = memo(move || levels.with(Vec::len).min(limit.get()));
         let (focus, size, id, empty) = (
             focus.unwrap_or_else(focus_handle),
             anchor(),
             style.test_id.clone(),
             Rc::<str>::from(empty),
         );
-        let width = move || {
+        let width = memo(move || {
             if filled.get() {
-                size.size().width / limit.get() as f32
+                size.size().width / visible.get() as f32
             } else {
                 column_width
             }
-        };
+        });
         let (shift, shown) = (motion(0.0), signal(levels.get_untracked()));
         effect(move || {
             let next = levels.get();
-            let to = -(next.len().saturating_sub(limit.get()) as f32) * width();
+            let to = -(next.len().saturating_sub(limit.get()) as f32) * width.get();
             untrack(|| {
                 if shown.with(|s| *s == next) {
                     shift.set(to);
@@ -237,7 +247,7 @@ impl View for ColumnBrowser {
             if filled.get() {
                 pct(100.0)
             } else {
-                px(levels.with(Vec::len).min(limit.get()) as f32 * column_width)
+                px(visible.get() as f32 * column_width)
             }
         };
         let keys_items = items.clone();
@@ -254,7 +264,7 @@ impl View for ColumnBrowser {
                             .focus_policy(FocusPolicy::None)
                             .access_label(move || format!("Back from {}", title()))
                             .on_click(move || {
-                                go(depth - 1, None);
+                                go(levels.with_untracked(Vec::len) - 2, None);
                             })
                             .leading(Icon::new(IconName::ChevronLeft, Ink::Muted))
                             .when_some(back_id.clone(), ListRow::test_id)
@@ -263,16 +273,21 @@ impl View for ColumnBrowser {
                     });
                     let inside = memo(move || items(parent.as_deref()));
                     let picked = selector(move || path.with(|p| p.get(depth).cloned()));
+                    let leads_to_open = selector(move || {
+                        open.with(|o| path.with(|p| o.get(depth).filter(|_| o.get(..depth) == p.get(..depth)).cloned()))
+                    });
                     let last = memo(move || path.with(Vec::len) == depth + 1);
                     let rows = keyed_rows(inside, move |entry| {
                         let id = entry.with_untracked(|(item, _)| item.id().to_owned());
                         let on = picked.is(Some(id.clone()));
+                        let leads = leads_to_open.is(Some(id.clone()));
                         let picked_id = id.clone();
                         let choose = Callback::from(move || on_open.call(go(depth, Some(picked_id.clone()))));
                         let row = dynamic(move || entry.with(|(item, columns)| {
                             let disabled = item.is_disabled();
                             let state = move || match (disabled, on.get()) {
                                 (true, _) => SelectionState::Disabled,
+                                (false, false) if leads.get() => SelectionState::Ancestor,
                                 (false, false) => SelectionState::None,
                                 (false, true) if !last.get() => SelectionState::Ancestor,
                                 (false, true) if focus.is_focused() => SelectionState::Focused,

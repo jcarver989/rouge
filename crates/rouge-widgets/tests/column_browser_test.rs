@@ -1,4 +1,4 @@
-use rouge_core::testing::{TestResult, TestUi, assert_near};
+use rouge_core::testing::{TestError, TestResult, TestUi, assert_near};
 use rouge_core::{Color, MenuItem, PointerButton, Styled, UiPalette, div, view};
 use rouge_reactive::{Signal, memo, signal};
 use rouge_widgets::testing::component_test;
@@ -23,18 +23,9 @@ fn branches_open_columns_tint_ancestors_and_update_on_click() -> TestResult {
         ROW_HEIGHT,
         "rows stack a row apart, keeping each on the grid"
     );
-    let palette = UiPalette::default().map(Color::from);
-    let (tint, accent) = (
-        palette.accent_tint.over(Color::WHITE).to_rgba8(),
-        palette.accent.to_rgba8(),
-    );
-    for (row, fill) in [("music", tint), ("jazz", tint), ("blue-train", accent)] {
-        let r = ui.rect_of(row)?;
-        assert_near(
-            ui.pixel(r.origin.x as u32 + 4, r.center().y as u32)?,
-            fill,
-            row,
-        );
+    let accent = UiPalette::default().map(Color::from).accent.to_rgba8();
+    for (row, fill) in [("music", tint()), ("jazz", tint()), ("blue-train", accent)] {
+        assert_near(row_fill(&mut ui, row)?, fill, row);
     }
     path.set(vec!["music".to_owned()]);
     ui.advance(MIDWAY);
@@ -115,12 +106,36 @@ fn changing_limit_slides_columns_backs_out_of_hidden_levels_and_returns_on_step_
         ui.visible_rect_of("browser-column-2")?.origin.x,
         COLUMN_WIDTH
     );
-    path.set(vec!["music".to_owned()]);
+    ui.click_on("browser-back-1")?;
+    assert_eq!(path.get(), ["music"], "back reveals one column");
     ui.run_until_idle()?;
     assert_eq!(ui.visible_rect_of("browser-column-0")?.origin.x, 0.0);
     assert_eq!(
         ui.visible_rect_of("browser-column-1")?.origin.x,
         COLUMN_WIDTH
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn rows_that_lead_to_the_open_item_keep_a_tint_while_browsing_elsewhere() -> TestResult {
+    let Built {
+        mut ui, path, open, ..
+    } = Browser::at(["music", "jazz", "blue-train"]).build();
+    open.set(path.get());
+    path.set(vec!["films".to_owned()]);
+    ui.run_until_idle()?;
+    assert_near(
+        row_fill(&mut ui, "music")?,
+        tint(),
+        "music leads to the open item",
+    );
+    open.set(Vec::new());
+    ui.run_until_idle()?;
+    assert_near(
+        row_fill(&mut ui, "music")?,
+        Color::WHITE.to_rgba8(),
+        "nothing is open",
     );
     Ok(())
 }
@@ -215,7 +230,7 @@ fn an_open_row_menu_survives_an_update_to_the_row() -> TestResult {
 
 #[rouge_core::test]
 fn filling_splits_the_width_between_the_columns_and_follows_it() -> TestResult {
-    let (mut ui, width) = component_test()
+    let (mut ui, (path, width)) = component_test()
         .size(600.0, HEIGHT)
         .clear(Color::WHITE)
         .build_with(|| {
@@ -227,7 +242,7 @@ fn filling_splits_the_width_between_the_columns_and_follows_it() -> TestResult {
             };
             (
                 view! { <div flex h_full w={move || width.get()}>{browser}</div> },
-                width,
+                (path, width),
             )
         });
     ui.run_until_idle()?;
@@ -238,6 +253,13 @@ fn filling_splits_the_width_between_the_columns_and_follows_it() -> TestResult {
     width.set(480.0);
     ui.run_until_idle()?;
     assert_eq!(ui.visible_rect_of("browser-column-2")?.size.width, 240.0);
+    path.set(vec!["notes".to_owned()]);
+    ui.run_until_idle()?;
+    assert_eq!(
+        ui.visible_rect_of("browser-column-0")?.size.width,
+        480.0,
+        "one open column takes the whole width"
+    );
     Ok(())
 }
 
@@ -279,6 +301,7 @@ fn vim_keys_walk_levels_and_open_and_are_off_by_default() -> TestResult {
 struct Built {
     ui: TestUi,
     path: Signal<Vec<String>>,
+    open: Signal<Vec<String>>,
     limit: Signal<usize>,
     opened: Signal<Vec<Vec<String>>>,
     renamed: Signal<String>,
@@ -315,11 +338,12 @@ impl Browser {
         } else {
             4.0 * COLUMN_WIDTH
         };
-        let (ui, (path, limit, opened, renamed)) = component_test()
+        let (ui, (path, open, limit, opened, renamed)) = component_test()
             .size(width, HEIGHT)
             .clear(Color::WHITE)
             .build_with(move || {
                 let path = signal(self.path.into_iter().map(str::to_owned).collect::<Vec<_>>());
+                let open = signal(Vec::new());
                 let limit = signal(if self.compact { 1 } else { 3 });
                 let (opened, renamed) = (signal(Vec::new()), signal(String::new()));
                 let menu = move |id: &str| {
@@ -327,7 +351,7 @@ impl Browser {
                     vec![MenuItem::callback(format!("Rename {id}"), move || renamed.set(id.clone()))]
                 };
                 let browser = view! {
-                    <column_browser path items=library max_columns=limit on_select={move |n| path.set(n)}
+                    <column_browser path open=open items=library max_columns=limit on_select={move |n| path.set(n)}
                          on_open={move |n| opened.update(|o: &mut Vec<Vec<String>>| o.push(n))} menu=menu
                          test_id="browser" h_full/>
                 };
@@ -337,16 +361,27 @@ impl Browser {
                 } else {
                     view! { <div size_full>{browser}</div> }
                 };
-                (root, (path, limit, opened, renamed))
+                (root, (path, open, limit, opened, renamed))
             });
         Built {
             ui,
             path,
+            open,
             limit,
             opened,
             renamed,
         }
     }
+}
+
+fn row_fill(ui: &mut TestUi, row: &str) -> Result<[u8; 4], TestError> {
+    let r = ui.rect_of(row)?;
+    ui.pixel(r.origin.x as u32 + 4, r.center().y as u32)
+}
+
+fn tint() -> [u8; 4] {
+    let palette = UiPalette::default().map(Color::from);
+    palette.accent_tint.over(Color::WHITE).to_rgba8()
 }
 
 fn library(parent: Option<&str>) -> Vec<PickerItem> {
