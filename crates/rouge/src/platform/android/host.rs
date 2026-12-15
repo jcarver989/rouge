@@ -7,6 +7,7 @@ use crate::profile::{ProfileSettings, trace};
 use accesskit_android::InjectingAdapter;
 use accesskit_android::jni::JavaVM;
 use accesskit_android::jni::objects::JObject;
+use accesskit_android::jni::refs::Global;
 use android_activity::input::{
     ImeOptions, InputEvent, InputType, KeyAction, KeyEvent as AndroidKey, KeyMapChar, Keycode,
     MetaState, MotionAction, MotionEvent, TextInputAction, TextInputState, TextSpan,
@@ -537,23 +538,29 @@ impl Host {
 
     #[allow(unsafe_code)]
     fn access(&self) -> InjectingAdapter {
-        let vm = unsafe { JavaVM::from_raw(self.android.vm_as_ptr().cast()) }
-            .expect("android-activity holds a live Java VM");
-        let mut env = vm
-            .attach_current_thread_permanently()
-            .expect("the android_main thread attaches to the Java VM");
-        let activity = unsafe { JObject::from_raw(self.android.activity_as_ptr().cast()) };
-        let view = env
-            .get_field(
-                &activity,
-                "mSurfaceView",
-                "Lcom/google/androidgamesdk/GameActivity$InputEnabledSurfaceView;",
-            )
-            .expect("GameActivity declares its surface view")
-            .l()
-            .expect("GameActivity owns an input-enabled surface view");
-        let requests = || Requests(self.assist.clone(), self.android.create_waker());
-        InjectingAdapter::new(&mut env, &view, requests(), requests())
+        let vm = unsafe { JavaVM::from_raw(self.android.vm_as_ptr().cast()) };
+        vm.attach_current_thread(
+            |env| -> accesskit_android::jni::errors::Result<InjectingAdapter> {
+                let activity: accesskit_android::jni::sys::jobject =
+                    self.android.activity_as_ptr().cast();
+                let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&activity) }
+                    .expect("android-activity holds a live Activity reference");
+                let view = env
+                    .get_field(
+                        activity.as_ref(),
+                        jni::jni_str!("mSurfaceView"),
+                        jni::jni_sig!(
+                            "Lcom/google/androidgamesdk/GameActivity$InputEnabledSurfaceView;"
+                        ),
+                    )
+                    .expect("GameActivity declares its surface view")
+                    .l()
+                    .expect("GameActivity owns an input-enabled surface view");
+                let requests = || Requests(self.assist.clone(), self.android.create_waker());
+                Ok(InjectingAdapter::new(env, &view, requests(), requests()))
+            },
+        )
+        .expect("the android_main thread attaches to the Java VM")
     }
 
     fn detach(&mut self) {
