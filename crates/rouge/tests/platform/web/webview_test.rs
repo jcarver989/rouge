@@ -7,6 +7,7 @@ use rouge::webview::{
     SystemEngine, WebContent, WebEngine, WebViewEvents, WebViewOptions, web_page, web_view,
 };
 use rouge::{App, WindowOptions};
+use std::cell::Cell;
 use support::{click, container, document, drawn, next_frame, until};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -109,5 +110,45 @@ fn an_iframe_shows_the_page_without_its_content_script() -> Result<(), JsValue> 
     assert!(!page.has_content_script());
     drop(page);
     host.remove();
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn sandbox_messages_use_a_private_port_across_reloads() -> Result<(), JsValue> {
+    let document = document()?;
+    let host = container(&document, "sandbox-host")?;
+    let script = "rouge.onmessage = text => rouge.post(document.compatMode + '/' + text); rouge.post('ready');";
+    let html = r#"<!doctype html><script>
+        parent.postMessage('forged', '*');
+        parent.postMessage('wrong-ticket', '*', [new MessageChannel().port2]);
+        if (typeof rouge !== 'undefined') rouge.post('forged');
+    </script>"#;
+    let preview = move || {
+        let page = WebViewOptions::default()
+            .content_script(script)
+            .allow_sandbox_fallback()
+            .open(WebContent::html(html));
+        let reloaded = Cell::new(false);
+        page.on_message(move |text: String| {
+            assert!(page.state().get().sandbox_connected && !page.has_content_script());
+            match text.as_str() {
+                "ready" => page.post_message(if reloaded.get() { "again" } else { "first" }),
+                "CSS1Compat/first" => {
+                    reloaded.set(true);
+                    page.reload();
+                }
+                _ => {
+                    assert_eq!(text, "CSS1Compat/again");
+                    window_handle().set_title(text);
+                }
+            }
+        });
+        view! { <web_view page interactive=true size_full/> }
+    };
+    App::new()
+        .window(WindowOptions::default().canvas("sandbox-host"), preview)
+        .run()
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    drawn(&document, &host, "CSS1Compat/again").await?;
     Ok(())
 }

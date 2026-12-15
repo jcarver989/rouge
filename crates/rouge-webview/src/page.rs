@@ -18,6 +18,7 @@ pub struct PageState {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub failure: Option<String>,
+    pub sandbox_connected: bool,
 }
 
 impl PageState {
@@ -29,6 +30,7 @@ impl PageState {
                     self.failure = None;
                 }
             }
+            WebViewEvent::SandboxConnected(connected) => self.sandbox_connected = connected,
             WebViewEvent::Progress(progress) => self.progress = progress,
             WebViewEvent::Url(url) => self.url = url,
             WebViewEvent::Title(title) => self.title = title,

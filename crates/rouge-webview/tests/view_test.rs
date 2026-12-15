@@ -449,6 +449,7 @@ fn the_page_reports_what_it_does() -> TestResult {
         can_go_back: true,
         can_go_forward: false,
         failure: None,
+        sandbox_connected: false,
     };
     assert_eq!(page.state().get(), loading);
     engine.emit(0, WebViewEvent::Failed("offline".into()));

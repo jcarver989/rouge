@@ -9,9 +9,15 @@ use std::sync::Arc;
 pub struct WebViewOptions {
     pub inspectable: bool,
     pub content_script: Option<String>,
+    pub allow_sandbox_fallback: bool,
 }
 
 impl WebViewOptions {
+    pub fn allow_sandbox_fallback(mut self) -> Self {
+        self.allow_sandbox_fallback = true;
+        self
+    }
+
     pub fn content_script(mut self, source: impl Into<String>) -> Self {
         self.content_script = Some(source.into());
         self
@@ -153,6 +159,7 @@ pub enum WebViewEvent {
     Failed(String),
     Message(String),
     ScriptMessage(String),
+    SandboxConnected(bool),
 }
 
 #[derive(Clone)]

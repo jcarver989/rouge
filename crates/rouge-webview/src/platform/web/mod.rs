@@ -9,6 +9,7 @@ use gloo_events::EventListener;
 use js_sys::JSON;
 use std::cell::Cell;
 use std::rc::Rc;
+use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Event, HtmlCanvasElement, HtmlElement, HtmlIFrameElement, MessageEvent, Window};
 
@@ -18,13 +19,23 @@ const FRAME_STYLE: &str =
 const SANDBOX: &str = "allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 const RELAYOUT_EVENTS: [&str; 2] = ["resize", "scroll"];
 
+#[wasm_bindgen(module = "/src/platform/web/sandbox.js")]
+extern "C" {
+    fn sandbox(frame: &HtmlIFrameElement, html: &str, script: &str) -> String;
+    fn disconnect(frame: &HtmlIFrameElement);
+    fn post(frame: &HtmlIFrameElement, text: &str);
+}
+
 impl WebEngine for SystemEngine<HtmlCanvasElement> {
     fn open(
         &self,
-        _options: WebViewOptions,
+        options: WebViewOptions,
         events: WebViewEvents,
     ) -> Result<Box<dyn EnginePage>, WebViewError> {
-        Page::open(&self.0, events)
+        let script = options
+            .content_script
+            .filter(|_| options.allow_sandbox_fallback);
+        Page::open(&self.0, script, events)
             .map(|page| Box::new(page) as Box<dyn EnginePage>)
             .map_err(|error| WebViewError::Create(format!("{error:?}")))
     }
@@ -35,6 +46,7 @@ struct Dom {
     container: HtmlElement,
     frame: HtmlIFrameElement,
     placement: Cell<Placement>,
+    connected: Cell<bool>,
 }
 
 impl Dom {
@@ -86,11 +98,16 @@ struct Page {
     dom: Rc<Dom>,
     events: WebViewEvents,
     content: Option<WebContent>,
+    script: Option<String>,
     _listeners: Vec<EventListener>,
 }
 
 impl Page {
-    fn open(canvas: &HtmlCanvasElement, events: WebViewEvents) -> Result<Self, JsValue> {
+    fn open(
+        canvas: &HtmlCanvasElement,
+        script: Option<String>,
+        events: WebViewEvents,
+    ) -> Result<Self, JsValue> {
         let window = web_sys::window().ok_or("no window")?;
         let document = window.document().ok_or("no document")?;
         let container: HtmlElement = document.create_element("div")?.dyn_into()?;
@@ -107,6 +124,7 @@ impl Page {
             container,
             frame,
             placement: Cell::new(Placement::default()),
+            connected: Cell::new(false),
         });
         let mut listeners: Vec<EventListener> = RELAYOUT_EVENTS
             .into_iter()
@@ -116,27 +134,47 @@ impl Page {
             })
             .collect();
         let loaded = events.clone();
+        let target = dom.clone();
         listeners.push(EventListener::new(&dom.frame, "load", move |_| {
+            if target.connected.take() {
+                loaded.send(WebViewEvent::SandboxConnected(false));
+            }
             loaded.send(WebViewEvent::Progress(1.0));
             loaded.send(WebViewEvent::Loading(false));
         }));
         let (messages, source) = (events.clone(), dom.clone());
-        listeners.push(EventListener::new(&window, "message", move |event| {
-            if let Some(text) = message_from(&source.frame, event) {
-                messages.send(WebViewEvent::Message(text));
-            }
-        }));
+        if script.is_some() {
+            listeners.push(EventListener::new(&dom.frame, "message", move |event| {
+                if let Some(text) = event
+                    .dyn_ref::<MessageEvent>()
+                    .and_then(|event| event.data().as_string())
+                {
+                    if !source.connected.replace(true) {
+                        messages.send(WebViewEvent::SandboxConnected(true));
+                    }
+                    messages.send(WebViewEvent::Message(text));
+                }
+            }));
+        } else {
+            listeners.push(EventListener::new(&window, "message", move |event| {
+                if let Some(text) = message_from(&source.frame, event) {
+                    messages.send(WebViewEvent::Message(text));
+                }
+            }));
+        }
         host.append_child(&dom.container)?;
         Ok(Page {
             dom,
             events,
             content: None,
+            script,
             _listeners: listeners,
         })
     }
 
     fn show(&self, content: &WebContent) {
         let frame = &self.dom.frame;
+        disconnect(frame);
         self.events.send(WebViewEvent::Progress(0.0));
         self.events.send(WebViewEvent::Loading(true));
         match content {
@@ -149,7 +187,11 @@ impl Page {
             WebContent::Html { html, base_url } => {
                 let _ = frame.remove_attribute("src");
                 let _ = frame.set_attribute("sandbox", SANDBOX);
-                frame.set_srcdoc(&document(html, base_url.as_deref()));
+                let mut html = document(html, base_url.as_deref());
+                if let Some(script) = &self.script {
+                    html = sandbox(frame, &html, script);
+                }
+                frame.set_srcdoc(&html);
                 self.events
                     .send(WebViewEvent::Url(base_url.clone().unwrap_or_default()));
             }
@@ -190,6 +232,7 @@ impl EnginePage for Page {
                     self.show(content);
                 }
             }
+            PageCommand::Post(message) if self.script.is_some() => post(&self.dom.frame, &message),
             PageCommand::Post(message) => {
                 if let Some(window) = self.dom.frame.content_window() {
                     let _ = Window::post_message(&window, &JsValue::from_str(&message), "*");
@@ -205,6 +248,7 @@ impl EnginePage for Page {
 
 impl Drop for Page {
     fn drop(&mut self) {
+        disconnect(&self.dom.frame);
         self.dom.container.remove();
     }
 }

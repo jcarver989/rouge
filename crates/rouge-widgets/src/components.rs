@@ -824,7 +824,7 @@ impl View for Segment {
             <div relative h=24.0 flex items_center justify_center gap=Space::X1 px=padding rounded=tokens::Radius::Inner
                  text_color=Ink::Secondary>
                 {icon}
-                {caption.map(|caption| view! { <text small>{caption}</text> })}
+                {caption.map(|caption| view! { <text small truncate>{caption}</text> })}
                 {detail}
                 {badge}
             </div>
