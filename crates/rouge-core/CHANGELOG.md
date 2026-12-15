@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.21.0...rouge-core-v0.22.0) - 2026-12-15
+
+### Added
+
+- make sleep follow the TestUi clock by default ([#340](https://github.com/jcarver989/rouge/pull/340))
+
+### Fixed
+
+- allow typing in web modals while blocking shortcuts behind them ([#334](https://github.com/jcarver989/rouge/pull/334))
+- keep the picker highlight within one row under rapid arrow keys ([#319](https://github.com/jcarver989/rouge/pull/319))
+- close the gap between the composer and the keyboard on mobile web ([#327](https://github.com/jcarver989/rouge/pull/327))
+- keep browser back and forward inside the web app ([#328](https://github.com/jcarver989/rouge/pull/328))
+- stop channel chat panning sideways on phones ([#329](https://github.com/jcarver989/rouge/pull/329))
+
+### Other
+
+- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+
 ## [0.21.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.20.1...rouge-core-v0.21.0) - 2026-12-12
 
 ### Added

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.17.0...rouge-widgets-v0.17.1) - 2026-12-15
+
+### Added
+
+- make sleep follow the TestUi clock by default ([#340](https://github.com/jcarver989/rouge/pull/340))
+
+### Fixed
+
+- keep the sidebar's columns filled and give unused columns to the conversation ([#364](https://github.com/jcarver989/rouge/pull/364))
+- allow typing in web modals while blocking shortcuts behind them ([#334](https://github.com/jcarver989/rouge/pull/334))
+- stop channel chat panning sideways on phones ([#329](https://github.com/jcarver989/rouge/pull/329))
+
+### Other
+
+- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+
 ## [0.17.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.2...rouge-widgets-v0.17.0) - 2026-12-12
 
 ### Added
