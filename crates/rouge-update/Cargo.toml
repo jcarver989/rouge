@@ -22,7 +22,7 @@ semver = { version = "1", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
-ssh-key = { version = "0.6", default-features = false, features = ["std"] }
+ssh-key = { version = "0.7", default-features = false, features = ["std"] }
 thiserror.workspace = true
 url = "2"
 
