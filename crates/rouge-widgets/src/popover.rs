@@ -9,8 +9,8 @@ use rouge_core::component;
 use rouge_core::view;
 use rouge_core::{
     Anchor, AnyView, BuildCx, Chord, Container, DelegateStyle, Div, IntoChord, IntoProp, Key,
-    Placed, Placement, Point, PointerEvent, Pose, Prop, Rect, Size, Styled, Theme, View, anchor,
-    div, dynamic, key_convention, occlusions, overlay, scroll, show, text,
+    Placed, Placement, Point, PointerEvent, Pose, Prop, Rect, Size, Styled, View, anchor, div,
+    dynamic, key_convention, occlusions, overlay, scroll, show, text,
 };
 use rouge_reactive::{Signal, Task, effect, memo, on_cleanup, signal, sleep, spawn, untrack};
 use std::cell::Cell;
@@ -19,7 +19,6 @@ use std::time::Duration;
 
 const GAP: f32 = 4.0;
 
-const INVERTED_ALPHA: f32 = 0.9;
 pub(crate) const POPPED: Pose = Pose::new().opacity(0.0).scale(POP_SCALE);
 pub(crate) const FADED: Pose = Pose::new().opacity(0.0);
 
@@ -349,7 +348,6 @@ impl View for Tooltip {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (label, delay, anchor) = (self.label, self.delay, self.anchor);
         let (shortcut, content) = (self.shortcut, self.content);
-        let theme = Theme::current();
         let open = signal(false);
         let pending = Rc::new(Cell::new(None::<Task>));
         on_cleanup({
@@ -366,24 +364,20 @@ impl View for Tooltip {
                 let keys = shortcut
                     .as_ref()
                     .map(|chord| view! { <kbd>{chord.display(key_convention())}</kbd> });
-                let bubble = view! {
-                    <div pass_through flex items_center gap=Space::X2 px=Space::X2 py=Space::X1/>
+                let body = match content.as_ref() {
+                    Some(content) => content(),
+                    None => view! {
+                        <text label color=Ink::Text no_wrap>{label.clone()}</text>
+                    }
+                    .into_any(),
                 };
-                let bubble = if let Some(content) = content.as_ref() {
-                    bubble
-                        .material(Material::SeaGlass)
-                        .rounded(Radius::Control)
-                        .child(content())
-                } else {
-                    bubble
-                        .rounded(Radius::Control)
-                        .bg(move || theme.get().text.with_alpha(INVERTED_ALPHA))
-                        .child(view! {
-                            <text label color=Ink::Text no_wrap>{label.clone()}</text>
-                        })
+                view! {
+                    <div pass_through flex items_center gap=Space::X2 px=Space::X2 py=Space::X1
+                         material=Material::SeaGlass rounded=Radius::Control overflow_hidden>
+                        {body}
+                        {keys}
+                    </div>
                 }
-                .child(keys);
-                bubble.overflow_hidden()
             },
         );
         self.root
