@@ -1661,6 +1661,27 @@ fn scrolling_swaps_rows_in_and_out_in_the_same_frame_and_otherwise_does_no_layou
 }
 
 #[rouge_core::test]
+fn a_list_can_open_partway_through_a_row_taller_than_its_estimate() {
+    let handle = virtual_list_handle();
+    let following = signal(false);
+    handle.scroll_to_row_offset(50, 240.0);
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
+        virtual_list(
+            || 100,
+            20.0,
+            |index| div().h(if index == 50 { 400.0 } else { 20.0 }),
+        )
+        .measure_rows()
+        .handle(handle)
+        .follow_end(following)
+        .size_full()
+    });
+    ui.advance(0.0);
+    assert_eq!(handle.row_offset(), Some((50, 240.0)));
+    assert!(!following.get());
+}
+
+#[rouge_core::test]
 fn a_following_list_sticks_to_its_end_until_scrolled_up_and_resumes_at_the_bottom() {
     let (count, following) = (signal(20_usize), signal(true));
     let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {

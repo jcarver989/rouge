@@ -230,7 +230,7 @@ struct Attached {
 struct RowRequest {
     index: usize,
     align: Align,
-    top_inset: f32,
+    offset: f32,
 }
 
 #[track_caller]
@@ -245,18 +245,30 @@ pub fn virtual_list_handle() -> VirtualListHandle {
 
 impl VirtualListHandle {
     pub fn scroll_to_row(self, index: usize, align: Align) {
-        self.request.set(Some(RowRequest {
-            index,
-            align,
-            top_inset: 0.0,
-        }));
+        self.request_row(index, align, 0.0);
+    }
+
+    pub fn scroll_to_row_offset(self, index: usize, offset: f32) {
+        self.request_row(index, Align::Top, offset);
+    }
+
+    pub fn row_offset(self) -> Option<(usize, f32)> {
+        let y = self.scroll.offset().y;
+        self.rows(|rows| {
+            let index = rows.item_at(y);
+            (index < rows.count()).then(|| (index, y - rows.top(index)))
+        })?
     }
 
     pub fn reveal_row(self, index: usize, top_inset: f32) {
+        self.request_row(index, Align::Visible, top_inset);
+    }
+
+    fn request_row(self, index: usize, align: Align, offset: f32) {
         self.request.set(Some(RowRequest {
             index,
-            align: Align::Visible,
-            top_inset,
+            align,
+            offset,
         }));
     }
 
@@ -611,7 +623,7 @@ fn follow_end(handle: VirtualListHandle, count: Memo<usize>, following: Signal<b
                 true
             } else if grew || follow != followed {
                 follow
-            } else if offset.y >= bottom {
+            } else if extent.viewport.height > 0.0 && offset.y >= bottom {
                 true
             } else {
                 follow && offset.y >= previous.y - FOLLOW_SLOP
@@ -655,7 +667,7 @@ fn attach<T: VirtualSource>(
         let Some(RowRequest {
             index,
             align,
-            top_inset,
+            offset,
         }) = handle.request.get()
         else {
             return;
@@ -677,9 +689,9 @@ fn attach<T: VirtualSource>(
             } else {
                 rows.top(index + 1)
             };
-            let visible_top = current.y + top_inset.clamp(0.0, (viewport.height - 1.0).max(0.0));
+            let visible_top = current.y + offset.clamp(0.0, (viewport.height - 1.0).max(0.0));
             let y = match align {
-                Align::Top => top,
+                Align::Top => top + offset.clamp(0.0, bottom - top),
                 Align::Center => (top + bottom - viewport.height) / 2.0,
                 Align::Bottom => bottom - viewport.height,
                 Align::Visible if top < visible_top && bottom >= current.y + viewport.height => {
