@@ -1,7 +1,7 @@
 use rouge_core::testing::{TestResult, TestUi};
 use rouge_core::text::{
-    Font, GlyphImage, Granularity, HINTED_BELOW_SCALE, Movement, SUBPIXEL_BUCKETS, Script,
-    SpanStyle, TextLayout, TextStyle, TextSystem, TextWrap, WrapIndent, byte_offset, utf16_offset,
+    Font, GlyphImage, Granularity, Movement, SUBPIXEL_BUCKETS, Script, SpanStyle, TextLayout,
+    TextStyle, TextSystem, TextWrap, WrapIndent, byte_offset, utf16_offset,
 };
 use rouge_core::{
     Canvas, Color, ImageFormat, Point, Styled, TextAlign, TextRun, canvas, div, editable,
@@ -126,7 +126,7 @@ fn subpixel_snapping_rolls_over() {
 }
 
 #[test]
-fn glyphs_below_twice_device_scale_snap_their_bars_to_whole_pixels() {
+fn glyphs_snap_their_bars_to_whole_pixels_only_up_to_unit_scale() {
     let mut text = TextSystem::with_system_fonts(false);
     text.add_font(INTER);
     let mut solid = |size: f32, scale: f32| {
@@ -138,7 +138,6 @@ fn glyphs_below_twice_device_scale_snap_their_bars_to_whole_pixels() {
         let mut solid = 0;
         layout.for_each_glyph(|glyph| {
             let (key, _, _) = glyph.snap((0.0, 0.0), scale);
-            assert_eq!(key.hinted, scale < HINTED_BELOW_SCALE);
             if let Some(GlyphImage { image, .. }) = text.rasterize(&glyph, &key) {
                 solid += image.pixels().iter().filter(|a| **a >= 250).count();
             }
@@ -147,6 +146,7 @@ fn glyphs_below_twice_device_scale_snap_their_bars_to_whole_pixels() {
     };
     let hinted = solid(13.0, 1.0);
     let unhinted = solid(6.5, 2.0);
+    assert_eq!(solid(10.4, 1.25), unhinted);
     assert!(
         hinted > unhinted,
         "13ppem R has {hinted} solid pixels hinted and {unhinted} unhinted"

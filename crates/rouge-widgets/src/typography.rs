@@ -12,7 +12,7 @@ pub const TITLE: Typography = preset(UI_FONT, 14.0, 20.0, 600.0);
 pub const HEADING: Typography = preset(UI_FONT, 17.0, 24.0, 600.0);
 pub const DISPLAY: Typography = preset(DISPLAY_FONT, 28.0, 36.0, 600.0);
 pub const CODE: Typography = preset(CODE_FONT, 12.0, 20.0, 400.0);
-pub const READING: Typography = preset(UI_FONT, 15.0, 24.0, 400.0);
+pub const READING: Typography = preset(UI_FONT, 16.0, 24.0, 400.0);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TypeScale {

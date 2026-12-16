@@ -24,7 +24,6 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 
 pub const SUBPIXEL_BUCKETS: u8 = 4;
-pub const HINTED_BELOW_SCALE: f32 = 2.0;
 const GENERATION_LIMIT: usize = 4096;
 const WIDTHS_PER_TEXT: usize = 4;
 const SPACER: &str = "\u{2007}";
@@ -168,7 +167,7 @@ impl PositionedGlyph<'_> {
             glyph_id: self.glyph_id,
             size_bits: (self.font_size * scale).to_bits(),
             subpixel,
-            hinted: scale < HINTED_BELOW_SCALE,
+            hinted: scale <= 1.0,
             variation: self.variation,
         };
         (key, px as i32, y.round() as i32)
