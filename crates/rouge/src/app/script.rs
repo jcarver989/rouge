@@ -1,7 +1,7 @@
 use super::{App, AppError};
 #[cfg(feature = "notifications")]
 use crate::notification::{MemoryNotifier, provide_notifier};
-use crate::platform::{default_menus, window_root};
+use crate::platform::{default_menus, system_locale, window_root};
 use rouge_core::testing::{TestUiBuilder, Transcript};
 use rouge_reactive::Runtime;
 #[cfg(feature = "tokio-rt")]
@@ -44,6 +44,7 @@ impl App {
         let title = options.title;
         let mut ui = TestUiBuilder::default()
             .size(options.size.width, options.size.height)
+            .locale(system_locale())
             .system_fonts(false)
             .fonts(standalone_fonts())
             .fonts(take(&mut self.fonts))

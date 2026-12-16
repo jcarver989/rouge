@@ -56,6 +56,7 @@ pub mod prelude {
         scroll_handle, show, surface, switch, text, use_binding, view, virtual_items, virtual_list,
         virtual_list_handle, virtual_row_index, window_focused, window_handle, window_size, zoom,
     };
+    pub use rouge_core::{Locale, TimeFormat, locale};
     #[cfg(not(target_arch = "wasm32"))]
     pub use rouge_reactive::spawn_blocking;
     pub use rouge_reactive::{

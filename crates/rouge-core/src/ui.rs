@@ -12,6 +12,7 @@ use crate::explain::{Explanation, PatchEvent};
 use crate::file::IncomingFile;
 use crate::inspect::{Input, Journal, Session, Snapshot, Target};
 use crate::keymap::Keymap;
+use crate::locale::Locale;
 use crate::motion::{Clock, UiContext};
 use crate::occlusion::Occlusions;
 use crate::outline::Outline;
@@ -224,6 +225,7 @@ impl Ui {
                     appearance: signal(appearance),
                     appearance_mode: signal(AppearanceMode::System),
                     scheme: signal(Scheme::default()),
+                    locale: signal(Locale::default()),
                     focused: signal(true),
                     size: size.read_only(),
                     scope,
@@ -577,6 +579,10 @@ impl Ui {
 
     pub fn set_route(&mut self, route: impl Into<String>) {
         self.window_handle.route.set_if_changed(route.into());
+    }
+
+    pub fn set_locale(&mut self, locale: impl Into<Locale>) {
+        self.window_handle.set_locale(locale);
     }
 
     pub fn set_focused(&mut self, focused: bool) {

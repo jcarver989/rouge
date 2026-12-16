@@ -7,7 +7,10 @@ use crate::changes::Tracked;
 #[cfg(devtools)]
 use crate::devtools::Devtools;
 use crate::driver::{Compositing, Driver, Setup, connect};
-use crate::platform::{Current, Platform, PrimaryTouch, default_menus, web_engine, window_root};
+use crate::platform::{
+    Current, Platform, PrimaryTouch, default_menus, locale::refresh_on_focus, web_engine,
+    window_root,
+};
 use crate::profile::{ProfileSettings, trace};
 use accesskit_winit::{Adapter, WindowEvent as AccessEvent};
 use pollster::block_on;
@@ -186,16 +189,15 @@ impl Runner {
         let monitor = monitor_interval(&window);
         let interval = monitor.unwrap_or(Duration::from_secs_f64(1.0 / 60.0));
         let text_scale = self.platform.text_scale(&window);
+        let (appearance, locale) = self.platform.system_settings();
         let setup = Setup {
             pixels: (physical.width, physical.height),
             scale: (window.scale_factor() * text_scale) as f32,
             interval,
             pacing: Pacing::Compositor,
             epoch: compositor.epoch,
-            appearance: self
-                .platform
-                .system_appearance()
-                .unwrap_or_else(|| Current::appearance(&window)),
+            appearance: appearance.unwrap_or_else(|| Current::appearance(&window)),
+            locale,
             input: if Current::MOBILE {
                 InputKind::Touch
             } else {
@@ -411,8 +413,12 @@ impl ApplicationHandler<UserEvent> for Runner {
                     Current::surface_size(&state.window),
                     state.window.scale_factor(),
                 );
-                if let Some(appearance) = self.platform.system_appearance() {
-                    state.driver.borrow_mut().ui().set_appearance(appearance);
+                let mut driver = state.driver.borrow_mut();
+                let ui = driver.ui();
+                let (appearance, locale) = self.platform.system_settings();
+                ui.set_locale(locale);
+                if let Some(appearance) = appearance {
+                    ui.set_appearance(appearance);
                 }
             }
         }
@@ -571,7 +577,12 @@ impl WindowState {
         let ui = driver.ui();
         match event {
             WindowEvent::ThemeChanged(theme) => ui.set_appearance(appearance(Some(theme))),
-            WindowEvent::Focused(focused) => ui.set_focused(focused),
+            WindowEvent::Focused(focused) => {
+                if focused {
+                    refresh_on_focus(ui);
+                }
+                ui.set_focused(focused);
+            }
             WindowEvent::HoveredFile(path) => {
                 drag(&self.window, ui, FileDropPhase::Hover, path);
             }

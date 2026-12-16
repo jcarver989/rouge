@@ -10,8 +10,8 @@ use rouge_core::access::TreeUpdate;
 use rouge_core::text::TextSystem;
 use rouge_core::{
     AnyView, Appearance, Clipboard, Commit, CompositorActor, CompositorEvent, Credit, Events, Font,
-    InputKind, KeyConvention, Mailbox, Menu, Message, Pacing, Ui, Wake, WindowCommand,
-    WindowConfig, WindowId, mailbox,
+    InputKind, KeyConvention, Locale, Mailbox, Menu, Message, Pacing, Ui, Wake, WindowCommand,
+    WindowConfig, WindowId, mailbox, window_handle,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use rouge_core::{ThreadError, spawn};
@@ -63,6 +63,7 @@ pub(crate) struct Setup<'a> {
     pub(crate) pacing: Pacing,
     pub(crate) epoch: Instant,
     pub(crate) appearance: Appearance,
+    pub(crate) locale: Locale,
     pub(crate) input: InputKind,
     pub(crate) convention: KeyConvention,
     pub(crate) menus: &'a [Menu],
@@ -243,6 +244,7 @@ impl Driver {
             pacing,
             epoch,
             appearance,
+            locale,
             input,
             convention,
             menus,
@@ -258,6 +260,7 @@ impl Driver {
         #[cfg(devtools)]
         let shown = overlay.clone();
         let root = move || {
+            window_handle().set_locale(locale);
             let root = if proof {
                 with_proof_mark(root())
             } else {

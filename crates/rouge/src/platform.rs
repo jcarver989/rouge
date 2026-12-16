@@ -1,3 +1,6 @@
+mod locale;
+pub(crate) use locale::system_locale;
+
 cfg_select! {
     target_arch = "wasm32" => {
         pub mod web;

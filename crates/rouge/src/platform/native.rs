@@ -8,12 +8,12 @@ mod runner;
 
 pub(crate) use runner::run;
 
-use super::{LINE_SCROLL, Platform, css_cursor};
+use super::{LINE_SCROLL, Platform, css_cursor, system_locale};
 use crate::app::{AppError, Identity};
 use crate::changes::TextInput;
 use crate::driver::Driver;
 use rouge_core::{
-    Appearance, Clipboard, Cursor, Key, Menu, Modifiers, PointerButton, ResizeEdge,
+    Appearance, Clipboard, Cursor, Key, Locale, Menu, Modifiers, PointerButton, ResizeEdge,
     TouchPhase as UiTouchPhase, Ui, WindowCommand,
 };
 use rouge_render::{Color, Edges, Point, Presenter, Size};
@@ -105,8 +105,8 @@ pub(crate) trait WinitPlatform: Platform + Sized {
         1.0
     }
 
-    fn system_appearance(&self) -> Option<Appearance> {
-        None
+    fn system_settings(&self) -> (Option<Appearance>, Locale) {
+        (None, system_locale())
     }
 
     fn poll_settings(&mut self) -> bool {

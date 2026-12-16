@@ -5,7 +5,10 @@ use super::trace::PerformanceLayer;
 use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::changes::{TextInput, Tracked};
 use crate::driver::{Compositing, Driver, Setup, connect};
-use crate::platform::{LINE_SCROLL, css_cursor, default_menus, warn, web_engine, window_root};
+use crate::platform::{
+    LINE_SCROLL, css_cursor, default_menus, locale::refresh_on_focus, system_locale, warn,
+    web_engine, window_root,
+};
 use crate::profile::{ProfileSettings, subscribe};
 use js_sys::{Array, Error as JsError, Function, Reflect};
 use rouge_core::{
@@ -96,6 +99,7 @@ const PAGE_EVENTS: &[&str] = &[
     "resize",
     "scroll",
     "focus",
+    "languagechange",
     "blur",
     "hashchange",
     "popstate",
@@ -563,6 +567,7 @@ impl Host {
                 pacing: Pacing::Host,
                 epoch: compositor.epoch,
                 appearance: appearance(&window),
+                locale: system_locale(),
                 input: input_kind(&window),
                 convention: convention(&window),
                 menus,
@@ -911,7 +916,11 @@ impl Host {
             }
             (Source::Viewport, _) => self.inset(state),
             (Source::Coarse, _) => state.driver.ui().set_input(input_kind(&self.window)),
-            (Source::Page, "focus") => state.driver.ui().set_focused(true),
+            (Source::Page, "focus") => {
+                refresh_on_focus(state.driver.ui());
+                state.driver.ui().set_focused(true);
+            }
+            (Source::Page, "languagechange") => state.driver.ui().set_locale(system_locale()),
             (Source::Page, "blur") if !self.document.has_focus().unwrap_or(false) => {
                 self.blur(state);
             }

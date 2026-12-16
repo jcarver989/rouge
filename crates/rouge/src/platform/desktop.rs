@@ -1,7 +1,7 @@
 use super::Platform;
 use super::native::clipboard::DesktopClipboard;
 #[cfg(target_os = "linux")]
-use super::native::desktop_entry;
+use super::{locale::desktop_locale, native::desktop_entry};
 #[cfg(target_os = "linux")]
 use super::native::portal::Portal;
 use super::native::{UserEvent, WinitInput, WinitPlatform, run};
@@ -11,7 +11,7 @@ use crate::app::{App, AppError};
 use image::imageops::FilterType;
 use image::{ImageFormat, load_from_memory_with_format};
 #[cfg(target_os = "linux")]
-use rouge_core::Appearance;
+use rouge_core::{Appearance, Locale};
 use rouge_core::{Clipboard, Menu};
 #[cfg(feature = "persist")]
 use std::env::{home_dir, var_os};
@@ -95,8 +95,9 @@ impl WinitPlatform for Desktop {
     }
 
     #[cfg(target_os = "linux")]
-    fn system_appearance(&self) -> Option<Appearance> {
-        self.portal.settings().appearance
+    fn system_settings(&self) -> (Option<Appearance>, Locale) {
+        let settings = self.portal.settings();
+        (settings.appearance, desktop_locale(settings.time_format))
     }
 
     #[cfg(target_os = "linux")]

@@ -1,4 +1,5 @@
 use crate::event::{Chord, IntoChord, Key, KeyEvent, Modifiers};
+use crate::locale::Locale;
 use crate::path::Path;
 use crate::tree::edit::EditOp;
 use crate::ui::Ui;
@@ -276,6 +277,7 @@ pub struct WindowHandle {
     pub(crate) appearance: Signal<Appearance>,
     pub(crate) appearance_mode: Signal<AppearanceMode>,
     pub(crate) scheme: Signal<Scheme>,
+    pub(crate) locale: Signal<Locale>,
     pub(crate) focused: Signal<bool>,
     pub(crate) size: ReadSignal<Size>,
     pub(crate) scope: Scope,
@@ -341,6 +343,12 @@ impl WindowHandle {
 
     pub fn title(self) -> ReadSignal<String> {
         self.title.read_only()
+    }
+
+    pub fn set_locale(self, locale: impl Into<Locale>) {
+        if self.locale.is_alive() {
+            self.locale.set(locale.into());
+        }
     }
 
     pub fn set_title(self, title: impl Into<String>) {

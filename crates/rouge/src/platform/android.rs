@@ -334,7 +334,9 @@ fn insets() -> Option<Insets> {
 }
 
 #[allow(unsafe_code)]
-fn java<T>(call: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> JniResult<T>) -> JniResult<T> {
+pub(super) fn java<T>(
+    call: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> JniResult<T>,
+) -> JniResult<T> {
     let app = APP.get().ok_or(JniError::UninitializedJavaVM)?;
     let raw: jobject = app.activity_as_ptr().cast();
     JavaVM::singleton()?.attach_current_thread(|env| {

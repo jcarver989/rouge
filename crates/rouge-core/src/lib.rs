@@ -17,6 +17,7 @@ mod image;
 pub mod inspect;
 mod keymap;
 mod length;
+mod locale;
 mod motion;
 mod occlusion;
 mod outline;
@@ -73,6 +74,7 @@ pub use image::{
 };
 pub use keymap::use_binding;
 pub use length::{Length, auto, pct, px};
+pub use locale::{Locale, TimeFormat, locale};
 pub use motion::{Animation, Completion, MappedMotion, Motion, MotionProp, motion};
 pub use occlusion::{occlude, occlusions};
 pub use outline::{Outline, OutlineDiff, OutlineNode};
