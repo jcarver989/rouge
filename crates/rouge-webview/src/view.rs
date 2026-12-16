@@ -105,6 +105,9 @@ impl View for WebView {
         page.attach(self.exclusive.map(|group| group.0), move || {
             let opacity = self.page_opacity.get().clamp(0.0, 1.0);
             let region = region.paint_region();
+            if region.behind_modal() {
+                return (Placement::default(), Rect::ZERO);
+            }
             let mut placement = Placement::from_region(
                 &region,
                 window_zoom.get(),

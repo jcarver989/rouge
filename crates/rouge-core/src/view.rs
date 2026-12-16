@@ -11,6 +11,7 @@ use crate::event::{
 };
 use crate::focus::FocusHandle;
 use crate::motion::{Motion, MotionOp, UiContext};
+use crate::occlusion::modal_anchor;
 use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
 use crate::style::{Declaration, DelegateStyle, StyleDelta, StyleState, Styled};
@@ -869,6 +870,9 @@ impl View for Div {
 
 impl Div {
     pub(crate) fn mount(mut self, cx: &mut BuildCx<'_>) -> ElementId {
+        if self.spec.flags.modal_focus_scope {
+            self = self.anchor(modal_anchor());
+        }
         let inherited = cx.theme.map(|(theme, _)| theme);
         let theme = cx.current_theme();
         if let Some(theme) = theme.filter(|theme| Some(*theme) != inherited) {
