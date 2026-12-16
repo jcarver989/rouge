@@ -5,18 +5,21 @@ use rouge_core::text::{SpanStyle, TextLayout, TextStyle, TextSystem};
 use rouge_core::{Styled, div, text};
 use rouge_theme::UiPalette;
 #[cfg(feature = "emoji-font")]
-use rouge_widgets::CODE_FONT;
-#[cfg(feature = "emoji-font")]
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{UI_FONT, bundled_fonts};
+use rouge_widgets::{CODE_FONT, UI_FONT, bundled_fonts};
 use std::fs::read;
 
-#[test]
-fn bundled_fonts_make_inter_the_default_family() {
-    let mut system = TextSystem::with_system_fonts(false);
+fn text_system(system_fonts: bool) -> TextSystem {
+    let mut system = TextSystem::with_system_fonts(system_fonts);
     for font in bundled_fonts() {
         system.add_font(font);
     }
+    system
+}
+
+#[test]
+fn bundled_fonts_make_inter_the_default_family() {
+    let mut system = text_system(false);
     let fallback = system.layout("Rouge", &TextStyle::default(), None);
     let inter = system.layout("Rouge", &family(UI_FONT), None);
     assert_eq!(glyphs(&fallback), glyphs(&inter));
@@ -24,11 +27,18 @@ fn bundled_fonts_make_inter_the_default_family() {
 }
 
 #[test]
-fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
-    let mut system = TextSystem::with_system_fonts(false);
-    for font in bundled_fonts() {
-        system.add_font(font);
+fn code_arrowheads_render_with_and_without_system_fonts() {
+    for system_fonts in [false, true] {
+        let mut system = text_system(system_fonts);
+        let arrows = glyphs(&system.layout("▲▶▼◀", &family(CODE_FONT), None));
+        assert_eq!(arrows.len(), 4);
+        assert!(arrows.iter().all(|(id, _)| *id != 0));
     }
+}
+
+#[test]
+fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
+    let mut system = text_system(false);
     for (weight, face) in [
         (400.0, "Italic"),
         (500.0, "MediumItalic"),

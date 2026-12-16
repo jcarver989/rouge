@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::iter::once;
 
 pub const UI_FONT: &str = "Inter";
-pub const CODE_FONT: &str = "Lilex";
+pub const CODE_FONT: &str = "Lilex, monospace, Inter";
 pub const DISPLAY_FONT: &str = "Inter Display";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
