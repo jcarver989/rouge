@@ -40,6 +40,7 @@ impl MentionSyntax for MentionLinks {
 pub struct RichText {
     schema: Arc<Schema>,
     mentions: Arc<dyn MentionSyntax>,
+    word_replacement: Option<fn(&str) -> Option<&'static str>>,
     pub bold: MarkId,
     pub italic: MarkId,
     pub strike: MarkId,
@@ -92,6 +93,7 @@ impl RichText {
         Self {
             schema: builder.build().expect("the rich text schema is valid"),
             mentions: Arc::new(MentionLinks),
+            word_replacement: None,
             bold,
             italic,
             strike,
@@ -108,6 +110,11 @@ impl RichText {
 
     pub fn mentions(mut self, mentions: impl MentionSyntax + 'static) -> Self {
         self.mentions = Arc::new(mentions);
+        self
+    }
+
+    pub fn word_replacement(mut self, lookup: fn(&str) -> Option<&'static str>) -> Self {
+        self.word_replacement = Some(lookup);
         self
     }
 
@@ -672,12 +679,46 @@ impl Filter for MarkdownRules {
             '\n' => self.leave_block(tx, typed.start),
             ' ' | '`' if self.start_block(tx, &typed)? => Ok(()),
             '*' | '_' | '~' | '`' => self.close_inline(tx, &typed, typed_char),
+            _ if !typed_char.is_whitespace() => self.replace_word(tx, typed.end),
             _ => Ok(()),
         }
     }
 }
 
 impl MarkdownRules {
+    fn replace_word(&self, tx: &mut Transaction, end: usize) -> Result<(), EditError> {
+        const MAX_WORD_BYTES: usize = 8;
+        let Some(lookup) = self.rich.word_replacement else {
+            return Ok(());
+        };
+        let doc = tx.doc();
+        let start = end.saturating_sub(MAX_WORD_BYTES + 1);
+        let prefix: String = doc.text_for_range(start..end).collect();
+        let Some(word) = prefix.split_whitespace().next_back() else {
+            return Ok(());
+        };
+        let Some(replacement) = lookup(word) else {
+            return Ok(());
+        };
+        let start = end - word.len();
+        let protected = [self.rich.code, self.rich.link];
+        let after = doc.text_for_range(end..end + 1).next().unwrap_or_default();
+        if word.len() > MAX_WORD_BYTES
+            || !after.trim().is_empty()
+            || doc.block_containing(start)?.kind() == self.rich.code_block
+            || doc
+                .marks(start..end)
+                .iter()
+                .any(|mark| protected.contains(&mark.value.kind))
+        {
+            return Ok(());
+        }
+        tx.checkpoint();
+        tx.replace(start..end, replacement)?;
+        tx.select(Selection::caret(start + replacement.len()));
+        Ok(())
+    }
+
     fn start_block(&self, tx: &mut Transaction, typed: &Range<usize>) -> Result<bool, EditError> {
         let block = tx.doc().block_containing(typed.start)?;
         let (id, kind, start) = (block.id(), block.kind(), block.range().start);

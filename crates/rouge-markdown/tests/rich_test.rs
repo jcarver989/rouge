@@ -147,6 +147,26 @@ fn closing_a_delimiter_outside_a_word_turns_the_markdown_into_a_mark() -> TestRe
 }
 
 #[test]
+fn typed_words_expand_only_at_boundaries_and_undo_restores_the_word() -> TestResult {
+    let rich = RichText::new().word_replacement(|word| (word == ":)").then_some("🙂"));
+    let mut scene = typing(&rich)?;
+    scene.type_text(":) café:) こんにちは\u{3000}:)")?;
+    assert_eq!(scene.text(), "🙂 café:) こんにちは\u{3000}🙂");
+    scene.undo();
+    assert_eq!(scene.text(), "🙂 café:) こんにちは\u{3000}:)");
+    scene.type_text("\n```:)")?;
+    assert!(scene.text().ends_with(":)"));
+
+    for markdown in ["a b", "`a  b`", "[a  b](https://example.com)"] {
+        let doc = rich.document(ReplicaId::new(1), markdown)?;
+        let mut scene = Peer::builder(doc).caret(2).filter(rich.rules()).build()?;
+        scene.type_text(":)")?;
+        assert!(scene.text().contains(":)"), "{markdown}");
+    }
+    Ok(())
+}
+
+#[test]
 fn line_prefixes_start_blocks_and_an_empty_line_leaves_them() -> TestResult {
     let rich = RichText::new();
     let cases = [
