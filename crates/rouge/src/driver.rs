@@ -1,7 +1,7 @@
 use crate::AppError;
 #[cfg(devtools)]
 use crate::devtools::Overlay;
-use crate::platform::warn;
+use crate::platform::{Current, Platform, warn};
 use crate::profile::{Profile, ProfileSettings};
 use crate::proof::with_proof_mark;
 #[cfg(devtools)]
@@ -281,6 +281,7 @@ impl Driver {
         for font in fonts {
             text.add_font(font.clone());
         }
+        Current::configure_text(&mut text);
         let mut ui = Ui::with_input(logical, input, convention, appearance, text, root);
         ui.set_epoch(epoch);
         ui.resize(pixels, scale);

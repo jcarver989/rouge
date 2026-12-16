@@ -1,4 +1,5 @@
 mod clipboard;
+mod emoji;
 pub(crate) mod files;
 mod host;
 mod trace;
@@ -12,6 +13,7 @@ use super::Platform;
 use crate::app::{App, AppError};
 use host::{mount, run};
 use rouge_core::Key;
+use rouge_core::text::TextSystem;
 #[cfg(feature = "open-url")]
 use std::io::Error as IoError;
 use thiserror::Error;
@@ -35,6 +37,10 @@ impl Platform for Web {
 
     fn run(app: App, _options: Self::Options) -> Result<(), AppError> {
         run(app)
+    }
+
+    fn configure_text(text: &mut TextSystem) {
+        emoji::install(text);
     }
 
     fn log(message: &str) {

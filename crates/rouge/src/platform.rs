@@ -48,6 +48,7 @@ mod touch;
 use crate::app::{App, AppError, RootFn};
 #[cfg(feature = "notifications")]
 use crate::notification::provide_system_notifier;
+use rouge_core::text::TextSystem;
 use rouge_core::{AnyView, Cursor, Menu, Styled, View, div, safe_area, window_handle};
 #[cfg(feature = "webview")]
 use rouge_webview::{SystemEngine, WebEngine, provide_web_engine};
@@ -76,6 +77,8 @@ pub(crate) trait Platform {
     const WINDOW_MENU: bool = false;
 
     fn run(app: App, options: Self::Options) -> Result<(), AppError>;
+
+    fn configure_text(_text: &mut TextSystem) {}
 
     fn log(message: &str) {
         eprintln!("{message}");

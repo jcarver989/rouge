@@ -1,5 +1,7 @@
 #![cfg(target_arch = "wasm32")]
 
+#[cfg(feature = "emoji-font")]
+use rouge::core::text::TextStyle;
 use rouge::core::text::TextSystem;
 use rouge::core::view;
 use rouge::core::{
@@ -8,6 +10,10 @@ use rouge::core::{
 };
 use rouge::platform::web::{css_cursor, dom_key};
 use rouge::reactive::Runtime;
+#[cfg(feature = "emoji-font")]
+use rouge::widgets::standalone_fonts;
+#[cfg(feature = "emoji-font")]
+use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -74,5 +80,39 @@ fn byte_backed_images_decode_without_a_native_worker() {
     assert_eq!(
         ui.bounds_at(Point::new(1.0, 0.5)),
         Some(Rect::new(0.0, 0.0, 2.0, 1.0))
+    );
+}
+
+#[cfg(feature = "emoji-font")]
+#[wasm_bindgen_test]
+fn canvas_receives_whole_emoji_and_can_decline_to_the_bundled_font() {
+    let mut text = TextSystem::with_system_fonts(false);
+    for font in standalone_fonts() {
+        text.add_font(font);
+    }
+    let message = "1 # ☀ ♥ ☀️ ❤️ 👩🏽‍💻 🇯🇵 1️⃣ 🎉🎉";
+    let style = TextStyle::default();
+    let original = text.layout(message, &style, None);
+    original.for_each_glyph(|glyph| assert!(glyph.snap((0.0, 0.0), 1.0).0.emoji.is_none()));
+    let sequences = Rc::new(RefCell::new(Vec::new()));
+    let captured = sequences.clone();
+    text.set_emoji_renderer(move |sequence, size, advance| {
+        assert_eq!(size, style.size * 2.0);
+        assert!(advance > 0.0);
+        captured.borrow_mut().push(sequence);
+        None
+    });
+    let layout = text.layout(message, &style, Some(80.0));
+    layout.for_each_glyph(|glyph| {
+        let (key, ..) = glyph.snap((0.0, 0.0), 2.0);
+        if let Some(sequence) = key.emoji {
+            assert!(text.rasterize(&glyph, &key).is_some(), "{sequence}");
+        }
+    });
+    drop(text);
+    assert_eq!(Rc::strong_count(&sequences), 1);
+    assert_eq!(
+        *sequences.borrow(),
+        ["☀️", "❤️", "👩🏽‍💻", "🇯🇵", "1️⃣", "🎉", "🎉"]
     );
 }

@@ -1466,7 +1466,7 @@ fn convention(window: &Window) -> KeyConvention {
     }
 }
 
-fn is_mac(window: &Window) -> bool {
+pub(super) fn is_mac(window: &Window) -> bool {
     let navigator = window.navigator();
     let platform = field(&field(&navigator, "userAgentData"), "platform")
         .as_string()

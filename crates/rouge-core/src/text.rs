@@ -1,4 +1,5 @@
 pub(crate) mod access;
+mod emoji;
 
 use parley::fontique::{
     Blob, Collection, CollectionOptions, FallbackKey, FamilyId, GenericFamily,
@@ -131,6 +132,7 @@ pub enum TextAlign {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
+    pub emoji: emoji::Sequence,
     pub font_id: u64,
     pub font_index: u32,
     pub glyph_id: u32,
@@ -141,6 +143,7 @@ pub struct GlyphKey {
 }
 
 pub struct PositionedGlyph<'a> {
+    emoji: emoji::Glyph,
     pub glyph_id: u32,
     pub x: f32,
     pub y: f32,
@@ -162,6 +165,7 @@ impl PositionedGlyph<'_> {
         let px = snapped.floor();
         let subpixel = ((snapped - px) * buckets).round() as u8 % SUBPIXEL_BUCKETS;
         let key = GlyphKey {
+            emoji: emoji::key(&self.emoji),
             font_id: self.font.data.id(),
             font_index: self.font.index,
             glyph_id: self.glyph_id,
@@ -281,6 +285,7 @@ pub struct TextLayout {
 
 #[derive(Clone)]
 struct Shaped {
+    emoji: emoji::Ranges,
     layout: Layout<u16>,
     width: Option<f32>,
     fits_from: Option<f32>,
@@ -294,6 +299,7 @@ struct Shaped {
 }
 
 struct Label {
+    emoji: emoji::Ranges,
     index: usize,
     layout: Layout<u16>,
     baseline: f32,
@@ -610,13 +616,13 @@ impl TextLayout {
         for (index, line) in self.shaped.layout.lines().enumerate() {
             let cut = self.cut(index);
             let shown = cut.map_or(usize::MAX, |cut| cut.glyphs);
-            self.for_each_glyph_in(&line, shown, (0.0, 0.0), &mut f);
+            self.for_each_glyph_in(&line, shown, (0.0, 0.0), &self.shaped.emoji, &mut f);
             if let (Some(cut), Some(ellipsis)) = (cut, &self.shaped.ellipsis)
                 && cut.end > cut.x
                 && let Some(mark) = ellipsis.layout.lines().next()
             {
                 let offset = (cut.x, line.metrics().baseline - ellipsis.baseline);
-                self.for_each_glyph_in(&mark, usize::MAX, offset, &mut f);
+                self.for_each_glyph_in(&mark, usize::MAX, offset, &[], &mut f);
             }
             for label in self.shaped.labels.iter() {
                 let Some((x, baseline)) = cluster_at(&line, label.index) else {
@@ -626,7 +632,7 @@ impl TextLayout {
                     && let Some(shown) = label.layout.lines().next()
                 {
                     let offset = (x, baseline - label.baseline);
-                    self.for_each_glyph_in(&shown, usize::MAX, offset, &mut f);
+                    self.for_each_glyph_in(&shown, usize::MAX, offset, &label.emoji, &mut f);
                 }
             }
         }
@@ -637,8 +643,10 @@ impl TextLayout {
         line: &Line<'_, u16>,
         mut limit: usize,
         offset: (f32, f32),
+        sequences: &[(Range<usize>, &'static str)],
         f: &mut impl FnMut(PositionedGlyph<'_>),
     ) {
+        let mut next_emoji = emoji::glyphs(line, sequences);
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                 continue;
@@ -653,6 +661,7 @@ impl TextLayout {
                 }
                 limit -= 1;
                 f(PositionedGlyph {
+                    emoji: next_emoji(glyph.advance),
                     glyph_id: glyph.id,
                     x: offset.0 + glyph.x,
                     y: offset.1 + glyph.y,
@@ -747,6 +756,7 @@ impl From<Cow<'static, [u8]>> for Font {
 }
 
 pub struct TextSystem {
+    emoji_renderer: emoji::Renderer,
     fonts: FontContext,
     registered: FxHashMap<(u64, usize), Vec<FamilyId>>,
     layouts: LayoutContext<u16>,
@@ -795,6 +805,7 @@ impl TextSystem {
             system_fonts,
         };
         TextSystem {
+            emoji_renderer: Default::default(),
             fonts: FontContext {
                 collection: Collection::new(options),
                 source_cache: SourceCache::default(),
@@ -924,17 +935,19 @@ impl TextSystem {
         };
         let mut labels = Vec::with_capacity(atoms.len());
         for (index, class, label) in atoms {
-            let mut layout = self.build(&label, style, &[(0..label.len(), class)], palette, &[]);
+            let (mut layout, emoji) =
+                self.build(&label, style, &[(0..label.len(), class)], palette, &[]);
             layout.break_all_lines(None);
             let spacer = self.measure(SPACER, style, &palette[usize::from(class)]);
             stops.push((index..index + SPACER.len(), layout.width() - spacer));
             labels.push(Label {
+                emoji,
                 index,
                 baseline: layout.first_baseline().unwrap_or_default(),
                 layout,
             });
         }
-        let mut layout = self.build(&source, style, segments, palette, &stops);
+        let (mut layout, emoji) = self.build(&source, style, segments, palette, &stops);
         let indent = match style.wrap_indent {
             WrapIndent::Leading { extra_columns } if style.wrap == TextWrap::Wrap => {
                 layout.break_all_lines(None);
@@ -952,6 +965,7 @@ impl TextSystem {
         let fits_from = same_at_any_fit.then(|| layout.calculate_content_widths().max);
         let ellipsis = (style.wrap == TextWrap::Truncate).then(|| Rc::new(self.ellipsis(style)));
         Shaped {
+            emoji,
             layout,
             width: None,
             fits_from,
@@ -966,7 +980,7 @@ impl TextSystem {
     }
 
     fn ellipsis(&mut self, style: &TextStyle) -> Ellipsis {
-        let mut layout = self.build("…", style, &[], &[], &[]);
+        let (mut layout, _) = self.build("…", style, &[], &[], &[]);
         layout.break_all_lines(None);
         Ellipsis {
             baseline: layout.first_baseline().unwrap_or_default(),
@@ -993,7 +1007,7 @@ impl TextSystem {
             align: TextAlign::Start,
             ..*style
         };
-        let mut layout = self.build(text, &plain, &[], &[], &[]);
+        let (mut layout, _) = self.build(text, &plain, &[], &[], &[]);
         layout.break_all_lines(None);
         let width = layout.width();
         self.spaces.insert(key, width);
@@ -1007,7 +1021,8 @@ impl TextSystem {
         segments: &[Segment],
         palette: &[SpanStyle],
         stops: &[(Range<usize>, f32)],
-    ) -> Layout<u16> {
+    ) -> (Layout<u16>, emoji::Ranges) {
+        let emoji = emoji::ranges(self, text);
         let mut builder = self
             .layouts
             .ranged_builder(&mut self.fonts, text, 1.0, false);
@@ -1049,14 +1064,18 @@ impl TextSystem {
             }
             builder.push(StyleProperty::Brush(*class), range.clone());
         }
+        emoji::apply(&mut builder, &emoji);
         for (range, spacing) in stops {
             builder.push(StyleProperty::LetterSpacing(*spacing), range.clone());
         }
-        builder.build(text)
+        (builder.build(text), emoji::retain(emoji))
     }
 
     pub fn rasterize(&mut self, glyph: &PositionedGlyph<'_>, key: &GlyphKey) -> Option<GlyphImage> {
         self.stats.glyphs_rasterized += 1;
+        if let Some(image) = emoji::rasterize(&self.emoji_renderer, glyph, key) {
+            return Some(image);
+        }
         let font = FontRef::from_index(glyph.font.data.as_ref(), glyph.font.index as usize)?;
         let coords = glyph
             .run

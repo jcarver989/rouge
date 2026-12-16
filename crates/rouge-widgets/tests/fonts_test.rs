@@ -76,6 +76,23 @@ fn spans_use_the_lato_face_for_their_weight_and_style() -> TestResult {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+#[rouge_core::test]
+fn emoji_presentation_prefers_apple_colour_over_a_text_glyph() -> TestResult {
+    let mut ui = TestUiBuilder::default()
+        .system_fonts(true)
+        .fonts(bundled_fonts())
+        .palette(UiPalette::default())
+        .build(|| {
+            div()
+                .child(text("☀").text_size(32.0).test_id("symbol"))
+                .child(text("☀️").text_size(32.0).test_id("emoji"))
+        });
+    assert!(!colourful(&ui.render_of("symbol")?.pixels));
+    assert!(colourful(&ui.render_of("emoji")?.pixels));
+    Ok(())
+}
+
 #[cfg(feature = "emoji-font")]
 #[rouge_core::test]
 fn emoji_draw_in_colour_without_system_fonts() -> TestResult {
