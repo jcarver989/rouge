@@ -390,6 +390,10 @@ impl Editor {
         self.history.sealed = true;
     }
 
+    pub fn has_history(&self) -> bool {
+        !self.history.undo.is_empty() || !self.history.redo.is_empty()
+    }
+
     pub fn clear_history(&mut self) {
         self.history = History {
             next: self.history.next,
