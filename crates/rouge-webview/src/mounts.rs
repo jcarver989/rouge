@@ -9,6 +9,7 @@ type Request = Memo<(Placement, Rect)>;
 struct Mount {
     page: u64,
     group: Option<u64>,
+    floating: bool,
     request: Request,
 }
 
@@ -28,6 +29,7 @@ impl Mounts {
         self,
         page: u64,
         group: Option<u64>,
+        floating: bool,
         request: impl Fn() -> (Placement, Rect) + 'static,
     ) {
         let request = memo(request);
@@ -35,6 +37,7 @@ impl Mounts {
             mounts.push(Mount {
                 page,
                 group,
+                floating,
                 request,
             });
         });
@@ -50,7 +53,10 @@ impl Mounts {
             mounts
                 .iter()
                 .rev()
-                .find(|mount| mount.page == page && (group.is_none() || mount.group == group))
+                .find(|mount| {
+                    mount.page == page
+                        && (group.is_none() || mount.floating || mount.group == group)
+                })
                 .map(|mount| mount.request)
         })
     }

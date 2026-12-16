@@ -4,7 +4,7 @@ use crate::engine::{
 };
 use crate::error::WebViewError;
 use crate::mounts::Presentation;
-use rouge_core::Rect;
+use rouge_core::{Rect, zoom};
 use rouge_reactive::{Callback, ReadSignal, Signal, Stored, effect, signal, stored, use_context};
 use std::mem::take;
 use std::rc::Rc;
@@ -50,6 +50,8 @@ impl PageState {
 pub struct WebPage {
     inner: Stored<Inner>,
     state: Signal<PageState>,
+    placement: Signal<Placement>,
+    crosshair: Option<ReadSignal<bool>>,
 }
 
 #[track_caller]
@@ -81,6 +83,8 @@ impl WebViewOptions {
                 presentation: None,
             }),
             state: signal(PageState::default()),
+            placement: signal(Placement::default()),
+            crosshair: None,
         };
         effect(move || {
             if !inbox.with(Vec::is_empty)
@@ -96,6 +100,11 @@ impl WebViewOptions {
 }
 
 impl WebPage {
+    pub fn crosshair(mut self, enabled: ReadSignal<bool>) -> Self {
+        self.crosshair = Some(enabled);
+        self
+    }
+
     pub fn state(self) -> ReadSignal<PageState> {
         self.state.read_only()
     }
@@ -153,9 +162,28 @@ impl WebPage {
         self.send(PageCommand::PostToScript(message.into()));
     }
 
+    pub fn focus(self) {
+        self.send(PageCommand::Focus);
+    }
+
+    pub fn page_zoom(self) -> f32 {
+        self.placement.with(|placement| placement.page_zoom) / zoom().get()
+    }
+
+    pub fn frame(self) -> Rect {
+        let frame = self.placement.with(|placement| placement.frame);
+        frame.scale(zoom().get().recip())
+    }
+
+    pub fn clip(self) -> Rect {
+        let clip = self.placement.with(|placement| placement.clip);
+        clip.scale(zoom().get().recip())
+    }
+
     pub(crate) fn attach(
         self,
         group: Option<u64>,
+        floating: bool,
         request: impl Fn() -> (Placement, Rect) + 'static,
     ) {
         let id = self.state.id();
@@ -164,13 +192,19 @@ impl WebPage {
                 .presentation
                 .get_or_insert_with(|| {
                     Presentation::new(id, move |placement| {
+                        self.placement.set_if_changed(placement);
                         self.send(PageCommand::Place(placement));
                     })
                 })
                 .mounts
         });
         if let Some(mounts) = mounts {
-            mounts.attach(id, group, request);
+            mounts.attach(id, group, floating, move || {
+                let (mut placement, bounds) = request();
+                placement.crosshair =
+                    placement.interactive && self.crosshair.is_some_and(|on| on.get());
+                (placement, bounds)
+            });
         }
     }
 

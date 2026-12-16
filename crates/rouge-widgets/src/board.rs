@@ -6,9 +6,10 @@ use crate::popover::popover;
 use crate::tokens::{BAR_HEIGHT, HAIRLINE, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch};
+use crate::web_card::PAGE;
 use rouge_core::{
-    Anchor, BuildCx, Cursor, DelegateStyle, Div, DragPhase, FocusHandle, Ground, Ink, IntoProp,
-    Key, KeyConvention, KeyEvent, Modifiers, Motion, Placement, Point, Prop, Rect, Size,
+    Anchor, AnyView, BuildCx, Cursor, DelegateStyle, Div, DragPhase, FocusHandle, Ground, Ink,
+    IntoProp, Key, KeyConvention, KeyEvent, Modifiers, Motion, Placement, Point, Prop, Rect, Size,
     StyleDelta, Styled, View, anchor, component, div, each, focus_handle, key_convention,
     modifiers, switch, text, view,
 };
@@ -126,6 +127,7 @@ pub struct Board {
     camera: Option<Signal<Option<Camera>>>,
     reveal: Option<Signal<Option<String>>>,
     selected: Option<Signal<Option<String>>>,
+    single: Option<Signal<bool>>,
     style: StyleDelta,
 }
 
@@ -141,6 +143,7 @@ pub fn board<T>(artboards: impl IntoProp<Vec<Artboard>, T>, #[prop(into)] name: 
         camera: None,
         reveal: None,
         selected: None,
+        single: None,
         style: StyleDelta::default(),
     }
 }
@@ -158,6 +161,11 @@ impl DelegateStyle for Board {
 }
 
 impl Board {
+    pub fn single(mut self, single: Signal<bool>) -> Self {
+        self.single = Some(single);
+        self
+    }
+
     pub fn camera(mut self, camera: Signal<Option<Camera>>) -> Self {
         self.camera = Some(camera);
         self
@@ -182,7 +190,7 @@ impl Board {
         let morph = Morph::presented(open, on_close);
         let placed = memo(move || arrange(self.artboards.get()));
         let selected = self.selected.unwrap_or_else(|| signal(None));
-        let lifted = Stage::lifted(placed, selected, self.reveal, morph);
+        let lifted = Stage::lifted(placed, selected, self.reveal, morph, self.single);
         lifted.screen(self.chrome, source, morph, self.style.test_id)
     }
 }
@@ -193,8 +201,8 @@ impl View for Board {
         let morph = Morph::new();
         let camera = self.camera.unwrap_or_else(|| signal(None));
         let selected = self.selected.unwrap_or_else(|| signal(None));
-        let inline = Stage::new(placed, camera, selected, None, morph.fade);
-        let lifted = Stage::lifted(placed, selected, self.reveal, morph);
+        let inline = Stage::new(placed, camera, selected, None, morph.fade, self.single);
+        let lifted = Stage::lifted(placed, selected, self.reveal, morph, self.single);
         inline.follow(self.reveal, move || !morph.shown.get());
         let id = self.style.test_id.clone();
         let status = self.chrome.status(hint);
@@ -207,16 +215,14 @@ impl View for Board {
             <icon_button icon=IconName::Maximize label="Full screen" on_click={move || morph.expand()}
                  test_id?=id.part("expand")/>
         };
-        let bar = self.chrome.bar(status, expand, &id);
-        let toolbar = inline.toolbar(&id);
-        let canvas = inline.canvas(id).flex_1().min_h(0.0).bg(Ground::Canvas);
+        let bar = self.chrome.bar(status, expand, &id, false);
+        let content = inline.content(id);
         let root = view! {
             <div flex col min_w=0.0 rounded=Radius::Panel border=HAIRLINE border_color=Ink::BorderSubtle
                  bg=Ground::Surface overflow_hidden anchor=frame
                  opacity={move || if morph.shown.get() { 0.0 } else { 1.0 }}>
                 {bar}
-                {canvas}
-                {toolbar}
+                {content}
                 {foot}
                 {screen}
             </div>
@@ -234,6 +240,7 @@ struct Stage {
     placed: Memo<Vec<(Artboard, Rect)>>,
     camera: Signal<Option<Camera>>,
     selected: Signal<Option<String>>,
+    single: Option<Signal<bool>>,
     shortcuts: Signal<bool>,
     group: Option<ExclusiveGroup>,
     fade: Motion,
@@ -248,11 +255,13 @@ impl Stage {
         selected: Signal<Option<String>>,
         group: Option<ExclusiveGroup>,
         fade: Motion,
+        single: Option<Signal<bool>>,
     ) -> Self {
         let stage = Stage {
             placed,
             camera,
             selected,
+            single,
             shortcuts: signal(false),
             group,
             fade,
@@ -285,6 +294,7 @@ impl Stage {
         selected: Signal<Option<String>>,
         reveal: Option<Signal<Option<String>>>,
         morph: Morph,
+        single: Option<Signal<bool>>,
     ) -> Self {
         let stage = Stage::new(
             placed,
@@ -292,12 +302,15 @@ impl Stage {
             selected,
             Some(exclusive_group()),
             morph.fade,
+            single,
         );
-        effect(move || {
-            if !morph.shown.get() {
-                stage.camera.set(None);
-            }
-        });
+        if single.is_none() {
+            effect(move || {
+                if !morph.shown.get() {
+                    stage.camera.set(None);
+                }
+            });
+        }
         stage.follow(reveal, move || morph.shown.get());
         stage
     }
@@ -311,15 +324,73 @@ impl Stage {
     ) -> impl View {
         let (screen_id, status) = (id.part("screen"), chrome.status(hint));
         full_screen(chrome, source, status, morph, id, move |screen: Screen| {
-            let canvas = self.canvas(screen_id.clone()).flex_1().min_h(0.0);
+            let content = self.content(screen_id.clone());
             view! {
                 <div absolute left=0.0 top=0.0 flex col
                      w={move || screen.width()} h={move || screen.height()}>
-                    {canvas}
-                    {self.toolbar(&screen_id)}
+                    {content}
                 </div>
             }
         })
+    }
+
+    fn content(self, id: Option<Prop<String>>) -> AnyView {
+        let overview = move || {
+            let toolbar = self.toolbar(&id);
+            let canvas = self
+                .canvas(id.clone())
+                .flex_1()
+                .min_h(0.0)
+                .bg(Ground::Canvas);
+            view! { <div flex col flex_1 min_h=0.0>{canvas}{toolbar}</div> }.into_any()
+        };
+        let Some(single) = self.single else {
+            return overview();
+        };
+        let current = move || {
+            if !single.get() {
+                return None;
+            }
+            let key = self.selected.get();
+            self.placed.with(|items| {
+                items
+                    .iter()
+                    .find(|(a, _)| key.as_ref() == Some(&a.key))
+                    .or_else(|| items.first())
+                    .map(|(a, _)| a.clone())
+            })
+        };
+        switch(current, move |item| match item {
+            Some(item) => self.page(item).into_any(),
+            None => overview(),
+        })
+        .into_any()
+    }
+
+    fn page(self, item: Artboard) -> impl View {
+        let viewport = anchor();
+        let group = self.group;
+        let zoom = move || {
+            if group.is_some() {
+                1.0
+            } else {
+                (viewport.size().width / PAGE.width).max(0.01)
+            }
+        };
+        let focus = focus_handle();
+        let awake =
+            move || group.is_some() || focus.is_focused() || item.awake.is_some_and(|on| on.get());
+        view! {
+            <div relative flex_1 min_h=0.0 anchor=viewport cursor={move || (!awake()).then_some(Cursor::Pointer)}
+                 on_key_down={move |event| if group.is_none() && event.key == Key::Escape && focus.is_focused() {
+                     event.stop_propagation();
+                     focus.blur();
+                 }}>
+                <web_view page=item.page exclusive?=group absolute inset=0.0 interactive=awake
+                          track_focus=focus page_zoom=zoom page_opacity={move || self.fade.get()}
+                          access_label=item.name fallback={|error| text(error.to_string())}/>
+            </div>
+        }
     }
 
     fn follow(self, reveal: Option<Signal<Option<String>>>, active: impl Fn() -> bool + 'static) {
@@ -327,7 +398,7 @@ impl Stage {
         effect(move || {
             let Some(key) = reveal.get() else { return };
             let size = self.viewport.size();
-            if !active() || !shown(size) {
+            if !active() || !shown(size) || self.single.is_some_and(|single| single.get()) {
                 return;
             }
             let frame = self.placed.with(|items| {
@@ -346,7 +417,9 @@ impl Stage {
                     origin: Point::ZERO,
                     size,
                 };
-                if visible.intersect(&current) != current {
+                if self.single.is_some() {
+                    self.pan(visible.center() - current.center());
+                } else if visible.intersect(&current) != current {
                     self.fit(frame);
                 }
                 reveal.set(None);
@@ -356,7 +429,12 @@ impl Stage {
 
     fn fit(self, world: Rect) {
         let size = self.viewport.size();
-        self.camera.set(Some(Camera::fitting(world, size, MARGIN)));
+        let margin = if self.single.is_some() && self.group.is_none() {
+            LABEL_HEIGHT
+        } else {
+            MARGIN
+        };
+        self.camera.set(Some(Camera::fitting(world, size, margin)));
     }
 
     fn fit_all(self) {
@@ -454,7 +532,7 @@ impl Stage {
             <div flex flex_none items_center gap=Space::X1 min_h=BAR_HEIGHT pl=Space::X3 pr=Space::X2
                  border_t=HAIRLINE border_color=Ink::BorderSubtle bg=Ground::Surface
                  test_id?=id.part("toolbar")>
-                <div flex_1 min_w=0.0 overflow_hidden test_id?=id.part("hints")>{key_hints(hints)}</div>
+                <div flex_1 min_w=0.0 overflow_hidden test_id?=id.part("hints")>{self.single.is_none().then(|| key_hints(hints))}</div>
                 <icon_button icon=IconName::Minus label="Zoom out" shortcut="-"
                      on_click={move || self.step(1.0 / STEP)} test_id?=id.part("zoom-out")/>
                 <div flex flex_none justify_center w=ZOOM_WIDTH>
@@ -521,8 +599,10 @@ fn card(item: ReadSignal<(Artboard, Rect)>, stage: Stage, id: Option<Prop<String
             .unwrap_or_default()
             .to_screen(item.with(|(_, frame)| *frame))
     });
-    let interactive =
-        move || focus.is_focused() || item.with(|(a, _)| a.awake.is_some_and(|on| on.get()));
+    let interactive = move || {
+        (stage.single.is_none() && focus.is_focused())
+            || item.with(|(a, _)| a.awake.is_some_and(|on| on.get()))
+    };
     let body = switch(
         move || item.with(|(a, _)| a.page),
         move |page| {
@@ -536,13 +616,18 @@ fn card(item: ReadSignal<(Artboard, Rect)>, stage: Stage, id: Option<Prop<String
     view! {
         <div absolute left={move || screen.get().origin.x} top={move || screen.get().origin.y}
              w={move || screen.get().size.width} h={move || screen.get().size.height} test_id?=id.clone() anchor?=anchor>
-            <div absolute left=0.0 right=0.0 top=-24.0 h=24.0 cursor=Cursor::Pointer
+            <div absolute left=0.0 right=0.0 top={-LABEL_HEIGHT} h=LABEL_HEIGHT cursor=Cursor::Pointer
                  on_activate={move || { stage.fit(item.with_untracked(|(_, frame)| *frame)); focus.focus(); }}>
                 <text small muted truncate test_id?=id.part("label")>{name}</text>
             </div>
             <div absolute inset=0.0 overflow_hidden flex items_center justify_center bg=Ground::Surface
-                 border=HAIRLINE border_color={move || if selected.get() || focus.is_focused() { Ink::Accent } else { Ink::BorderSubtle }}
-                 access_label=name is_selected=selected track_focus=focus on_activate={move || focus.focus()}
+                 border=HAIRLINE border_color={move || if selected.get() || (stage.single.is_none() && focus.is_focused()) { Ink::Accent } else { Ink::BorderSubtle }}
+                 access_label=name is_selected=selected track_focus=focus
+                 when:on_double_click=(stage.single.is_some(), move |_| if let Some(single) = stage.single {
+                     stage.selected.set(Some(item.with_untracked(|(a, _)| a.key.clone())));
+                     single.set(true);
+                 })
+                 on_activate={move || focus.focus()}
                  on_key_down={move |e| if e.key == Key::Escape { e.stop_propagation(); stage.focus.focus(); }}>
                 {body}
             </div>
@@ -583,6 +668,7 @@ fn arrange(artboards: Vec<Artboard>) -> Vec<(Artboard, Rect)> {
 }
 
 const SIZE: Size = Size::new(1440.0, 900.0);
+const LABEL_HEIGHT: f32 = 24.0;
 const MARGIN: f32 = 56.0;
 const STEP: f32 = 1.25;
 const ZOOM_WIDTH: f32 = 44.0;

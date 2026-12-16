@@ -56,6 +56,7 @@ icons! {
     Code => Code,
     Coffee => Coffee,
     Columns2 => Columns2,
+    LayoutGrid => LayoutGrid,
     Copy => Copy,
     Cpu => Cpu,
     Download => Download,

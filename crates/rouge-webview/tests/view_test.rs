@@ -309,6 +309,36 @@ fn an_exclusive_web_view_hides_the_other_pages_in_its_window() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_floating_web_view_stays_over_an_exclusive_page_and_takes_focus() -> TestResult {
+    let (engine, _ui, (over, frame)) = stage_with(|| {
+        let (under, over) = (site(), site());
+        let view = view! {
+            <div size_full>
+                <web_view page=under exclusive={exclusive_group()} absolute inset=0.0/>
+                <web_view page=over floating absolute left=40.0 top=30.0 w=200.0 h=100.0/>
+            </div>
+        };
+        (
+            view,
+            (
+                over,
+                memo(move || (under.frame(), over.frame(), over.clip())),
+            ),
+        )
+    })?;
+    assert!(placed(&engine)?.visible());
+    assert!(engine.placement(1).ok_or("the floating page")?.visible());
+    let floating = Rect::new(40.0, 30.0, 200.0, 100.0);
+    assert_eq!(
+        frame.get(),
+        (Rect::new(0.0, 0.0, 800.0, 600.0), floating, floating)
+    );
+    over.focus();
+    assert!(engine.calls(1).contains(&PageCommand::Focus));
+    Ok(())
+}
+
+#[rouge_core::test]
 fn web_views_exclusive_together_show_side_by_side_until_a_newer_one_covers_them() -> TestResult {
     let together = signal(false);
     let nested = signal(false);

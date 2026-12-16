@@ -238,6 +238,7 @@ impl EnginePage for Page {
                     let _ = Window::post_message(&window, &JsValue::from_str(&message), "*");
                 }
             }
+            PageCommand::Focus => drop(self.dom.frame.focus()),
             PageCommand::PostToScript(_)
             | PageCommand::Stop
             | PageCommand::Back

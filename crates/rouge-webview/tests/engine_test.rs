@@ -80,6 +80,7 @@ fn a_placement_is_its_paint_region_in_window_points() {
             page_zoom: 1.0,
             opacity: 1.0,
             interactive: true,
+            crosshair: false,
         }
     );
 }

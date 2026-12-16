@@ -33,6 +33,7 @@ pub struct Placement {
     pub page_zoom: f32,
     pub opacity: f32,
     pub interactive: bool,
+    pub crosshair: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +62,7 @@ impl Default for Placement {
             page_zoom: 1.0,
             opacity: 1.0,
             interactive: false,
+            crosshair: false,
         }
     }
 }
@@ -97,6 +99,7 @@ impl Placement {
             page_zoom,
             opacity: 1.0,
             interactive,
+            crosshair: false,
         }
     }
 
@@ -147,6 +150,7 @@ pub enum PageCommand {
     Forward,
     Post(String),
     PostToScript(String),
+    Focus,
 }
 
 #[derive(Clone, Debug, PartialEq)]

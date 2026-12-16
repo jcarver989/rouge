@@ -154,7 +154,7 @@ impl View for WebCard {
         };
         let bottom = if header.footer.is_some() { 0.0 } else { inner };
         let foot = header.foot(self.style.test_id.part("footer"));
-        let header = header.bar(status, expand, &self.style.test_id);
+        let header = header.bar(status, expand, &self.style.test_id, false);
         let corners = Corners {
             top_left: 0.0,
             top_right: 0.0,
@@ -230,4 +230,4 @@ fn page_body(page: WebPage, name: String, id: Option<Prop<String>>) -> impl Fn(S
     }
 }
 
-const PAGE: Size = Size::new(960.0, 600.0);
+pub(crate) const PAGE: Size = Size::new(960.0, 600.0);

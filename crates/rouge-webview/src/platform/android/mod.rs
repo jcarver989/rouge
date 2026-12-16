@@ -259,6 +259,7 @@ impl EnginePage for Page {
             PageCommand::Forward => self.call(|env, java| java.go_forward(env)),
             PageCommand::Post(message) => self.post(false, message),
             PageCommand::PostToScript(message) => self.post(true, message),
+            PageCommand::Focus => {}
         }
     }
 

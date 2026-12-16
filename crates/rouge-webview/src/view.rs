@@ -18,6 +18,7 @@ pub struct WebView {
     page_size: Option<Prop<Size>>,
     page_opacity: Prop<f32>,
     exclusive: Option<ExclusiveGroup>,
+    floating: bool,
     fallback: Option<Fallback>,
 }
 
@@ -31,6 +32,7 @@ pub fn web_view(page: WebPage) -> WebView {
         page_size: None,
         page_opacity: Prop::Static(1.0),
         exclusive: None,
+        floating: false,
         fallback: None,
     }
 }
@@ -69,6 +71,11 @@ impl WebView {
         self
     }
 
+    pub fn floating(mut self) -> Self {
+        self.floating = true;
+        self
+    }
+
     pub fn fallback<T: View>(mut self, view: impl FnOnce(WebViewError) -> T + 'static) -> Self {
         self.fallback = Some(Box::new(move |error| view(error).into_any()));
         self
@@ -102,7 +109,8 @@ impl View for WebView {
         }
         let region = anchor();
         let (window_zoom, device_scale) = (zoom(), device_scale());
-        page.attach(self.exclusive.map(|group| group.0), move || {
+        let group = self.exclusive.map(|group| group.0);
+        page.attach(group, self.floating, move || {
             let opacity = self.page_opacity.get().clamp(0.0, 1.0);
             let region = region.paint_region();
             if region.behind_modal() {
