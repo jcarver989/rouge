@@ -94,6 +94,32 @@ fn a_composer_sends_attachments_without_text_waits_while_blocked_and_hands_over_
 }
 
 #[rouge_core::test]
+fn newer_emoji_can_be_pasted_but_are_not_suggested() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let sent = signal(Vec::new());
+    let mut ui = component_test().size(480.0, 400.0).build(move || {
+        view! {
+            <div pt=300.0>
+                <composer draft=draft test_id="composer" completions=[Trigger::emoji()]
+                     on_send={recorder(sent)} w=440.0/>
+            </div>
+        }
+    });
+    ui.click_on("composer-input")?;
+    ui.type_text(":cracking");
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("No emoji found").is_some());
+    let clipboard = MemoryClipboard::new();
+    clipboard.set_text("🫫");
+    ui.set_clipboard(clipboard);
+    ui.press("escape cmd-a cmd-v");
+    ui.run_until_idle()?;
+    ui.press("enter");
+    assert_eq!(sent.get(), ["🫫"]);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from() -> TestResult {
     let (draft, sent) = (
         ComposerDraft::new(RichText::new()),

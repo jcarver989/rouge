@@ -61,6 +61,24 @@ fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_cli
 }
 
 #[rouge_core::test]
+fn the_grid_and_search_offer_emoji_through_version_17() -> TestResult {
+    let mut ui = component_test().size(400.0, 500.0).build(|| {
+        view! { <emoji_picker on_pick={|_: String| ()} test_id="emoji"/> }
+    });
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("🫠").is_some());
+    assert!(ui.text_bounds("🫫").is_none());
+    ui.type_text("cracking");
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("No emoji found").is_some());
+    ui.press("cmd-a backspace");
+    ui.type_text("distorted face");
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("🫪").is_some());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn typing_on_open_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResult {
     let picked = signal(Vec::<String>::new());
     let mut ui = component_test().size(400.0, 500.0).build(move || {

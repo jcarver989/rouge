@@ -1,4 +1,4 @@
-use crate::emoji::code;
+use crate::emoji::{code, supported};
 use crate::picker::PickerItem;
 use std::ops::Range;
 use std::rc::Rc;
@@ -26,6 +26,7 @@ impl Trigger {
     pub fn emoji() -> Self {
         Trigger::new(':', || {
             emojis::iter()
+                .filter(supported)
                 .map(|emoji| {
                     let codes: Vec<_> = emoji.shortcodes().collect();
                     PickerItem::new(emoji.as_str(), format!(":{}:", code(emoji)))

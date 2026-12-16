@@ -6,7 +6,7 @@ use crate::search_field::search_field;
 use crate::tokens::{CARD_WIDTH, GROUP_HEIGHT, ICON_SIZE_LARGE, Radius, Space, UNIT};
 use crate::typography::UiStyles;
 use crate::util::TestId;
-use emojis::{Emoji, Group};
+use emojis::{Emoji, EmojiVersion, Group};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Apply, Color, Div, Fill, FocusPolicy, Ground, Ink, Key, KeyEvent, Point, Prop, Styled, View,
@@ -19,6 +19,10 @@ use rouge_reactive::{
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
+pub(crate) fn supported(emoji: &&Emoji) -> bool {
+    emoji.emoji_version() <= EmojiVersion::new(17, 0)
+}
+
 #[component]
 pub fn emoji_picker(
     #[prop(into)] on_pick: Callback<(String,)>,
@@ -29,16 +33,18 @@ pub fn emoji_picker(
     let frequent: Vec<_> = frequent
         .into_iter()
         .filter_map(emojis::get_by_shortcode)
+        .filter(supported)
         .collect();
     let sections: Rc<[_]> = (!frequent.is_empty())
         .then_some(("Frequently used", IconName::Timer, frequent))
         .into_iter()
         .chain(Group::iter().map(|group| {
             let (name, icon) = heading(group);
-            (name, icon, group.emojis().collect())
+            (name, icon, group.emojis().filter(supported).collect())
         }))
         .collect();
     let everything: Rc<[_]> = emojis::iter()
+        .filter(supported)
         .map(|emoji| {
             let codes: Vec<_> = emoji.shortcodes().collect();
             (emoji, format!("{} {}", codes.join(" "), emoji.name()))
