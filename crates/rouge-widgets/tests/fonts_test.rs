@@ -18,12 +18,16 @@ fn text_system(system_fonts: bool) -> TextSystem {
 }
 
 #[test]
-fn bundled_fonts_make_inter_the_default_family() {
+fn bundled_fonts_make_lato_the_default_family() {
     let mut system = text_system(false);
-    let fallback = system.layout("Rouge", &TextStyle::default(), None);
-    let inter = system.layout("Rouge", &family(UI_FONT), None);
-    assert_eq!(glyphs(&fallback), glyphs(&inter));
-    assert!(glyphs(&inter).iter().all(|(id, _)| *id != 0));
+    let lato = system.layout("Rouge", &family("Lato"), None);
+    assert!(glyphs(&lato).iter().all(|(id, _)| *id != 0));
+    for style in [TextStyle::default(), family(UI_FONT)] {
+        assert_eq!(glyphs(&system.layout("Rouge", &style, None)), glyphs(&lato));
+        let shortcuts = glyphs(&system.layout("⌘⌥⇧⌃", &style, None));
+        assert_eq!(shortcuts.len(), 4);
+        assert!(shortcuts.iter().all(|(id, _)| *id != 0));
+    }
 }
 
 #[test]
@@ -37,16 +41,20 @@ fn code_arrowheads_render_with_and_without_system_fonts() {
 }
 
 #[test]
-fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
+fn spans_use_the_lato_face_for_their_weight_and_style() -> TestResult {
     let mut system = text_system(false);
     for (weight, face) in [
+        (400.0, "Regular"),
+        (500.0, "Medium"),
+        (600.0, "SemiBold"),
+        (700.0, "Bold"),
         (400.0, "Italic"),
         (500.0, "MediumItalic"),
         (600.0, "SemiBoldItalic"),
         (700.0, "BoldItalic"),
     ] {
         let bytes = read(format!(
-            "{}/assets/fonts/inter/Inter-{face}.ttf",
+            "{}/assets/fonts/lato/Lato-{face}.ttf",
             env!("CARGO_MANIFEST_DIR")
         ))?;
         let style = TextStyle {
@@ -54,7 +62,7 @@ fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
                 0..5,
                 SpanStyle {
                     weight: Some(weight),
-                    italic: Some(true),
+                    italic: Some(face.ends_with("Italic")),
                     ..SpanStyle::default()
                 },
             )],

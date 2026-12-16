@@ -27,7 +27,7 @@ fn mentions_are_tinted_pills_the_readers_own_in_the_warning_colour_and_clicks_na
         ui.text_bounds("@Sana Haddad").ok_or("@Sana")?,
         ui.text_bounds("ok").ok_or("plain")?,
     );
-    let tint = |ui: &mut TestUi, at: Rect| ui.pixel(at.origin.x as u32 + 1, at.origin.y as u32 + 1);
+    let tint = |ui: &mut TestUi, at: Rect| ui.pixel(at.center().x as u32, at.origin.y as u32 + 1);
     let [red, green, blue, _] = tint(&mut ui, you)?;
     assert!(
         red > blue && green > blue && red > 230,

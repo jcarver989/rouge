@@ -112,7 +112,7 @@ Install `UiStyle` inside the window's root view, before constructing its childre
 
 ### Fonts and emoji
 
-`App::new()` registers Inter, Inter Display and Lilex, and Inter is the `system-ui` font. `App::fonts` adds more fonts. Each one is a `Font`, or bytes for a font you choose by family name:
+`App::new()` uses [Lato](https://github.com/google/fonts/tree/15e8fc68b03a0214ace8b52ca0153e1b597345ec/ofl/lato) for UI text and `system-ui`, with Inter for missing symbols. Display text uses Inter Display and code uses Lilex. `App::fonts` adds more fonts. Each one is a `Font`, or bytes for a font you choose by family name:
 
 ```rust
 App::new().fonts([
