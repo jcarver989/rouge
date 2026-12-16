@@ -102,7 +102,7 @@ pub fn emoji_picker(
                      event.stop_propagation();
                  }
              }}>
-            <search_field value=query placeholder="Search emoji" test_id?={id.part("search")}
+            <search_field value=query autofocus placeholder="Search emoji" test_id?={id.part("search")}
                  on_key_down={move |event: &KeyEvent| {
                      if keys(&event.key) {
                          event.stop_propagation();

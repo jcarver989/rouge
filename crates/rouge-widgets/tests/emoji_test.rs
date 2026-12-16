@@ -61,7 +61,7 @@ fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_cli
 }
 
 #[rouge_core::test]
-fn searching_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResult {
+fn typing_on_open_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResult {
     let picked = signal(Vec::<String>::new());
     let mut ui = component_test().size(400.0, 500.0).build(move || {
         view! {
@@ -71,7 +71,7 @@ fn searching_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResu
             </div>
         }
     });
-    ui.click_on("emoji-search-input")?;
+    ui.run_until_idle()?;
     ui.type_text("tada");
     ui.run_until_idle()?;
     assert!(ui.bounds_of("emoji-tada").is_some());
