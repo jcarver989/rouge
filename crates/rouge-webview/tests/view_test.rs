@@ -1,3 +1,4 @@
+use rouge_core::SurfaceStatus;
 use rouge_core::testing::{TestError, TestResult, TestUi, TestUiBuilder};
 use rouge_core::{
     Corners, Declaration, Point, Prop, Rect, Size, Styled, View, div, occlusions, scroll, show,
@@ -5,6 +6,7 @@ use rouge_core::{
 };
 use rouge_reactive::{Scope, Signal, memo, signal};
 use rouge_webview::testing::FakeEngine;
+use rouge_webview::video::{VideoFormat, build_video};
 use rouge_webview::{
     PageCommand, PageState, Placement, WebContent, WebPage, WebViewError, WebViewEvent,
     WebViewOptions, exclusive_group, web_page, web_view,
@@ -12,6 +14,49 @@ use rouge_webview::{
 use std::rc::Rc;
 
 const SITE: &str = "https://example.com/";
+
+#[rouge_core::test]
+fn track_video_resize_clipping_and_modal_occlusion_without_remounting() -> TestResult {
+    let modal = signal(false);
+    let width = signal(240.0);
+    let (engine, mut ui, covered) = stage_with(move || {
+        let player = build_video(
+            b"clip".as_slice().into(),
+            VideoFormat::Mp4,
+            false,
+            signal(SurfaceStatus::Waiting),
+            || {},
+        )
+        .w(move || width.get())
+        .h(180.0)
+        .flex_none();
+        let view = view! {
+            <div size_full>
+                <div flex w=300.0 h=150.0 overflow_hidden>{player}</div>
+                {show(move || modal.get(), || div().absolute().inset(0.0).modal_focus_scope())}
+            </div>
+        };
+        (view, memo(occlusions))
+    })?;
+    let placed = || engine.get_video_placement().ok_or("no video placement");
+    assert_eq!(placed()?.clip, Rect::new(0.0, 0.0, 240.0, 150.0));
+    width.set(360.0);
+    ui.run_until_idle()?;
+    assert_eq!(placed()?.frame.size, Size::new(360.0, 180.0));
+    assert_eq!(placed()?.clip.size, Size::new(300.0, 150.0));
+    assert_eq!(covered.get(), [placed()?.clip]);
+    modal.set(true);
+    ui.run_until_idle()?;
+    assert!(!placed()?.visible());
+    assert!(covered.get().iter().all(Rect::is_empty));
+    modal.set(false);
+    ui.run_until_idle()?;
+    assert!(placed()?.visible());
+    assert_eq!(engine.count_video_drops(), 0);
+    drop(ui);
+    assert_eq!(engine.count_video_drops(), 1);
+    Ok(())
+}
 
 #[rouge_core::test]
 fn a_web_view_is_placed_where_layout_puts_it_and_shows_its_content() -> TestResult {

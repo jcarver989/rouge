@@ -21,11 +21,15 @@ mod macos {
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
     use objc2_app_kit::{NSApplication, NSView};
+    use objc2_av_foundation::AVURLAsset;
+    use objc2_av_kit::AVPlayerView;
     use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop};
     use raw_window_handle::{
         AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
     };
-    use rouge_core::Rect;
+    use rouge_core::{Rect, SurfaceStatus};
+    use rouge_reactive::{Runtime, Scope, poll_tasks, signal};
+    use rouge_webview::video::{VideoEngine, VideoFormat};
     use rouge_webview::{
         EnginePage, PageCommand, Placement, SystemEngine, WebContent, WebEngine, WebViewEvent,
         WebViewEvents, WebViewOptions,
@@ -33,6 +37,7 @@ mod macos {
     use std::error::Error;
     use std::ptr::NonNull;
     use std::sync::mpsc::{Receiver, channel};
+    use std::time::{Duration, Instant};
 
     type TestResult = Result<(), Box<dyn Error>>;
     type Test = fn(MainThreadMarker) -> TestResult;
@@ -48,7 +53,11 @@ mod macos {
     pub(super) fn run() -> TestResult {
         let mtm = MainThreadMarker::new().ok_or("the engine test runs on the main thread")?;
         let _app = NSApplication::sharedApplication(mtm);
-        let tests: [(&str, Test); 6] = [
+        let tests: [(&str, Test); 7] = [
+            (
+                "verify_native_video_readiness_resize_and_teardown",
+                verify_native_video_readiness_resize_and_teardown,
+            ),
             (
                 "an_inline_page_runs_again_when_reloaded",
                 an_inline_page_runs_again_when_reloaded,
@@ -78,6 +87,100 @@ mod macos {
             test(mtm)?;
             println!("test {name} ... ok");
         }
+        Ok(())
+    }
+
+    fn wait_until(done: impl Fn() -> bool) -> TestResult {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            poll_tasks();
+            if done() {
+                return Ok(());
+            }
+            NSRunLoop::currentRunLoop().runMode_beforeDate(
+                unsafe { NSDefaultRunLoopMode },
+                &NSDate::dateWithTimeIntervalSinceNow(0.01),
+            );
+        }
+        Err("timed out waiting for AVKit".into())
+    }
+
+    fn find_player_view(view: &NSView) -> Option<Retained<AVPlayerView>> {
+        let children = view.subviews();
+        for i in 0..children.count() {
+            let child = children.objectAtIndex(i);
+            if let Ok(player) = child.clone().downcast::<AVPlayerView>() {
+                return Some(player);
+            }
+            if let Some(player) = find_player_view(&child) {
+                return Some(player);
+            }
+        }
+        None
+    }
+
+    fn verify_native_video_readiness_resize_and_teardown(mtm: MainThreadMarker) -> TestResult {
+        let runtime = Runtime::new();
+        let _entered = runtime.enter();
+        let host = NSView::new(mtm);
+        let engine = SystemEngine(Host(host.clone()));
+        let mount = |scope: Scope, bytes: &[u8]| {
+            scope.run(|| {
+                let status = signal(SurfaceStatus::Waiting);
+                let rect = Rect::new(0.0, 0.0, 320.0, 240.0);
+                let placement = signal(Placement {
+                    frame: rect,
+                    clip: rect,
+                    interactive: true,
+                    ..Placement::default()
+                });
+                engine.mount_video(
+                    bytes.into(),
+                    VideoFormat::Mp4,
+                    false,
+                    placement.read_only(),
+                    status.sender(),
+                    signal(false).sender(),
+                );
+                (status, placement)
+            })
+        };
+        let clip = include_bytes!("seek.mp4");
+        let cancelled = Scope::root();
+        mount(cancelled, clip);
+        cancelled.dispose();
+        let scope = Scope::root();
+        let (status, placement) = mount(scope, clip);
+        wait_until(|| status.get() != SurfaceStatus::Waiting)?;
+        assert_eq!(status.get(), SurfaceStatus::Live);
+        assert_eq!(host.subviews().count(), 1);
+        let view = find_player_view(&host).ok_or("missing AVPlayerView")?;
+        let player = unsafe { view.player() }.ok_or("missing AVPlayer")?;
+        assert_eq!(unsafe { player.rate() }, 0.0);
+        let item = unsafe { player.currentItem() }.ok_or("no current item")?;
+        let asset = unsafe { item.asset() }
+            .downcast::<AVURLAsset>()
+            .map_err(|_| "not a URL asset")?;
+        let path = unsafe { asset.URL() }
+            .to_file_path()
+            .ok_or("not a local file")?;
+        assert!(path.is_file());
+        assert!(path.extension().is_some_and(|extension| extension == "mp4"));
+        assert_eq!(view.frame().size.width, 320.0);
+        placement.update(|p| p.frame.size.width = 400.0);
+        wait_until(|| view.frame().size.width == 400.0)?;
+        unsafe { player.play() };
+        wait_until(|| unsafe { player.rate() > 0.0 })?;
+        scope.dispose();
+        assert!(!path.exists());
+        assert_eq!(host.subviews().count(), 0);
+        assert!(unsafe { view.player() }.is_none());
+        assert_eq!(unsafe { player.rate() }, 0.0);
+        let invalid = Scope::root();
+        let (status, _) = mount(invalid, b"not a movie");
+        wait_until(|| matches!(status.get(), SurfaceStatus::Failed(_)))?;
+        invalid.dispose();
+        assert_eq!(host.subviews().count(), 0);
         Ok(())
     }
 

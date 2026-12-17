@@ -80,7 +80,9 @@ mod window_chrome;
 
 pub use action_bar::{ActionBar, action_bar};
 pub use alert::{Alert, alert};
-pub use attachment::{AttachmentState, file_card, file_chip, lightbox, thumbnail};
+pub use attachment::{
+    AttachmentState, build_media_lightbox, file_card, file_chip, lightbox, thumbnail,
+};
 pub use avatar::{Avatar, AvatarGroup, AvatarSize, Presence, avatar, avatar_group, identity_color};
 pub use badge::{CountBadge, badge, count_badge, unread_dot};
 #[cfg(feature = "webview")]

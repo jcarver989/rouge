@@ -35,7 +35,10 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSCursor", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
+tempfile.workspace = true
+objc2-av-kit = { version = "0.3.2", default-features = false, features = ["std", "AVPlayerView", "objc2-app-kit", "objc2-av-foundation", "objc2-core-foundation"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVPlayer", "AVPlayerItem"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent", "block2", "NSCursor", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIResponder", "UIView", "objc2-core-foundation", "objc2-quartz-core"] }
@@ -56,7 +59,7 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = [
     "CssStyleDeclaration", "Document", "DomRect", "Element", "Event", "EventTarget", "HtmlCanvasElement",
-    "HtmlElement", "HtmlIFrameElement", "MessageEvent", "Node", "Window",
+    "Blob", "BlobPropertyBag", "Url", "HtmlVideoElement", "KeyboardEvent", "HtmlElement", "HtmlIFrameElement", "MessageEvent", "Node", "Window",
 ] }
 
 [lints]
@@ -81,3 +84,13 @@ objc2 = "0.6.3"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSView"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSObjCRuntime", "NSRunLoop", "NSString"] }
 raw-window-handle = "0.6"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+gloo-timers = { version = "0.4", features = ["futures"] }
+wasm-bindgen-futures = "0.4"
+wasm-bindgen-test = "0.3"
+web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "ImageData"] }
+
+[[test]]
+name = "platform_web_test"
+path = "tests/platform/web_test.rs"

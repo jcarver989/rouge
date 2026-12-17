@@ -1,5 +1,6 @@
+mod video;
+
 use super::round;
-use super::wk_web_view::WebKitView;
 use crate::engine::Layout;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -68,11 +69,11 @@ pub(super) struct Clip {
 }
 
 impl Clip {
-    pub(super) fn new(mtm: MainThreadMarker, parent: Retained<View>, web: &WebKitView) -> Self {
+    pub(super) fn new(mtm: MainThreadMarker, parent: Retained<View>, child: &NSView) -> Self {
         let (container, scaled) = (Container::new(mtm), Container::new(mtm));
         container.setWantsLayer(true);
         container.setHidden(true);
-        scaled.addSubview(web);
+        scaled.addSubview(child);
         container.addSubview(&scaled);
         parent.addSubview(&container);
         Clip {
@@ -82,9 +83,9 @@ impl Clip {
         }
     }
 
-    pub(super) fn focus(&self, web: &WebKitView) {
+    pub(super) fn focus(&self, child: &NSView) {
         if let Some(window) = self.parent.window() {
-            window.makeFirstResponder(Some(web));
+            window.makeFirstResponder(Some(child));
         }
     }
 
@@ -101,7 +102,7 @@ impl Clip {
         self.container.setHidden(true);
     }
 
-    pub(super) fn set_interactive(&self, _web: &WebKitView, interactive: bool) {
+    pub(super) fn set_interactive(&self, _child: &NSView, interactive: bool) {
         for view in [&self.container, &self.scaled] {
             let (enabled, _) = view.ivars();
             enabled.set(interactive);
@@ -111,7 +112,7 @@ impl Clip {
         }
     }
 
-    pub(super) fn place(&self, web: &WebKitView, layout: &Layout, opacity: f32) {
+    pub(super) fn place(&self, child: &NSView, layout: &Layout, opacity: f32) {
         let (clip, page) = (layout.clip, layout.page);
         let top = if self.parent.isFlipped() {
             f64::from(clip.origin.y)
@@ -139,10 +140,10 @@ impl Clip {
             f64::from(page.origin.x) / zoom,
             f64::from(page.origin.y) / zoom,
         );
-        if web.frame().size != unzoomed {
-            web.setFrameSize(unzoomed);
+        if child.frame().size != unzoomed {
+            child.setFrameSize(unzoomed);
         }
-        web.setFrameOrigin(origin);
+        child.setFrameOrigin(origin);
         if let Some(layer) = self.container.layer() {
             round(&layer, layout.corners);
         }

@@ -55,7 +55,10 @@ use crate::notification::provide_system_notifier;
 use rouge_core::text::TextSystem;
 use rouge_core::{AnyView, Cursor, Menu, Styled, View, div, safe_area, window_handle};
 #[cfg(feature = "webview")]
-use rouge_webview::{SystemEngine, WebEngine, provide_web_engine};
+use rouge_webview::{
+    SystemEngine, WebEngine, provide_web_engine,
+    video::{VideoEngine, provide_video_engine},
+};
 use rouge_widgets::{menu_bar, window_chrome};
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 use std::env::var_os;
@@ -150,9 +153,13 @@ pub(crate) fn default_menus(mut menus: Vec<Menu>) -> Vec<Menu> {
 #[cfg(feature = "webview")]
 pub(crate) fn web_engine<T>(host: T) -> impl FnOnce()
 where
-    SystemEngine<T>: WebEngine,
+    SystemEngine<T>: WebEngine + VideoEngine,
+    T: Clone,
 {
-    move || provide_web_engine(SystemEngine(host))
+    move || {
+        provide_video_engine(SystemEngine(host.clone()));
+        provide_web_engine(SystemEngine(host));
+    }
 }
 
 #[cfg(not(feature = "webview"))]
