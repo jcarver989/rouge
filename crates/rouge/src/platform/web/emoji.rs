@@ -74,9 +74,9 @@ fn draw_image(
     sequence: &str,
     bounds: Rect,
 ) -> Option<ImageData> {
-    let width = f64::from(bounds.size.width);
+    let mut width = bounds.size.width as u32;
     let height = f64::from(bounds.size.height);
-    context.clear_rect(0.0, 0.0, width, height);
+    context.clear_rect(0.0, 0.0, f64::from(CANVAS_SIDE), height);
     context
         .fill_text(
             sequence,
@@ -84,11 +84,20 @@ fn draw_image(
             -f64::from(bounds.origin.y),
         )
         .ok()?;
-    let pixels = context
-        .get_image_data(0.0, 0.0, width, height)
-        .ok()?
-        .data()
-        .0;
+    // Small Apple emoji can paint past actualBoundingBoxRight. Grow the readback
+    // only when ink reaches the last column, leaving the glyph origin unchanged.
+    let pixels = loop {
+        let pixels = context
+            .get_image_data(0.0, 0.0, f64::from(width), height)
+            .ok()?
+            .data()
+            .0;
+        let stride = width as usize * 4;
+        if width == CANVAS_SIDE || pixels.chunks_exact(stride).all(|row| row[stride - 1] == 0) {
+            break pixels;
+        }
+        width = (width + width.div_ceil(4)).min(CANVAS_SIDE);
+    };
     if !pixels
         .as_chunks::<4>()
         .0
@@ -97,5 +106,31 @@ fn draw_image(
     {
         return None;
     }
-    ImageData::rgba8(width as u32, height as u32, pixels).ok()
+    ImageData::rgba8(width, height as u32, pixels).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    fn readback_includes_ink_beyond_the_measured_right_edge() -> Result<(), JsValue> {
+        let canvas = OffscreenCanvas::new(CANVAS_SIDE, CANVAS_SIDE)?;
+        let context: OffscreenCanvasRenderingContext2d = canvas
+            .get_context("2d")?
+            .ok_or("no 2d context")?
+            .dyn_into()?;
+        // A shadow extends the ink without changing measureText, even without Apple fonts.
+        context.set_shadow_color("orange");
+        context.set_shadow_offset_x(4.0);
+        let glyph = draw(&context, "O", 16.0, 16.0).ok_or("missing glyph")?;
+        let full = context.get_image_data(0.0, 0.0, 64.0, 64.0)?.data();
+        let coverage = |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u32::from(p[3])).sum::<u32>();
+        assert_eq!(coverage(glyph.image.pixels()), coverage(&full.0));
+        Ok(())
+    }
 }
