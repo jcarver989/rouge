@@ -11,6 +11,9 @@ fn canonical_markdown_round_trips_unchanged() -> TestResult {
     let rich = RichText::new();
     let cases = [
         "plain text",
+        "- [ ] todo\n- [x] done",
+        "## **Status**\n\nReady\n\n---\n\n###### Next",
+        "| A | B |\n| --- | --- |\n| **one** | two |",
         "**bold** and _italic_ and ~~strike~~ and `code`",
         "first line\nsecond line",
         "one paragraph\n\nanother",
@@ -121,6 +124,11 @@ fn closing_a_delimiter_outside_a_word_turns_the_markdown_into_a_mark() -> TestRe
     let rich = RichText::new();
     let cases = [
         (
+            "[docs](https://example.com)",
+            line("paragraph", 0, "docs", &[(0..4, "link")]),
+        ),
+        ("__yes__", line("paragraph", 0, "yes", &[(0..3, "bold")])),
+        (
             "say **hi** now",
             line("paragraph", 0, "say hi now", &[(4..6, "bold")]),
         ),
@@ -170,6 +178,7 @@ fn typed_words_expand_only_at_boundaries_and_undo_restores_the_word() -> TestRes
 fn line_prefixes_start_blocks_and_an_empty_line_leaves_them() -> TestResult {
     let rich = RichText::new();
     let cases = [
+        ("## Title\nafter", [("h2", "Title"), ("paragraph", "after")]),
         ("- a\n\nafter", [("bullet", "a"), ("paragraph", "after")]),
         ("> q\n1. n", [("quote", "q"), ("quote", "1. n")]),
         (

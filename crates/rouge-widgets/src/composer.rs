@@ -7,13 +7,17 @@ use crate::material::{Material, MaterialExt};
 use crate::picker::{SearchPicker, SearchPickerEvent, SearchPickerHandle, search_picker};
 use crate::popover::{Hint, POPPED};
 use crate::progress::separator;
+#[cfg(feature = "syntax")]
+use crate::tokens::CONTROL_HEIGHT_LARGE;
 use crate::tokens::{
     COMPLETION_WIDTH, COMPOSER_MIN_HEIGHT, HAIRLINE, Hold, ICON_SIZE, MotionScale, Pace,
     ROW_HEIGHT, Radius, Space, TINT_ALPHA,
 };
 use crate::transient::{Transient, transient};
-use crate::typography::{READING, UiStyles};
+use crate::typography::{READING, UiStyles, apply_preset, markdown_heading};
 use crate::util::{TestId, by_touch, entry, is_touch};
+#[cfg(feature = "syntax")]
+use crate::{PickerItem, popover, syntax_spans, syntax_theme};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::editor::{
     ATOM_STR, AtomSpec, Attrs, BlockId, Document, EditError, Editor, Fragment, HistoryMode, KindId,
@@ -26,9 +30,15 @@ use rouge_core::{
     Underline, View, component, div, dynamic, editable, editable_document, focus_handle, motion,
     pct, scroll, show, switch, text, view,
 };
+#[cfg(feature = "syntax")]
+use rouge_core::{Placement, px};
 use rouge_markdown::RichText;
 use rouge_reactive::{Callback, Memo, Signal, Stored, batch, effect, memo, signal, spawn, stored};
+#[cfg(feature = "syntax")]
+use rouge_syntax::{languages, resolve_language};
 use rouge_theme::{ButtonVariant, ControlState, InteractionState};
+#[cfg(feature = "syntax")]
+use std::iter::once;
 use std::rc::Rc;
 
 #[derive(Clone, Copy)]
@@ -128,6 +138,25 @@ impl ComposerDraft {
         self.editor.update(|model| {
             let _ = model.edit(self.view, f);
         });
+    }
+
+    fn open_fence(self) -> bool {
+        let at = self.editor.with_untracked(|model| {
+            let caret = model.selection(self.view).ok()?.primary();
+            let block = model.document().block_containing(caret.head).ok()?;
+            if !caret.is_caret() || caret.head != block.range().end {
+                return None;
+            }
+            self.rich.with(|rich| rich.fence_opener(&block))?;
+            Some(caret.head)
+        });
+        let Some(at) = at else { return false };
+        self.edit(|tx| {
+            tx.replace(at..at, "\n")?;
+            tx.select(Selection::caret(at + 1));
+            Ok(())
+        });
+        true
     }
 
     fn delete_final_block(self) -> bool {
@@ -395,7 +424,7 @@ enum Tool {
 type Shortcut = Option<(&'static str, bool)>;
 
 impl Tool {
-    fn all(rich: &RichText) -> [(IconName, &'static str, Tool, Shortcut); 7] {
+    fn all(rich: &RichText) -> [(IconName, &'static str, Tool, Shortcut); 9] {
         [
             (
                 IconName::Bold,
@@ -422,6 +451,18 @@ impl Tool {
                 Some(("k", false)),
             ),
             (IconName::List, "List", Tool::Kind(rich.bullet), None),
+            (
+                IconName::ListOrdered,
+                "Numbered",
+                Tool::Kind(rich.ordered),
+                Some(("7", true)),
+            ),
+            (
+                IconName::Hash,
+                "Heading",
+                Tool::Kind(rich.headings[1]),
+                None,
+            ),
             (IconName::TextQuote, "Quote", Tool::Kind(rich.quote), None),
             (
                 IconName::Code,
@@ -524,11 +565,11 @@ impl View for Composer {
                     .editor
                     .with(|model| model.document().block_count() == 1)
         });
-        let field = draft_field(draft, self.placeholder.clone(), hinted)
+        let field = draft_field(draft, self.placeholder.clone(), hinted, Some(focus))
             .track_focus(focus)
             .submit_on_enter(!touch)
             .on_submit(move |_| {
-                if !menu.accept() {
+                if !menu.accept() && !draft.open_fence() {
                     send();
                 }
             })
@@ -643,6 +684,8 @@ impl View for Composer {
 #[derive(Clone, PartialEq)]
 enum Shape {
     Plain,
+    Heading(usize),
+    Table,
     Marker(String, usize),
     Quote,
     Code,
@@ -657,24 +700,53 @@ fn shape_of(rich: &RichText, doc: &Document, id: BlockId) -> Shape {
         kind if kind == rich.ordered => {
             Shape::Marker(format!("{}.", rich.ordinal(doc, &block)), block.depth())
         }
+        kind if kind == rich.table => Shape::Table,
         kind if kind == rich.quote => Shape::Quote,
         kind if kind == rich.code_block => Shape::Code,
-        _ => Shape::Plain,
+        kind => rich
+            .heading_level(kind)
+            .map_or(Shape::Plain, Shape::Heading),
     }
 }
 
-fn draft_field(draft: ComposerDraft, hint: Option<String>, hinted: Memo<bool>) -> EditableDocument {
+fn draft_field(
+    draft: ComposerDraft,
+    hint: Option<String>,
+    hinted: Memo<bool>,
+    focus: Option<FocusHandle>,
+) -> EditableDocument {
+    let code = code_renderer(draft, focus);
+    let rich = draft.rich();
     editable_document((draft.editor, draft.view))
+        .parse_paste(move |doc, at, text| {
+            if doc.block_containing(at).ok()?.kind() == rich.code_block
+                || doc.marks_at(at).iter().any(|m| m.kind == rich.code)
+            {
+                return None;
+            }
+            let fragment = rich.fragment(text);
+            fragment
+                .nodes()
+                .iter()
+                .any(|node| node.kind() != rich.paragraph || !node.is_plain())
+                .then_some(fragment)
+        })
         .mark_style(mark_style())
         .atom_style(mention_style(draft))
         .flex()
         .col()
         .w_full()
         .min_w(0.0)
-        .blocks(move |block| line(draft, block, hint.clone(), hinted))
+        .blocks(move |block| line(draft, block, hint.clone(), hinted, code))
 }
 
-fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bool>) -> impl View {
+fn line(
+    draft: ComposerDraft,
+    id: BlockId,
+    hint: Option<String>,
+    hinted: Memo<bool>,
+    code: impl Fn(BlockId, Editable) -> AnyView + Copy + 'static,
+) -> impl View {
     let shape = memo(move || {
         let doc = draft.editor.with(|model| model.document().clone());
         draft.rich.with(|rich| shape_of(rich, &doc, id))
@@ -695,6 +767,10 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
         );
         match shape.get() {
             Shape::Plain => field.into_any(),
+            Shape::Heading(level) => {
+                apply_preset(field, markdown_heading(level), FontRole::Ui).into_any()
+            }
+            Shape::Table => field.code().into_any(),
             Shape::Marker(label, depth) => view! {
                 <div flex items_start gap=Space::X2 w_full pl={Space::X6.px() * depth as f32}>
                     <text reading muted min_w=Space::X4>{label}</text>
@@ -706,14 +782,129 @@ fn line(draft: ComposerDraft, id: BlockId, hint: Option<String>, hinted: Memo<bo
                 <div w_full border_l=2.0 border_color=Ink::Border pl=Space::X2>{field}</div>
             }
             .into_any(),
-            Shape::Code => {
-                let field = field.font(FontRole::Code.name());
-                let ink = Theme::current().color(Role::Text);
-                let tint = move || ink.get().with_alpha(CODE_TINT);
-                view! { <div w_full bg=tint px=Space::X2>{field}</div> }.into_any()
-            }
+            Shape::Code => code(id, field.font(FontRole::Code.name())),
         }
     })
+}
+
+fn code_renderer(
+    draft: ComposerDraft,
+    focus: Option<FocusHandle>,
+) -> impl Fn(BlockId, Editable) -> AnyView + Copy {
+    let theme = Theme::current();
+    let ink = theme.color(Role::Text);
+    #[cfg(feature = "syntax")]
+    let syntax = memo(move || theme.with(syntax_theme));
+    #[cfg(feature = "syntax")]
+    let fences = {
+        let version = draft.editor.select(|editor| editor.version().clone());
+        memo(move || {
+            version.with(|_| ());
+            draft.editor.with_untracked(|editor| {
+                draft.rich.with(|rich| rich.code_blocks(editor.document()))
+            })
+        })
+    };
+    move |id, field| {
+        #[cfg(feature = "syntax")]
+        let (header, field) = {
+            let index = memo(move || {
+                draft
+                    .editor
+                    .with(|model| model.document().block(id).ok().map(|line| line.index()))
+            });
+            let header = switch(
+                move || {
+                    fences.with(|blocks| {
+                        let code = blocks.get(&index.get()?)?;
+                        Some(code.language().unwrap_or_default().to_owned())
+                    })
+                },
+                move |label| label.map(|language| language_picker(draft, id, language, focus)),
+            );
+            let spans = move || {
+                fences
+                    .with(|blocks| {
+                        let index = index.get()?;
+                        let (start, code) = blocks.range(..=index).next_back()?;
+                        resolve_language(code.language()?, "")?;
+                        let line = code.syntax().highlights.line(index - start)?;
+                        Some(syntax.with(|theme| syntax_spans(line, theme)))
+                    })
+                    .unwrap_or_default()
+            };
+            (header, field.spans(spans))
+        };
+        #[cfg(not(feature = "syntax"))]
+        let header = {
+            let _ = (draft, focus, id);
+            None::<Div>
+        };
+        let tint = move || ink.get().with_alpha(CODE_TINT);
+        view! { <div w_full bg=tint px=Space::X2>{header}{field}</div> }.into_any()
+    }
+}
+
+#[cfg(feature = "syntax")]
+fn language_picker(
+    draft: ComposerDraft,
+    first: BlockId,
+    language: String,
+    focus: Option<FocusHandle>,
+) -> impl View {
+    let open = signal(false);
+    let label = if language.is_empty() {
+        "Plain text".to_owned()
+    } else {
+        language.clone()
+    };
+    let trigger = view! {
+        <div flex items_center gap=Space::X1 min_h={by_touch(CONTROL_HEIGHT_LARGE, ICON_SIZE + Space::X2.px())} cursor=Cursor::Pointer>
+            <text label secondary no_wrap>{label}</text>
+            {Icon::new(IconName::ChevronDown, Ink::Muted).size(ICON_SIZE)}
+        </div>
+    };
+    let picker = popover(open, trigger, move || {
+        let choices: Vec<_> = once("").chain(languages()).collect();
+        let current = resolve_language(&language, "").unwrap_or_default();
+        let selected = choices
+            .iter()
+            .position(|name| *name == current)
+            .unwrap_or_default();
+        let items = choices
+            .iter()
+            .map(|&name| {
+                let label = if name.is_empty() { "Plain text" } else { name };
+                PickerItem::new(format!("code-language-{name}"), label)
+            })
+            .collect();
+        let handle = SearchPickerHandle::new(items, move |event| {
+            match event {
+                SearchPickerEvent::Chose(index) => {
+                    let rich = draft.rich();
+                    draft.edit(|tx| rich.set_code_language(tx, first, choices[index]));
+                }
+                SearchPickerEvent::Dismissed => (),
+                _ => return,
+            }
+            open.set(false);
+            if let Some(focus) = focus {
+                focus.focus();
+            }
+        })
+        .highlighted(selected);
+        search_picker(handle)
+            .searchable("Search languages")
+            .material(Material::Bare)
+            .max_list_height(px(ROW_HEIGHT * 6.0))
+            .w(COMPLETION_WIDTH)
+            .touch(|style| style.w_full())
+            .test_id("code-language-picker")
+    })
+    .placement(Placement::Above)
+    .access_label("Code language")
+    .test_id("code-language");
+    view! { <div flex items_center>{picker}</div> }
 }
 
 fn mark_style() -> impl Fn(&MarkSpec, &Attrs) -> Option<SpanStyle> + 'static {
@@ -915,7 +1106,7 @@ impl Launch {
     fn ghost(self) -> impl View {
         let ghost = self.ghost;
         self.lifting.each(move |()| {
-            let text = draft_field(ghost, None, memo(|| false));
+            let text = draft_field(ghost, None, memo(|| false), None);
             let rise = Keyframes::new()
                 .at(0.0, |pose| pose.translate_y(0.0).opacity(1.0))
                 .at(1.0, |pose| pose.translate_y(-LIFT_RISE).opacity(0.0))
@@ -958,7 +1149,7 @@ impl Menu {
             memo(move || {
                 draft
                     .editor
-                    .with(|model| caret_token(model, draft.view, &triggers))
+                    .with(|model| caret_token(model, draft, &triggers))
             })
         };
         effect(move || {
@@ -1084,13 +1275,17 @@ impl Menu {
     }
 }
 
-fn caret_token(model: &Editor, view: ViewId, triggers: &[Trigger]) -> Option<Token> {
-    let caret = model.selection(view).ok()?.primary();
+fn caret_token(model: &Editor, draft: ComposerDraft, triggers: &[Trigger]) -> Option<Token> {
+    let caret = model.selection(draft.view).ok()?.primary();
     if !caret.is_caret() {
         return None;
     }
     let doc = model.document();
-    let start = doc.block_containing(caret.head).ok()?.range().start;
+    let block = doc.block_containing(caret.head).ok()?;
+    if draft.rich.with(|rich| rich.code_block == block.kind()) {
+        return None;
+    }
+    let start = block.range().start;
     let text: String = doc.text_for_range(start..caret.head).collect();
     let token = Token::at(&text, text.len(), triggers)?;
     Some(Token {
@@ -1129,7 +1324,7 @@ fn toolbar(
             rule.into_iter().chain([button.into_any()])
         });
     view! {
-        <div flex items_center preserve_focus>
+        <div flex flex_wrap items_center preserve_focus>
             {..tools}
         </div>
     }

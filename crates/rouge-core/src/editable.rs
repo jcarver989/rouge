@@ -13,7 +13,7 @@ use crate::view::{BuildCx, Div, Op, Patch, Text, TextOp, View, div};
 use crate::window::EditAction;
 use crate::{DelegateStyle, Styled};
 use rouge_editor::{
-    AtomSpec, Attrs, BlockId, Document, Editor, MarkSpec, ReplicaId, Selection, ViewId,
+    AtomSpec, Attrs, BlockId, Document, Editor, Fragment, MarkSpec, ReplicaId, Selection, ViewId,
 };
 use rouge_macros::component;
 use rouge_reactive::{ReadSignal, Scope, Signal, effect, memo, on_cleanup, run_in, use_context};
@@ -230,6 +230,14 @@ impl<T> EditView<T> {
 }
 
 impl EditableDocument {
+    pub fn parse_paste(
+        mut self,
+        parse: impl Fn(&Document, usize, &str) -> Option<Fragment> + 'static,
+    ) -> Self {
+        self.scope.parse_paste = Some(Rc::new(parse));
+        self
+    }
+
     pub fn child(mut self, child: impl View) -> Self {
         self.div = self.div.child(child);
         self

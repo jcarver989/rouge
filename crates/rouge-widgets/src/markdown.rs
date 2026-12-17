@@ -2,7 +2,7 @@ use crate::fonts::{FontRole, UI_FONT};
 use crate::progress::rail;
 use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
 use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
-use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, preset};
+use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, markdown_heading, preset};
 use crate::{IconName, UiStyle, UiStyles, icon_button};
 use rouge_core::{
     BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, SpanStyle,
@@ -382,7 +382,9 @@ impl MarkdownRow {
     #[must_use]
     pub fn first_line_center(&self) -> f32 {
         match &self.kind {
-            Kind::Heading { level, .. } => BLOCK_PADDING_Y + line_height(heading(*level)) / 2.0,
+            Kind::Heading { level, .. } => {
+                BLOCK_PADDING_Y + line_height(markdown_heading(usize::from(*level))) / 2.0
+            }
             Kind::ListItem { .. } => line_height(READING) / 2.0,
             Kind::Quote { rows } => rows
                 .first()
@@ -437,11 +439,7 @@ impl MarkdownRow {
         match &self.kind {
             Kind::Heading { level, .. } => apply_preset(
                 paint.prose(),
-                if paint.compact {
-                    heading(MINOR_HEADING)
-                } else {
-                    heading(*level)
-                },
+                markdown_heading(usize::from(*level)),
                 FontRole::Ui,
             )
             .text_color(paint.markdown(|m| m.heading))
@@ -559,17 +557,6 @@ const BLOCK_PADDING_Y: f32 = Space::X1.px();
 const TABLE_CELL_PADDING_Y: f32 = Space::X2.px();
 const CODE_HEADER_HEIGHT: f32 = Space::X8.px();
 const TABLE: Typography = preset(UI_FONT, 14.0, 20.0, 400.0);
-
-const MINOR_HEADING: u8 = 4;
-
-const fn heading(level: u8) -> Typography {
-    match level {
-        1 => preset(UI_FONT, 26.0, 32.0, 600.0),
-        2 => preset(UI_FONT, 21.0, 28.0, 600.0),
-        3 => preset(UI_FONT, 17.0, 24.0, 600.0),
-        _ => preset(UI_FONT, 15.0, 24.0, 600.0),
-    }
-}
 
 fn line_height(typography: Typography) -> f32 {
     (typography.size * typography.line_height).round()

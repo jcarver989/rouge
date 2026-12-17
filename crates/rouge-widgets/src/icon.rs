@@ -87,6 +87,7 @@ icons! {
     Lightbulb => Lightbulb,
     Link => Link,
     List => List,
+    ListOrdered => ListOrdered,
     LoaderCircle => LoaderCircle,
     Lock => Lock,
     Maximize => Maximize2,

@@ -92,16 +92,12 @@ fn compact_code_blocks_are_highlighted_without_the_copy_header() -> TestResult {
 }
 
 #[rouge_core::test]
-fn compact_prose_is_set_in_reading_type_like_the_full_document() -> TestResult {
-    let source = "Body text\n\n# Big heading\n\n#### Small heading\n";
-    let full = set_in(source, false)?;
+fn compact_messages_keep_the_document_heading_hierarchy() -> TestResult {
+    let source = "Body text\n\n# Title\n\n## Section\n\n### Detail\n";
     let compact = set_in(source, true)?;
-    assert_eq!(compact[0], full[0], "body text keeps its size");
-    assert_eq!(
-        compact[1], full[2],
-        "headings all take the smallest heading's size"
-    );
-    assert_eq!(compact[2], full[2]);
+    assert_eq!(compact, set_in(source, false)?);
+    let [_, title, section, detail] = compact;
+    assert!(title > section && section > detail);
     Ok(())
 }
 
@@ -220,7 +216,7 @@ fn every_kind_of_block_and_the_gap_before_it_is_a_whole_number_of_units_tall() -
     Ok(())
 }
 
-fn set_in(source: &str, compact: bool) -> Result<[f32; 3], String> {
+fn set_in(source: &str, compact: bool) -> Result<[f32; 4], String> {
     let document = MarkdownDocument::parse(source);
     let ui = component_test().size(600.0, 400.0).build(move || {
         let view = markdown(document).palette(palette());
@@ -233,8 +229,9 @@ fn set_in(source: &str, compact: bool) -> Result<[f32; 3], String> {
     };
     Ok([
         height("Body text")?,
-        height("Big heading")?,
-        height("Small heading")?,
+        height("Title")?,
+        height("Section")?,
+        height("Detail")?,
     ])
 }
 

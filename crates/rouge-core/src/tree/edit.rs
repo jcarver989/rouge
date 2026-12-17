@@ -29,6 +29,7 @@ const CARET_HALF_PERIOD: f64 = 0.5;
 const CARET_IDLE: f64 = 10.0;
 
 pub(crate) type TextHandler = Rc<dyn Fn(&str)>;
+pub(crate) type PasteParser = Rc<dyn Fn(&Document, usize, &str) -> Option<Fragment>>;
 pub(crate) type MediaHandler = Rc<dyn Fn(ClipboardMedia)>;
 pub(crate) type MarkStyle = Rc<dyn Fn(&MarkSpec, &Attrs) -> Option<SpanStyle>>;
 pub(crate) type AtomStyle = Rc<dyn Fn(&AtomSpec, &Attrs) -> Option<SpanStyle>>;
@@ -441,6 +442,7 @@ pub(crate) struct EditScope {
     pub selection_signal: Option<Signal<Range<usize>>>,
     pub selection_color: Option<Color>,
     pub caret_color: Option<Color>,
+    pub parse_paste: Option<PasteParser>,
     pub on_paste: Option<MediaHandler>,
     pub mark_style: Option<MarkStyle>,
     pub atom_style: Option<AtomStyle>,
@@ -1106,27 +1108,30 @@ impl Tree {
             EditOp::Insert(text) => {
                 change = Some(EditTransaction::new().replace(target, sanitize(text, multiline)));
             }
-            EditOp::PasteText(text)
-                if rich(bound)
-                    && self.copied.as_ref().is_some_and(|copied| {
-                        copied.text == text && Arc::ptr_eq(&copied.schema, doc.schema())
-                    }) =>
-            {
-                let fragment = self.copied.as_ref().map(|copied| copied.fragment.clone());
-                if let Some(fragment) = fragment {
-                    let pasted = bound
-                        .write(|model, link| paste(model, link.view, range.clone(), &fragment))
-                        .flatten();
-                    if pasted.is_some() {
-                        self.sync_edit(id, bound, true);
-                    }
-                }
-                return self.settle(id, true, system);
-            }
             EditOp::PasteText(text) => {
-                change = Some(sanitize(text, multiline))
-                    .filter(|text| !text.is_empty())
-                    .map(|text| EditTransaction::new().replace(range.clone(), text));
+                let text = sanitize(text, multiline);
+                let fragment = self
+                    .copied
+                    .as_ref()
+                    .filter(|copied| {
+                        rich(bound)
+                            && copied.text == text
+                            && Arc::ptr_eq(&copied.schema, doc.schema())
+                    })
+                    .map(|copied| copied.fragment.clone())
+                    .or_else(|| self.scope(id)?.parse_paste.as_ref()?(&doc, range.start, &text));
+                if let Some(fragment) = fragment
+                    && bound
+                        .write(|model, link| paste(model, link.view, range.clone(), &fragment))
+                        .flatten()
+                        .is_some()
+                {
+                    self.sync_edit(id, bound, true);
+                    return self.settle(id, true, system);
+                }
+                if !text.is_empty() {
+                    change = Some(EditTransaction::new().replace(range.clone(), text));
+                }
             }
             EditOp::Compose { text, cursor } => {
                 let text = sanitize(text, multiline);

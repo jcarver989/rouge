@@ -73,6 +73,15 @@ pub(crate) const fn preset(
     }
 }
 
+pub(crate) const fn markdown_heading(level: usize) -> Typography {
+    match level {
+        1 => preset(UI_FONT, 26.0, 32.0, 600.0),
+        2 => preset(UI_FONT, 21.0, 28.0, 600.0),
+        3 => preset(UI_FONT, 17.0, 24.0, 600.0),
+        _ => preset(UI_FONT, 15.0, 24.0, 600.0),
+    }
+}
+
 pub(crate) fn apply_preset<T: Styled>(target: T, preset: Typography, role: FontRole) -> T {
     target
         .typography(Typography {

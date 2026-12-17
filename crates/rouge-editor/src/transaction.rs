@@ -403,16 +403,25 @@ impl Transaction {
         let at = range.start.to_offset(&self.doc)?;
         let end = range.end.to_offset(&self.doc)?;
         self.replace(at..end, "")?;
-        let (depth, before) = (
-            self.doc.block_containing(at)?.depth(),
-            self.doc.text().len_bytes(),
-        );
+        let target = self.doc.block_containing(at)?;
+        let before = self.doc.text().len_bytes();
         let mut nodes = fragment.nodes.clone();
         for node in &mut nodes {
-            node.depth += depth;
+            node.depth += target.depth();
         }
-        self.splice(at, &nodes, "", "", false)?;
-        Ok(at + self.doc.text().len_bytes() - before)
+        let structural =
+            |node: &Node| fragment.whole_blocks && node.kind != self.doc.schema().default_kind();
+        let shape = nodes.first().is_some_and(structural);
+        let prefix = shape && at > target.range().start;
+        let suffix = nodes.last().is_some_and(structural) && at < target.range().end;
+        self.splice(
+            at,
+            &nodes,
+            if prefix { "\n" } else { "" },
+            if suffix { "\n" } else { "" },
+            shape,
+        )?;
+        Ok(at + self.doc.text().len_bytes() - before - usize::from(suffix))
     }
 
     pub(crate) fn fill(&mut self, fragment: Fragment) -> Result<(), EditError> {

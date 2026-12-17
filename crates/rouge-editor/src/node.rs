@@ -36,6 +36,10 @@ impl Node {
         self.kind
     }
 
+    pub fn is_plain(&self) -> bool {
+        self.marks.is_empty() && self.atoms.is_empty()
+    }
+
     pub fn content(&self) -> &str {
         &self.text
     }
@@ -97,6 +101,7 @@ impl Node {
 
 #[derive(Clone, Debug, Default)]
 pub struct Fragment {
+    pub(crate) whole_blocks: bool,
     pub(crate) nodes: Vec<Node>,
 }
 
@@ -106,7 +111,10 @@ impl Fragment {
         for node in nodes {
             node.flatten(0, &mut flat);
         }
-        Self { nodes: flat }
+        Self {
+            nodes: flat,
+            whole_blocks: true,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
