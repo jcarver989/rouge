@@ -1,3 +1,4 @@
+pub(crate) mod haptics;
 mod locale;
 pub(crate) use locale::system_locale;
 

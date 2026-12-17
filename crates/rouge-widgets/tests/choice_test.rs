@@ -1,10 +1,38 @@
-use crate::common::builder;
+use crate::common::{builder, handheld_test};
 use rouge_core::access::{Action, Role, Toggled};
 use rouge_core::testing::{TestResult, assert_near};
 use rouge_core::view;
-use rouge_core::{Color, PointerButton, Styled, UiPalette, div};
+use rouge_core::{Color, PointerButton, Styled, UiPalette, WindowCommand, div};
 use rouge_reactive::signal;
-use rouge_widgets::{radio, toggle};
+use rouge_widgets::{CheckState, checkbox, radio, toggle};
+
+#[rouge_core::test]
+fn touch_haptics_follow_user_changes_not_signal_updates() -> TestResult {
+    let on = signal(false);
+    let state = signal(CheckState::Indeterminate);
+    let mut ui = handheld_test().build(move || {
+        div()
+            .flex()
+            .col()
+            .child(toggle(on).test_id("switch"))
+            .child(checkbox(state).test_id("box"))
+            .child(toggle(on).disabled(true).test_id("disabled"))
+    });
+    on.set(true);
+    ui.run_until_idle()?;
+    ui.tap_on("disabled")?;
+    assert!(ui.take_window_commands().is_empty());
+    ui.tap_on("switch")?;
+    ui.tap_on("box")?;
+    assert!(matches!(
+        ui.take_window_commands().as_slice(),
+        [
+            WindowCommand::ToggleHaptic(false),
+            WindowCommand::ToggleHaptic(true)
+        ]
+    ));
+    Ok(())
+}
 
 #[rouge_core::test]
 fn a_toggle_is_a_switch_and_radios_report_the_chosen_one() -> TestResult {
@@ -52,6 +80,7 @@ fn toggle_flips_its_signal_by_pointer_and_keyboard() -> TestResult {
     assert!(on.get());
     ui.press("space");
     assert!(!on.get(), "space toggles the focused switch");
+    assert!(ui.take_window_commands().is_empty());
     on.set(true);
     ui.run_until_idle()?;
     assert_near(

@@ -13,6 +13,7 @@ mod explain;
 mod file;
 mod focus;
 mod handle;
+pub mod haptic;
 mod image;
 pub mod inspect;
 mod keymap;

@@ -461,7 +461,15 @@ fn on_touch_a_long_press_opens_the_context_menu_and_a_tap_or_a_pan_does_not() ->
     ui.touch(TouchPhase::Start, at);
     ui.advance(0.3);
     assert_eq!(ui.bounds_of("menu-item-Flag"), None, "not yet");
+    assert!(ui.take_window_commands().is_empty());
     ui.run_until_idle()?;
+    assert_eq!(
+        ui.take_window_commands()
+            .iter()
+            .filter(|command| matches!(command, WindowCommand::LongPressHaptic))
+            .count(),
+        1
+    );
     let row = ui.rect_of("menu-item-Flag")?;
     assert!(
         row.origin.y > ui.rect_of("viewport")?.center().y,

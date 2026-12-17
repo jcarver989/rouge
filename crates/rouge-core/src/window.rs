@@ -261,6 +261,11 @@ pub enum WindowCommand {
     Quit,
     Focus,
     ClaimKeyboard,
+    ImpactHaptic,
+    SelectionHaptic,
+    ThresholdHaptic,
+    LongPressHaptic,
+    ToggleHaptic(bool),
     Menu(MenuItem),
 }
 
@@ -331,7 +336,7 @@ pub fn modifiers() -> ReadSignal<Modifiers> {
 }
 
 impl WindowHandle {
-    fn send(self, command: WindowCommand) {
+    pub(crate) fn send(self, command: WindowCommand) {
         self.post(Sent::Window(command));
     }
 

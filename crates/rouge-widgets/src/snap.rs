@@ -1,6 +1,6 @@
 use crate::tokens::Pace;
 use crate::util::{focus_frame, step_actions};
-use rouge_core::{Div, DragAxis, DragPhase, Key, Motion, Point, Timing, motion};
+use rouge_core::{Div, DragAxis, DragPhase, Key, Motion, Point, motion};
 use rouge_reactive::{Signal, effect, signal};
 
 pub(crate) fn dragged(
@@ -8,7 +8,7 @@ pub(crate) fn dragged(
     axis: DragAxis,
     at: Motion,
     range: impl Fn() -> (f32, f32) + 'static,
-    settle: impl Fn(f32, f32) -> Option<f32> + 'static,
+    settle: impl Fn(f32, f32) + 'static,
 ) -> Div {
     let origin = signal(0.0);
     let along = move |point: Point| match axis {
@@ -27,9 +27,7 @@ pub(crate) fn dragged(
             DragPhase::Cancel => at.set(origin.get_untracked()),
             DragPhase::End => {
                 let velocity = along(event.velocity);
-                if let Some(to) = settle(at.get() + velocity * PROJECTION, velocity) {
-                    at.fling_to(to, velocity, Timing::from(Pace::Gesture));
-                }
+                settle(at.get() + velocity * PROJECTION, velocity);
             }
         })
 }
@@ -81,14 +79,14 @@ impl Snap {
             axis,
             at,
             move || (rest(last), rest(0)),
-            move |projected, _| {
+            move |projected, velocity| {
                 let current = selected.get_untracked().min(last) as f32;
                 let nearest = ((lead - projected) / stride().max(1.0)).round().clamp(
                     (current - reach).max(0.0),
                     (current + reach).min(last as f32),
                 ) as usize;
                 selected.set_if_changed(nearest);
-                Some(rest(nearest))
+                at.fling_to(rest(nearest), velocity, Pace::Gesture);
             },
         )
         .on_key_down(move |event| {

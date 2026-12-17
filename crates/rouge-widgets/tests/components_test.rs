@@ -3,7 +3,7 @@ use rouge_core::access::{Action, Role, Toggled};
 use rouge_core::testing::{TestError, TestResult, TestUi, TestUiBuilder, assert_near, counter};
 use rouge_core::{
     AnyView, Color, Cursor, Div, ImeEvent, InputKind, Key, KeyEvent, Point, PointerButton, Rect,
-    Size, Styled, Theme, UiPalette, View, anchor, div, dynamic, show, text, view,
+    Size, Styled, Theme, UiPalette, View, WindowCommand, anchor, div, dynamic, show, text, view,
 };
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_widgets::testing::component_test;
@@ -875,6 +875,7 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
         row.origin.x,
         "a short swipe springs back"
     );
+    assert!(ui.take_window_commands().is_empty());
     ui.swipe_over(
         Point::new(right - 20.0, y),
         Point::new(right - 200.0, y),
@@ -887,6 +888,10 @@ fn row_actions_are_revealed_by_a_swipe_on_touch() -> TestResult {
         right,
         "a long swipe rests with the actions in view"
     );
+    assert!(matches!(
+        ui.take_window_commands().as_slice(),
+        [WindowCommand::ThresholdHaptic]
+    ));
     assert_eq!(ui.compositor_frames(1.0)?, 0, "nothing animates at rest");
     ui.tap(Point::new(row.origin.x + 12.0, y));
     ui.run_until_idle()?;

@@ -12,7 +12,7 @@ use crate::util::{Slotted, field_name, focus_ring, is_touch, long_press};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Placement, Point, PointerButton,
-    StyleDelta, Styled, View, anchor, component, div, key_convention, text, view,
+    StyleDelta, Styled, View, anchor, component, div, haptic, key_convention, text, view,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal, stored};
@@ -308,7 +308,9 @@ impl View for ContextMenu {
             });
             let root = if is_touch() {
                 long_press(root, move || {
-                    show();
+                    if !open.get_untracked() && show() {
+                        haptic::long_press();
+                    }
                 })
             } else {
                 root

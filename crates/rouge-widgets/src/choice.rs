@@ -1,3 +1,4 @@
+use crate::components::activate_check;
 use crate::tokens::{
     CHECKBOX_SIZE, CHECKBOX_SIZE_LARGE, CONTROL_HEIGHT_LARGE, DISABLED_OPACITY, Pace, Radius, Space,
 };
@@ -76,7 +77,7 @@ impl View for Toggle {
             .enabled(self.disabled.map(|off| !off))
             .on_press(move |down| pressed.set(down))
             .role(AccessRole::Switch)
-            .on_activate(move || checked.toggle())
+            .on_activate(move || activate_check(checked))
             .transition(Pace::Press);
         self.style.apply(track).build(cx);
     }

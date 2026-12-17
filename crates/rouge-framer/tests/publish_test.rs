@@ -484,6 +484,11 @@ fn generates_a_gradle_project_that_builds_the_rust_library() -> TestResult {
     .has(&[
         "package com.example.app;",
         "class RougeActivity extends GameActivity",
+        "public void impactHaptic()",
+        "public void selectionHaptic()",
+        "public void thresholdHaptic()",
+        "public void longPressHaptic()",
+        "public void toggleHaptic(boolean checked)",
         "public void stateChanged(State state, boolean dismissed)",
     ]);
     assert!(

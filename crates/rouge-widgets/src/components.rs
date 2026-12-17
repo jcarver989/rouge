@@ -18,14 +18,15 @@ use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Chord, Color, Container, Corners, Cursor, DelegateStyle, Div,
     DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
     MotionProp, Path, Point, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text,
-    Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, motion, pct, px, show,
-    summon, text, view,
+    Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, haptic, motion, pct, px,
+    show, summon, text, view,
 };
 use rouge_core::{Ground, Ink};
-use rouge_reactive::{Callback, Signal, signal, spawn, use_context};
+use rouge_reactive::{Callback, Signal, signal, spawn, untrack, use_context};
 use rouge_theme::{
     ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState,
 };
+use std::cell::Cell;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -491,6 +492,15 @@ pub trait CheckModel: Copy + 'static {
     fn toggle(self);
 }
 
+pub(crate) fn activate_check(model: impl CheckModel) {
+    let before = untrack(|| model.state());
+    model.toggle();
+    let after = untrack(|| model.state());
+    if before != after && after != CheckState::Indeterminate {
+        haptic::toggle(after == CheckState::Checked);
+    }
+}
+
 impl CheckModel for Signal<bool> {
     fn state(self) -> CheckState {
         if self.get() {
@@ -622,7 +632,7 @@ impl<T: CheckModel> View for Checkbox<T> {
                 CheckState::Checked => Toggled::True,
                 CheckState::Indeterminate => Toggled::Mixed,
             })
-            .on_activate(move || model.toggle());
+            .on_activate(move || activate_check(model));
         let root = root.when_some(self.tooltip.clone(), Div::access_label);
         self.style.apply(root).hint(self.tooltip).build(cx);
     }
@@ -1411,7 +1421,8 @@ fn hovered(
 }
 
 fn swiped(root: Div, actions: Vec<RowAction>, on_click: Callback) -> Div {
-    let (x, origin, tray) = (motion(0.0), signal(0.0), anchor());
+    let (x, origin, tray) = (motion(0.0), Cell::new(0.0), anchor());
+    let revealed = Cell::new(false);
     let rest = move |open: bool| {
         let to = if open { -tray.size().width } else { 0.0 };
         x.animate_to(to, Pace::Gesture);
@@ -1428,21 +1439,28 @@ fn swiped(root: Div, actions: Vec<RowAction>, on_click: Callback) -> Div {
         .drag_axis(DragAxis::Horizontal)
         .on_drag(move |event| {
             let width = tray.size().width;
+            let threshold = -width / 2.0;
+            let reveal = |offset| {
+                if offset < threshold && !revealed.replace(true) {
+                    haptic::threshold();
+                }
+            };
             match event.phase {
-                DragPhase::Start => origin.set(x.get()),
+                DragPhase::Start => {
+                    origin.set(x.get());
+                    revealed.set(origin.get() < threshold);
+                }
                 DragPhase::Move => {
-                    let to = origin.get_untracked() + event.translation.x;
+                    let to = origin.get() + event.translation.x;
+                    reveal(to);
                     let past = (-width - to).max(0.0);
                     x.set(to.clamp(-width, 0.0) - past * SWIPE_RESISTANCE);
                 }
-                DragPhase::Cancel => x.set(origin.get_untracked()),
+                DragPhase::Cancel => x.set(origin.get()),
                 DragPhase::End => {
                     let projected = x.get() + event.velocity.x * SWIPE_PROJECTION;
-                    let to = if projected < -width / 2.0 {
-                        -width
-                    } else {
-                        0.0
-                    };
+                    reveal(projected);
+                    let to = if projected < threshold { -width } else { 0.0 };
                     x.fling_to(to, event.velocity.x, Timing::from(Pace::Gesture));
                 }
             }

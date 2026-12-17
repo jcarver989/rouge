@@ -1,7 +1,7 @@
 use crate::AppError;
 #[cfg(devtools)]
 use crate::devtools::Overlay;
-use crate::platform::{Current, Platform, warn};
+use crate::platform::{Current, Platform, haptics, warn};
 use crate::profile::{Profile, ProfileSettings};
 use crate::proof::with_proof_mark;
 #[cfg(devtools)]
@@ -481,6 +481,11 @@ impl Driver {
                     WindowCommand::Menu(item) => {
                         item.dispatch(&mut self.ui);
                     }
+                    WindowCommand::ImpactHaptic => haptics::impact(),
+                    WindowCommand::SelectionHaptic => haptics::selection(),
+                    WindowCommand::ThresholdHaptic => haptics::threshold(),
+                    WindowCommand::LongPressHaptic => haptics::long_press(),
+                    WindowCommand::ToggleHaptic(checked) => haptics::toggle(checked),
                     command => pending.push(command),
                 }
             }

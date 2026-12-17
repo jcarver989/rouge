@@ -312,6 +312,11 @@ pub(crate) fn window_command(window: &Window, command: WindowCommand) {
         WindowCommand::Close
         | WindowCommand::Quit
         | WindowCommand::ClaimKeyboard
+        | WindowCommand::ImpactHaptic
+        | WindowCommand::SelectionHaptic
+        | WindowCommand::ThresholdHaptic
+        | WindowCommand::LongPressHaptic
+        | WindowCommand::ToggleHaptic(_)
         | WindowCommand::Menu(_)
         | WindowCommand::Navigate(_)
         | WindowCommand::Redirect(_) => {}

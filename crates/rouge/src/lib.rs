@@ -51,8 +51,8 @@ pub mod prelude {
         StyleDelta, Styled, Surface, SurfaceError, SurfaceSource, SurfaceStatus, Text, TextAlign,
         TextStyle, Theme, Tween, Typography, UiPalette, Underline, View, VirtualItems,
         VirtualListHandle, VirtualSource, WindowHandle, anchor, appearance, auto, canvas,
-        component, div, dynamic, each, editable, editable_document, focus_handle, icon, image,
-        keyboard_inset, motion, overlay, pct, px, rich_text, route, safe_area, scroll,
+        component, div, dynamic, each, editable, editable_document, focus_handle, haptic, icon,
+        image, keyboard_inset, motion, overlay, pct, px, rich_text, route, safe_area, scroll,
         scroll_handle, show, surface, switch, text, use_binding, view, virtual_items, virtual_list,
         virtual_list_handle, virtual_row_index, window_focused, window_handle, window_size, zoom,
     };

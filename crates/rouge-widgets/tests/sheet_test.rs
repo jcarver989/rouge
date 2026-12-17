@@ -1,6 +1,6 @@
 use rouge_core::testing::{TestError, TestResult, TestUi, counter};
 use rouge_core::view;
-use rouge_core::{Point, Styled, div};
+use rouge_core::{InputKind, Point, Styled, WindowCommand, div};
 use rouge_reactive::{Signal, signal};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::{Detent, sheet};
@@ -27,16 +27,20 @@ fn a_drag_settles_on_the_nearest_detent_and_a_flick_carries_it_further() -> Test
     let (mut ui, open) = queue([Detent::Medium, Detent::Large]);
     open.set(true);
     ui.run_until_idle()?;
+    ui.set_input(InputKind::Touch);
     ui.swipe_over(Point::new(200.0, 410.0), Point::new(200.0, 380.0), 1.0);
     ui.run_until_idle()?;
     assert_eq!(top(&mut ui)?, 400.0, "a short slow drag springs back");
+    assert_eq!(impacts(&mut ui), 0);
     ui.swipe_over(Point::new(200.0, 410.0), Point::new(200.0, 100.0), 1.0);
+    assert_eq!(impacts(&mut ui), 0, "wait for the sheet to land");
     ui.run_until_idle()?;
     assert_eq!(
         top(&mut ui)?,
         8.0,
         "dragged most of the way, it opens fully"
     );
+    assert_eq!(impacts(&mut ui), 1);
     ui.swipe_over(Point::new(200.0, 20.0), Point::new(200.0, 80.0), 0.05);
     ui.run_until_idle()?;
     assert_eq!(
@@ -44,8 +48,10 @@ fn a_drag_settles_on_the_nearest_detent_and_a_flick_carries_it_further() -> Test
         400.0,
         "a quick flick down drops a detent although it moved only a little"
     );
+    assert_eq!(impacts(&mut ui), 1);
     ui.swipe_over(Point::new(200.0, 410.0), Point::new(200.0, 700.0), 0.3);
     ui.run_until_idle()?;
+    assert_eq!(impacts(&mut ui), 0);
     assert!(!open.get(), "dragged off the bottom, it closes");
     assert_eq!(ui.bounds_of("queue"), None);
     Ok(())
@@ -130,4 +136,11 @@ fn queue(detents: [Detent; 2]) -> (TestUi, Signal<bool>) {
 
 fn top(ui: &mut TestUi) -> Result<f32, TestError> {
     Ok(ui.rect_of("queue")?.origin.y.round())
+}
+
+fn impacts(ui: &mut TestUi) -> usize {
+    ui.take_window_commands()
+        .iter()
+        .filter(|command| matches!(command, WindowCommand::ImpactHaptic))
+        .count()
 }
