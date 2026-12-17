@@ -101,6 +101,7 @@ impl View for Chip {
             ControlSize::Small => ControlSize::Small.metrics(),
             ControlSize::Medium | ControlSize::Large => ControlSize::Medium.metrics(),
         };
+        let has_glyph = self.glyph.is_some();
         let glyph = self.glyph.map(|glyph| {
             text(glyph)
                 .no_wrap()
@@ -124,10 +125,17 @@ impl View for Chip {
             face
         } else {
             face.selected(move |style| {
-                style
-                    .bg(Ground::Accent)
-                    .border_color(Color::TRANSPARENT)
-                    .text_color(Ink::Text)
+                if has_glyph {
+                    style
+                        .bg(Ground::AccentTint)
+                        .border_color(Ink::Accent)
+                        .text_color(Ink::Accent)
+                } else {
+                    style
+                        .bg(Ground::Accent)
+                        .border_color(Color::TRANSPARENT)
+                        .text_color(Ink::Text)
+                }
             })
             .is_selected(self.selected)
         }
