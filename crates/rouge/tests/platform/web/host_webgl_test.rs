@@ -2,6 +2,7 @@
 
 mod support;
 
+use gloo_timers::future::TimeoutFuture;
 use js_sys::Function;
 use rouge::core::{Styled, div, window_handle};
 use rouge::reactive::signal;
@@ -27,10 +28,11 @@ async fn a_page_asking_for_the_gl_backend_draws_and_recovers_after_context_loss(
     until("the first frame", || shows(&canvas, [255, 0, 0, 255])).await?;
     click(&canvas)?;
     until("the click", || document.title() == "clicked 1").await?;
-    until("the clicked frame", || shows(&canvas, [0, 0, 255, 255])).await?;
-    let lose = loser(&gl)?;
-    lose.lose_context();
-    until("the context loss", || gl.is_context_lost()).await?;
+    until("the frame outside the last layer", || {
+        shows(&canvas, [0, 0, 255, 255])
+    })
+    .await?;
+    let lose = lose_context(&gl).await?;
     click(&canvas)?;
     until("the click while lost", || document.title() == "clicked 2").await?;
     lose.restore_context();
@@ -49,9 +51,7 @@ async fn a_context_restored_while_hidden_reconnects_once_the_page_is_visible() -
     let canvas = drawn(&document, &container, "hidden").await?;
     let gl = context(&canvas)?;
     until("the first frame", || shows(&canvas, [255, 0, 0, 255])).await?;
-    let lose = loser(&gl)?;
-    lose.lose_context();
-    until("the context loss", || gl.is_context_lost()).await?;
+    let lose = lose_context(&gl).await?;
     Function::new_no_args(
         "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });",
     )
@@ -84,6 +84,7 @@ fn mount(canvas: &str, title: &str) -> Result<(), JsValue> {
                     1 => 0x0000ffu32,
                     _ => 0x00ff00u32,
                 })
+                .child(div().layer().size(16.0).bg(0xffffffu32))
                 .on_click(move |_| {
                     clicks.update(|count| *count += 1);
                     window_handle().set_title(format!("clicked {}", clicks.get()));
@@ -100,11 +101,15 @@ fn context(canvas: &HtmlCanvasElement) -> Result<WebGl2RenderingContext, JsValue
         .dyn_into()?)
 }
 
-fn loser(gl: &WebGl2RenderingContext) -> Result<WebglLoseContext, JsValue> {
-    Ok(gl
+async fn lose_context(gl: &WebGl2RenderingContext) -> Result<WebglLoseContext, JsValue> {
+    let lose: WebglLoseContext = gl
         .get_extension("WEBGL_lose_context")?
         .ok_or("no lose extension")?
-        .unchecked_into())
+        .unchecked_into();
+    lose.lose_context();
+    TimeoutFuture::new(0).await;
+    assert!(gl.is_context_lost());
+    Ok(lose)
 }
 
 fn preserve_drawing_buffers() -> Result<(), JsValue> {

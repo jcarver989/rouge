@@ -1701,6 +1701,12 @@ impl Renderer {
                 }
             }
         }
+        // WebGL's final blit inherits the last draw's scissor, clipping the entire frame.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let size = view.texture().size();
+            bound.scissor(&mut pass, Scissor::full((size.width, size.height)));
+        }
     }
 
     pub fn draw(
