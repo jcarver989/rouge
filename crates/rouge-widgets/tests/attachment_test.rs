@@ -51,6 +51,30 @@ fn a_thumbnail_in_a_tray_can_be_removed_and_veils_while_it_is_busy() -> TestResu
 }
 
 #[rouge_core::test]
+fn a_lightbox_fits_both_edges_of_a_wide_image_inside_a_smaller_window() -> TestResult {
+    let red = [255, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    let row = [
+        red.repeat(128),
+        [0, 0, 0, 255].repeat(2304),
+        blue.repeat(128),
+    ]
+    .concat();
+    let image = ImageData::rgba8(2560, 1080, row.repeat(1080))?;
+    let shown = signal(Some(ImageSource::Data(image)));
+    let mut ui = component_test().size(480.0, 320.0).build(move || {
+        view! { <div size_full><lightbox shown test_id="lightbox"/></div> }
+    });
+    ui.run_until_idle()?;
+    let image = ui.rect_of("lightbox-image")?;
+    assert!(image.origin.x >= 0.0 && image.max().x <= 480.0, "{image:?}");
+    let y = image.center().y as u32;
+    assert_eq!(ui.pixel(image.origin.x as u32 + 8, y)?, red);
+    assert_eq!(ui.pixel(image.max().x as u32 - 8, y)?, blue);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_lightbox_steps_through_images_with_its_buttons_and_the_arrow_keys() -> TestResult {
     let red = ImageSource::Data(ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?);
     let shown = signal(Some(red));

@@ -219,7 +219,7 @@ pub fn lightbox(
             <div relative flex col items_end gap=Space::X2 max_w=pct(100.0) max_h=pct(100.0)
                  on_key_down=on_key>
                 <div flex material=Material::Mist>{previous}{next}{close}</div>
-                <div flex min_h=0.0 rounded=Radius::Panel overflow_hidden test_id?={id.part("image")}>
+                <div flex max_w=pct(100.0) min_h=0.0 rounded=Radius::Panel overflow_hidden test_id?={id.part("image")}>
                     {picture}
                 </div>
             </div>
