@@ -49,7 +49,9 @@ impl IoSurface {
         let values: Vec<&CFNumber> = numbers.iter().map(|number| &**number).collect();
         let properties = CFDictionary::from_slices(&keys, &values);
         let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }.ok_or(failed)?;
-        Ok(IoSurface(surface))
+        let surface = IoSurface(surface);
+        surface.write(|bytes, _| bytes.fill(0))?;
+        Ok(surface)
     }
 
     pub fn width(&self) -> u32 {
@@ -117,12 +119,18 @@ pub fn import_io_surface(
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
+        texture_binding_view_dimension: None,
         format,
         usage,
         view_formats: &[],
     };
     Ok(unsafe {
-        device.create_texture_from_hal::<Metal>(texture, &descriptor, TextureUses::UNINITIALIZED)
+        device.create_texture_from_hal::<Metal>(
+            texture,
+            &descriptor,
+            TextureUses::UNINITIALIZED,
+            true,
+        )
     })
 }
 
