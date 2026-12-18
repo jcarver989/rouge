@@ -98,7 +98,7 @@ async fn the_input_kind_follows_the_pointer_that_was_last_used() -> Result<(), J
 }
 
 #[wasm_bindgen_test]
-async fn a_dom_paste_lands_in_the_focused_editor() -> Result<(), JsValue> {
+async fn paste_reaches_the_editor_after_window_focus_returns() -> Result<(), JsValue> {
     let document = document()?;
     let container = container(&document, "paste-host")?;
     App::new()
@@ -127,13 +127,19 @@ async fn a_dom_paste_lands_in_the_focused_editor() -> Result<(), JsValue> {
     })
     .await?;
     let input = document.active_element().ok_or("no focused input")?;
-    let data = DataTransfer::new()?;
-    data.set_data("text/plain", "from the page")?;
+    switch_away_and_back();
+    next_frame().await?;
+    assert_eq!(document.active_element(), Some(input.clone()));
     let init = ClipboardEventInit::new();
     init.set_bubbles(true);
     init.set_cancelable(true);
-    init.set_clipboard_data(Some(&data));
+    init.set_clipboard_data(Some(&DataTransfer::new()?));
     let paste = ClipboardEvent::new_with_event_init_dict("paste", &init)?;
+    // Firefox gives synthetic paste events their own empty DataTransfer.
+    paste
+        .clipboard_data()
+        .ok_or("no clipboard data")?
+        .set_data("text/plain", "from the page")?;
     input.dispatch_event(&paste)?;
     until("the pasted text", || {
         document.title() == "value from the page"
@@ -210,6 +216,15 @@ async fn unmounting_cancels_pending_wakes() -> Result<(), JsValue> {
 }
 
 #[wasm_bindgen(inline_js = "
+export function switch_away_and_back() {
+    Object.defineProperty(document, 'hasFocus', {value: () => false, configurable: true});
+    try {
+        window.dispatchEvent(new Event('blur'));
+    } finally {
+        delete document.hasFocus;
+        window.dispatchEvent(new Event('focus'));
+    }
+}
 export function timers_on_hide() {
     const timeout = window.setTimeout;
     let timers = 0;
@@ -225,6 +240,7 @@ export function timers_on_hide() {
     return timers;
 }")]
 extern "C" {
+    fn switch_away_and_back();
     fn timers_on_hide() -> u32;
 }
 

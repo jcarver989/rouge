@@ -971,12 +971,17 @@ impl Host {
     }
 
     fn blur(&self, state: &mut State) {
-        state.composing = false;
         state.touch = None;
         self.input.set_value("");
         let ui = state.driver.ui();
         ui.set_focused(false);
-        ui.clear_focus();
+        if state.composing {
+            state.composing = false;
+            ui.ime(ImeEvent::Preedit {
+                text: String::new(),
+                cursor: None,
+            });
+        }
     }
 
     fn inset(&self, state: &mut State) {
