@@ -1,4 +1,5 @@
 use crate::fonts::{FontRole, UI_FONT};
+use crate::menu::{MenuItem, lazy_context_menu};
 use crate::popover::AnchoredOverlay;
 use crate::progress::rail;
 use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
@@ -34,6 +35,7 @@ pub struct MarkdownPaint {
     palette: Memo<MarkdownPalette>,
     syntax: Memo<SyntaxTheme>,
     on_link: Callback<(String,)>,
+    link_menu: Option<Stored<Option<String>>>,
     me: Option<Memo<String>>,
     inline_image: Option<Stored<InlineImageResolver>>,
     compact: bool,
@@ -105,6 +107,7 @@ impl MarkdownPaint {
             }),
             syntax: memo(move || theme.with(syntax_theme)),
             on_link: Callback::default(),
+            link_menu: None,
             me: None,
             inline_image: None,
             compact: false,
@@ -197,6 +200,12 @@ pub fn markdown(source: impl Into<MarkdownSource>) -> Markdown {
 }
 
 impl Markdown {
+    #[must_use]
+    pub fn link_menu(mut self) -> Self {
+        self.paint.link_menu = Some(stored(None));
+        self
+    }
+
     pub fn on_link(mut self, on_link: impl Into<Callback<(String,)>>) -> Self {
         self.paint = self.paint.on_link(on_link);
         self
@@ -253,7 +262,21 @@ impl View for Markdown {
         };
         let root =
             view! { <div flex col min_w=0.0>{each(rows, |entry: &Entry| entry.key, row)}</div> };
-        self.style.apply(root).build(cx);
+        if let Some(link) = paint.link_menu {
+            let window = window_handle();
+            let menu = lazy_context_menu(root, move || {
+                let Some(url) = link.get() else {
+                    return Vec::new();
+                };
+                vec![
+                    MenuItem::callback("Copy link", move || window.copy_text(url.clone()))
+                        .icon(IconName::Link),
+                ]
+            });
+            self.style.apply(menu).build(cx);
+        } else {
+            self.style.apply(root).build(cx);
+        }
     }
 }
 
@@ -910,10 +933,18 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
     }
     let hovered = signal(false);
     let on_link = paint.on_link;
+    let link_menu = paint.link_menu;
     let (hover, click) = (Arc::clone(content), Arc::clone(content));
     text.cursor(move || hovered.get().then_some(Cursor::Pointer))
         .on_range_hover(move |index| {
-            hovered.set_if_changed(openable_link(&hover, index).is_some());
+            let link = openable_link(&hover, index);
+            hovered.set_if_changed(link.is_some());
+            if let Some(menu) = link_menu {
+                menu.set(
+                    link.filter(|link| link.openable())
+                        .map(|link| link.destination.clone()),
+                );
+            }
         })
         .on_range_click(move |index| {
             if let Some(link) = openable_link(&click, index) {

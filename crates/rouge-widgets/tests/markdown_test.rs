@@ -97,6 +97,21 @@ fn clicking_explicit_and_bare_links_opens_them() -> TestResult {
 }
 
 #[rouge_core::test]
+fn the_link_menu_copies_only_the_target_under_the_pointer() -> TestResult {
+    let (mut ui, actions) = rendered("[one](https://one.test) then [two](https://two.test)");
+    let clipboard = MemoryClipboard::new();
+    ui.set_clipboard(clipboard.clone());
+    ui.play(r#"hover "one""#)?;
+    ui.play(r#"right-click "then""#)?;
+    assert!(ui.text_bounds("Copy link").is_none());
+    ui.play(r#"right-click "two""#)?;
+    ui.click_text("Copy link")?;
+    assert_eq!(clipboard.text().as_deref(), Some("https://two.test"));
+    assert!(actions.borrow().is_empty());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn links_show_a_pointer_only_while_hovered() -> TestResult {
     let (mut ui, _) = rendered("See https://example.com today");
     let link = ui.text_bounds("example.com").ok_or("link text")?.center();
@@ -276,9 +291,12 @@ fn set_in(source: &str, compact: bool) -> Result<[f32; 4], String> {
 fn rendered(source: &str) -> (TestUi, Rc<RefCell<Vec<String>>>) {
     let (links, link) = recorder();
     let document = MarkdownDocument::parse(source);
-    let ui = component_test()
-        .size(600.0, 200.0)
-        .build(move || markdown(document).palette(palette()).on_link(link));
+    let ui = component_test().size(600.0, 200.0).build(move || {
+        markdown(document)
+            .palette(palette())
+            .link_menu()
+            .on_link(link)
+    });
     (ui, links)
 }
 
