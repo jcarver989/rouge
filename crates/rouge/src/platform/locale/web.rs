@@ -1,4 +1,4 @@
-use chrono::Timelike;
+use jiff::civil::Time;
 use js_sys::{
     Array,
     Intl::{DateTimeFormat, DateTimeFormatOptions, DateTimeStyle},
@@ -12,7 +12,7 @@ pub(crate) fn system_locale() -> Locale {
     options.set_time_zone("UTC");
     let format = DateTimeFormat::new(&Array::new(), &options).format();
     Locale::new(move |time| {
-        let millis = time.num_seconds_from_midnight() * 1000;
+        let millis = time.duration_since(Time::MIN).as_millis_f64();
         format
             .call1(&JsValue::UNDEFINED, &millis.into())
             .ok()

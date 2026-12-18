@@ -30,7 +30,7 @@ tokio-rt = ["rouge-reactive/tokio-rt", "tokio/macros", "tokio/rt", "tokio/time"]
 updater = ["dep:rouge-update", "dep:isocountry", "dep:objc2-store-kit", "open-url", "persist"]
 
 [dependencies]
-chrono.workspace = true
+jiff.workspace = true
 rouge-inspect = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

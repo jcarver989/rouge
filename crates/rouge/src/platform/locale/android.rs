@@ -1,5 +1,5 @@
 use crate::platform::android::java;
-use chrono::Timelike;
+use jiff::civil::Time;
 use jni::objects::{JString, JValue};
 use jni::{jni_sig, jni_str};
 use rouge_core::Locale;
@@ -37,7 +37,7 @@ pub(crate) fn system_locale() -> Locale {
     };
     Locale::new(move |time| {
         java(|env, _| {
-            let millis = i64::from(time.num_seconds_from_midnight()) * 1000;
+            let millis = time.duration_since(Time::MIN).as_secs() * 1000;
             let date = env.new_object(
                 jni_str!("java/util/Date"),
                 jni_sig!("(J)V"),

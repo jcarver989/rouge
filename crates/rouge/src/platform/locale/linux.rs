@@ -1,4 +1,3 @@
-use chrono::Timelike;
 use icu_datetime::{
     DateTimeFormatter, DateTimeFormatterPreferences, fieldsets::T, input::Time,
     options::TimePrecision, preferences::HourCycle,

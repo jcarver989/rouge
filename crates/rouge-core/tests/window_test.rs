@@ -1,4 +1,4 @@
-use chrono::NaiveTime;
+use jiff::civil::Time;
 use rouge_core::testing::{TestResult, TestUiBuilder};
 use rouge_core::{
     Appearance, EditAction, KeyConvention, Locale, Menu, MenuItem, Point, Styled, TimeFormat,
@@ -36,25 +36,25 @@ fn the_root_view_reads_the_system_appearance_while_it_is_built() {
 
 #[test]
 fn midnight_and_noon_have_distinct_time_labels() -> TestResult {
-    let noon = NaiveTime::from_hms_opt(12, 0, 0).ok_or("noon")?;
+    let noon = Time::new(12, 0, 0, 0)?;
     let twelve = Locale::from(TimeFormat::TwelveHour);
     let twenty_four = Locale::from(TimeFormat::TwentyFourHour);
-    assert_eq!(twelve.format_time(NaiveTime::MIN), "12:00 AM");
+    assert_eq!(twelve.format_time(Time::MIN), "12:00 AM");
     assert_eq!(twelve.format_time(noon), "12:00 PM");
-    assert_eq!(twenty_four.format_time(NaiveTime::MIN), "00:00");
+    assert_eq!(twenty_four.format_time(Time::MIN), "00:00");
     assert_eq!(twenty_four.format_time(noon), "12:00");
     Ok(())
 }
 
 #[rouge_core::test]
 fn a_window_can_change_its_time_formatter_without_changing_another_window() -> TestResult {
-    let root = || text(|| locale().format_time(NaiveTime::MIN));
+    let root = || text(|| locale().format_time(Time::MIN));
     let mut ui = TestUiBuilder::default()
         .locale(TimeFormat::TwelveHour)
         .build(root);
     let other = TestUiBuilder::default().build(root);
     assert!(ui.text_bounds("12:00 AM").is_some());
-    ui.set_locale(Locale::new(|time| time.format("%H.%M").to_string()));
+    ui.set_locale(Locale::new(|time| time.strftime("%H.%M").to_string()));
     ui.run_until_idle()?;
     assert!(ui.text_bounds("00.00").is_some());
     assert!(other.text_bounds("00:00").is_some());

@@ -1,5 +1,5 @@
 use crate::window::window_handle;
-use chrono::NaiveTime;
+use jiff::civil::Time;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -11,17 +11,17 @@ pub enum TimeFormat {
 
 #[derive(Clone)]
 pub struct Locale {
-    time: Rc<dyn Fn(NaiveTime) -> String>,
+    time: Rc<dyn Fn(Time) -> String>,
 }
 
 impl Locale {
-    pub fn new(time: impl Fn(NaiveTime) -> String + 'static) -> Self {
+    pub fn new(time: impl Fn(Time) -> String + 'static) -> Self {
         Self {
             time: Rc::new(time),
         }
     }
 
-    pub fn format_time(&self, time: NaiveTime) -> String {
+    pub fn format_time(&self, time: Time) -> String {
         (self.time)(time)
     }
 }
@@ -32,7 +32,7 @@ impl From<TimeFormat> for Locale {
             TimeFormat::TwelveHour => "%-I:%M %p",
             TimeFormat::TwentyFourHour => "%H:%M",
         };
-        Self::new(move |time| time.format(pattern).to_string())
+        Self::new(move |time| time.strftime(pattern).to_string())
     }
 }
 
