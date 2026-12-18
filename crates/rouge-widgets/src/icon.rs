@@ -80,6 +80,7 @@ icons! {
     Headphones => Headphones,
     Heart => Heart,
     Image => Image,
+    Inbox => Inbox,
     Info => Info,
     Italic => Italic,
     Laptop => Laptop,

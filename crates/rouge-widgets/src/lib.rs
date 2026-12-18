@@ -156,7 +156,8 @@ pub use skeleton::skeleton;
 pub use slider::{Slider, slider};
 pub use sortable::{Reorder, SortHandle, Sortable, sortable, sortable_by};
 pub use split_view::{
-    Pane, PanePlace, SplitView, pane, pane_for, pane_nav, pane_place, split_view,
+    Pane, PanePlace, SplitView, pane, pane_for, pane_nav, pane_nav_with_shortcut, pane_place,
+    split_view,
 };
 pub use style::UiStyle;
 #[cfg(feature = "syntax")]
