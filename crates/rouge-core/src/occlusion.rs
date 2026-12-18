@@ -1,18 +1,18 @@
-use crate::{Anchor, PaintRegion, anchor};
+use crate::{Anchor, Div, PaintRegion, anchor};
 use rouge_reactive::{Memo, Signal, expect_context, memo, on_cleanup, signal};
 use rouge_render::Rect;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Occlusions {
     regions: Signal<Vec<Memo<Rect>>>,
-    modals: Signal<Vec<Anchor>>,
+    overlays: Signal<Vec<(Anchor, bool)>>,
 }
 
 impl Occlusions {
     pub(crate) fn new() -> Self {
         Self {
             regions: signal(Vec::new()),
-            modals: signal(Vec::new()),
+            overlays: signal(Vec::new()),
         }
     }
 }
@@ -39,18 +39,23 @@ pub fn occlusions() -> Vec<Rect> {
     })
 }
 
-pub(crate) fn modal_anchor() -> Anchor {
-    let modal = anchor();
-    register(expect_context::<Occlusions>().modals, modal);
-    modal
+impl Div {
+    pub fn occlude_surfaces(self) -> Self {
+        let overlay = anchor();
+        let modal = self.spec.flags.modal_focus_scope;
+        register(expect_context::<Occlusions>().overlays, (overlay, modal));
+        self.anchor(overlay)
+    }
 }
 
 impl PaintRegion {
-    pub fn behind_modal(&self) -> bool {
-        expect_context::<Occlusions>().modals.with(|anchors| {
-            anchors
-                .iter()
-                .any(|modal| modal.paint_region().order > self.order)
+    pub fn behind_overlay(&self) -> bool {
+        expect_context::<Occlusions>().overlays.with(|overlays| {
+            overlays.iter().any(|&(anchor, modal)| {
+                let above = anchor.paint_region();
+                above.order > self.order
+                    && (modal || !above.bounds.intersect(&self.bounds).is_empty())
+            })
         })
     }
 }

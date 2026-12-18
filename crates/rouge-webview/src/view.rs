@@ -133,7 +133,7 @@ pub(crate) fn track_placement(
     let (window_zoom, device_scale) = (zoom(), device_scale());
     move || {
         let paint = region.paint_region();
-        if paint.behind_modal() {
+        if paint.behind_overlay() {
             return (Placement::default(), Rect::ZERO);
         }
         let opacity = opacity.get().clamp(0.0, 1.0);

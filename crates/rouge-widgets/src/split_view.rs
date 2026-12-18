@@ -491,7 +491,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     let (armed, origin) = (signal(false), signal(0.0));
     let panel = view! {
         <div absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col
-             translate_x=x contain
+             translate_x=x contain occlude_surfaces
              when=(move || settled.get(), Styled::hidden)
              on_key_down={move |event| {
                  if event.key == Key::Escape && place.get_untracked() != PanePlace::Beside && !home {
