@@ -2,7 +2,7 @@ use crate::components::list_row;
 use crate::icon::{Icon, IconName};
 use crate::kbd::kbd;
 use crate::material::Material;
-use crate::popover::AnchoredOverlay;
+use crate::popover::{AnchoredOverlay, tooltip};
 use crate::roving::RovingFocus;
 use crate::tokens::{
     CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space,
@@ -16,6 +16,7 @@ use rouge_core::{
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal, stored};
+use rouge_theme::SelectionState;
 use std::rc::Rc;
 
 pub use rouge_core::MenuItem;
@@ -87,7 +88,7 @@ fn render_items(
 ) -> Div {
     let actionable = items
         .iter()
-        .filter(|item| !matches!(item, MenuItem::Separator | MenuItem::Label(_)));
+        .filter(|item| matches!(item, MenuItem::Item { .. } | MenuItem::Submenu(_)));
     let handles = RovingFocus::new(actionable.count());
     let keyed = signal(false);
     let mut index = 0;
@@ -97,6 +98,17 @@ fn render_items(
                 return view! {
                     <div mx=Space::X2 my=Space::X1 border_t=1.0 border_color=Ink::BorderSubtle/>
                 };
+            }
+            MenuItem::Disabled { title, reason, icon } => {
+                let icon = icon.map(|icon| Icon::new(icon, Ink::Muted));
+                let row = view! {
+                    <list_row test_id={format!("menu-item-{title}")} role=AccessRole::MenuItem
+                              selection=SelectionState::Disabled access_label={format!("{title}: {reason}")}>
+                        {icon}
+                        <text label muted no_wrap flex_1>{title}</text>
+                    </list_row>
+                };
+                return div().child(tooltip(row, reason).w_full());
             }
             MenuItem::Label(title) => {
                 return view! { <div px=Space::X2 pt=Space::X2 pb=Space::X1><text caption muted no_wrap>{title}</text></div> };
@@ -144,7 +156,7 @@ fn render_items(
                 };
                 (div().rounded(Radius::Control).child(row), activate, false)
             }
-            MenuItem::Separator | MenuItem::Label(_) => unreachable!(),
+            MenuItem::Disabled { .. } | MenuItem::Separator | MenuItem::Label(_) => unreachable!(),
         };
         if matches!(focus, MenuFocus::Take) {
             let handles = handles.clone();

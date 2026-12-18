@@ -98,6 +98,11 @@ pub enum MenuItem {
         icon: Option<Path>,
         destructive: bool,
     },
+    Disabled {
+        title: String,
+        reason: String,
+        icon: Option<Path>,
+    },
     Separator,
     Label(String),
     Submenu(Menu),
@@ -123,6 +128,14 @@ impl MenuItem {
         }
     }
 
+    pub fn disabled(title: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::Disabled {
+            title: title.into(),
+            reason: reason.into(),
+            icon: None,
+        }
+    }
+
     pub fn label(title: impl Into<String>) -> Self {
         MenuItem::Label(title.into())
     }
@@ -134,7 +147,10 @@ impl MenuItem {
                 ..
             } => on_select(),
             MenuItem::Item { .. } => window_handle().dispatch_menu_item(self.clone()),
-            MenuItem::Separator | MenuItem::Label(_) | MenuItem::Submenu(_) => {}
+            MenuItem::Disabled { .. }
+            | MenuItem::Separator
+            | MenuItem::Label(_)
+            | MenuItem::Submenu(_) => {}
         }
     }
 
@@ -154,7 +170,7 @@ impl MenuItem {
     }
 
     pub fn icon(mut self, value: impl Into<Path>) -> Self {
-        if let MenuItem::Item { icon, .. } = &mut self {
+        if let MenuItem::Item { icon, .. } | MenuItem::Disabled { icon, .. } = &mut self {
             *icon = Some(value.into());
         }
         self
@@ -195,7 +211,10 @@ impl MenuItem {
                 ui.invoke(|| on_select());
                 true
             }
-            MenuItem::Separator | MenuItem::Label(_) | MenuItem::Submenu(_) => false,
+            MenuItem::Disabled { .. }
+            | MenuItem::Separator
+            | MenuItem::Label(_)
+            | MenuItem::Submenu(_) => false,
         }
     }
 }

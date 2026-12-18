@@ -131,12 +131,17 @@ fn nested_context_menus_are_keyboard_reachable_and_close_the_entire_chain() -> T
                     vec![MenuItem::callback("Nested", move || chosen.set(2))],
                 )),
                 MenuItem::callback("Last", move || chosen.set(3)),
+                MenuItem::disabled("Paste", "Clipboard empty"),
             ],
         )
         .size_full()
     });
     ui.right_click_on("context-target")?;
     ui.run_until_idle()?;
+    assert!(
+        ui.access_node(Role::MenuItem, "Paste: Clipboard empty")?
+            .disabled
+    );
     ui.press("up");
     ui.press("enter");
     ui.run_until_idle()?;
