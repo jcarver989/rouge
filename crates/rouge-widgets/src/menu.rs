@@ -108,7 +108,7 @@ fn render_items(
                         <text label muted no_wrap flex_1>{title}</text>
                     </list_row>
                 };
-                return div().child(tooltip(row, reason).w_full());
+                return div().preserve_focus().child(tooltip(row, reason).w_full());
             }
             MenuItem::Label(title) => {
                 return view! { <div px=Space::X2 pt=Space::X2 pb=Space::X1><text caption muted no_wrap>{title}</text></div> };
