@@ -106,7 +106,7 @@ pub use data_table::{Column, DataTable, Sort, column, data_table};
 pub use date_picker::{Date, DatePicker, date_picker};
 pub use effects::{Aurora, Stream, afloat, bundled_effects, drained, poured, shimmering};
 pub use elevation::{Elevation, ElevationExt};
-pub use emoji::emoji_picker;
+pub use emoji::{CustomEmoji, custom_emoji_face, emoji_picker};
 pub use fab::{Fab, fab};
 pub use field::{Field, field};
 #[cfg(feature = "emoji-font")]
