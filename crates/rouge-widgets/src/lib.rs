@@ -138,7 +138,9 @@ pub use picker::{
     PickerItem, PickerList, PickerMarker, Preview, SearchPicker, SearchPickerEvent,
     SearchPickerHandle, fuzzy_filter, picker_list, search_picker,
 };
-pub use popover::{Hint, HoverCard, Popover, Tooltip, hover_card, popover, tooltip};
+pub use popover::{
+    Hint, HoverCard, Popover, Tooltip, display_options, hover_card, popover, tooltip,
+};
 pub use profile_card::profile_card;
 pub use progress::{Separator, progress, progress_ring, rail, separator, spinner};
 pub use resizable_panel::{ResizablePanel, Side, panel_toggle, resizable_panel};

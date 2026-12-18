@@ -1,17 +1,19 @@
+use crate::Icon;
 use crate::effects::{Stream, drained, poured};
 use crate::kbd::kbd;
 use crate::material::{Material, MaterialExt};
 use crate::sheet::Presenter;
-use crate::tokens::{POP_SCALE, Pace, Radius, Space};
+use crate::tokens::{CONTROL_HEIGHT_LARGE, ICON_BUTTON_SIZE, POP_SCALE, Pace, Radius, Space, UNIT};
 use crate::typography::UiStyles;
-use rouge_core::Ink;
+use crate::util::by_touch;
 use rouge_core::component;
 use rouge_core::view;
 use rouge_core::{
     Anchor, AnyView, BuildCx, Chord, Container, DelegateStyle, Div, IntoChord, IntoProp, Key,
     Placed, Placement, Point, PointerEvent, Pose, Prop, Rect, Size, Styled, View, anchor, div,
-    dynamic, key_convention, occlusions, overlay, scroll, show, text,
+    dynamic, key_convention, occlusions, overlay, pct, px, scroll, show, text,
 };
+use rouge_core::{Ground, Ink, Path, access};
 use rouge_reactive::{Signal, Task, effect, memo, on_cleanup, signal, sleep, spawn, untrack};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -222,6 +224,44 @@ pub(crate) fn floating(
 fn anchored(target: impl View) -> (Div, Anchor) {
     let spot = anchor();
     (div().anchor(spot).child(target), spot)
+}
+
+const DISPLAY: &str = "M21 4H14M10 4H3M21 12H12M8 12H3M21 20H16M12 20H3M14 2V6M8 10V14M16 18V22";
+
+pub fn display_options<T: View>(
+    test_id: &'static str,
+    content: impl Fn(Signal<bool>) -> T + 'static,
+) -> impl View {
+    let open = signal(false);
+    let trigger = Icon::new(Path::svg(DISPLAY), Ink::Secondary);
+    let compact = Container::overlay_host().is_compact();
+    let mut options = popover(open, trigger, move || {
+        let width = move || {
+            if compact.get() {
+                pct(100.0)
+            } else {
+                px(56.0 * UNIT)
+            }
+        };
+        view! { <div flex col p=Space::X1 w=width>{content(open)}</div> }
+    })
+    .placement(Placement::Below)
+    .access_label("Display options")
+    .test_id(test_id);
+    options.root = options
+        .root
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(by_touch(CONTROL_HEIGHT_LARGE, ICON_BUTTON_SIZE))
+        .rounded(Radius::Inner)
+        .focusable()
+        .role(access::Role::Button)
+        .hover(|s| s.bg(Ground::SurfaceHover))
+        .focus_visible(|s| s.bg(Ground::SurfaceHover))
+        .when(move || open.get(), |s| s.bg(Ground::AccentTint));
+    tooltip(options, "Display options")
 }
 
 pub struct Popover {
