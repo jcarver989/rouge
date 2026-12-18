@@ -70,6 +70,32 @@ impl ComposerDraft {
         })
     }
 
+    pub fn field(self, placeholder: impl Into<String>, focus: FocusHandle) -> EditableDocument {
+        let hinted = memo(move || {
+            self.editor
+                .with(|model| model.document().block_count() == 1)
+        });
+        draft_field(self, Some(placeholder.into()), hinted, Some(focus))
+            .track_focus(focus)
+            .on_key_down(move |event| {
+                let handled = match event.key {
+                    Key::Backspace | Key::Delete if event.modifiers == Modifiers::NONE => {
+                        self.delete_final_block()
+                    }
+                    _ => match self.rich.with(|rich| Tool::shortcut(rich, event)) {
+                        Some(Tool::Link(_)) | None => false,
+                        Some(tool) => {
+                            self.apply(tool);
+                            true
+                        }
+                    },
+                };
+                if handled {
+                    event.stop_propagation();
+                }
+            })
+    }
+
     pub fn editor(&self) -> Signal<Editor> {
         self.editor
     }

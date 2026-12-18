@@ -189,12 +189,19 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
                 });
             });
         }
+        let at_end = memo(move || {
+            if following.get() {
+                return true;
+            }
+            let extent = scroll.extent();
+            extent.viewport.height > 0.0 && extent.max_offset().y == 0.0
+        });
         let on_read = self.on_read;
         if on_read.is_set() {
             let focused = window_focused();
             effect(move || {
                 count.get();
-                if following.get() && focused.get() {
+                if at_end.get() && focused.get() {
                     untrack(|| on_read.call());
                 }
             });
@@ -227,7 +234,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         };
         let jump = view! {
             <div absolute right=Space::X4 bottom=Space::X4 flex>
-                <show when={move || !following.get() && count.get() > 0} children=jump
+                <show when={move || !at_end.get() && count.get() > 0} children=jump
                      enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)/>
             </div>
         };
