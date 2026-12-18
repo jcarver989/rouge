@@ -728,7 +728,7 @@ impl View for SegmentedControl {
 pub struct Segment {
     label: String,
     icon: Option<IconName>,
-    detail: Option<String>,
+    detail: Option<Prop<String>>,
     labelled: bool,
     badge: Option<AnyView>,
     selected: Prop<bool>,
@@ -758,8 +758,8 @@ impl Segment {
         self
     }
 
-    pub fn detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
+    pub fn detail<T>(mut self, detail: impl IntoProp<String, T>) -> Self {
+        self.detail = Some(detail.into_prop());
         self
     }
 
@@ -815,7 +815,14 @@ impl View for Segment {
         };
         let detail = detail.filter(|_| icon.is_some()).map(|detail| {
             let detail_id = style.test_id.part("detail");
-            view! { <div test_id?=detail_id><text small>{detail}</text></div> }
+            let shown = detail.clone();
+            show(
+                move || !shown.get().is_empty(),
+                move || {
+                    let (detail, detail_id) = (detail.clone(), detail_id.clone());
+                    view! { <div test_id?=detail_id><text small>{detail}</text></div> }
+                },
+            )
         });
         let name = label.clone();
         let (caption, hint) = if icon.is_some() && !labelled {
