@@ -12,4 +12,4 @@ pub use stream::{
     MarkdownParseStats, MarkdownStream, MarkdownStreamChanges, MarkdownStreamIdentity,
     MarkdownStreamUpdate,
 };
-pub use text::{MarkdownLinkRange, MarkdownMarkRange, MarkdownMarks, MarkdownText};
+pub use text::{MarkdownLinkRange, MarkdownMarkRange, MarkdownMarks, MarkdownText, shortcodes};

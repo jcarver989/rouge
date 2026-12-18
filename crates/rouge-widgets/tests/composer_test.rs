@@ -1,14 +1,19 @@
 use rouge_core::access::Role as AccessRole;
 use rouge_core::testing::{TestResult, counter};
 use rouge_core::view;
-use rouge_core::{ClipboardMedia, MemoryClipboard, Point, Styled, View, div, show};
+use rouge_core::{
+    ClipboardMedia, Color, ImageData, ImageSource, InlineImage, MemoryClipboard, Point, Styled,
+    View, div, show,
+};
 use rouge_markdown::{MentionSyntax, RichText};
-use rouge_reactive::{Signal, signal};
+use rouge_reactive::{Signal, memo, signal};
 #[cfg(all(feature = "syntax", feature = "all-languages"))]
 use rouge_theme::{Rgba, UiPalette};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::MotionScale;
-use rouge_widgets::{ComposerDraft, ComposerMessage, Material, PickerItem, Trigger, composer};
+use rouge_widgets::{
+    ComposerDraft, ComposerMessage, CustomEmoji, Material, PickerItem, Trigger, composer,
+};
 use std::ops::Range;
 
 #[rouge_core::test]
@@ -526,6 +531,59 @@ fn a_chosen_mention_is_one_styled_token_that_sends_as_the_hosts_syntax() -> Test
     ui.run_until_idle()?;
     ui.press("enter");
     assert_eq!(sent.get(), ["hi <@U1>"]);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_chosen_custom_emoji_is_one_token_that_shows_its_image_and_sends_as_its_shortcode() -> TestResult
+{
+    let red = ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?;
+    let picture = signal(None::<ImageData>);
+    let draft = ComposerDraft::new(RichText::new().shortcodes(|name| name == "party-parrot"))
+        .inline_image(move |_| picture.get().map(|data| InlineImage::new(data).scale(1.25)));
+    let mut ui = component_test().size(480.0, 400.0).clear(Color::WHITE).build(move || {
+        let custom = memo(move || {
+            vec![CustomEmoji {
+                name: "party-parrot".to_owned(),
+                image: memo(move || picture.get().map(ImageSource::Data)),
+            }]
+        });
+        view! {
+            <div p=10.0 pt=300.0>
+                <composer draft=draft test_id="composer" completions={[Trigger::emoji().custom_emoji(custom)]}
+                     w=440.0/>
+            </div>
+        }
+    });
+    ui.click_on("composer-input")?;
+    ui.type_text("hi :party-p");
+    ui.run_until_idle()?;
+    picture.set(Some(red));
+    ui.run_until_idle()?;
+    let row = ui.rect_of(":party-parrot:")?.center().y as u32;
+    assert!(ui.first_x([255, 0, 0, 255], row)? < 480);
+    ui.click_on(":party-parrot:")?;
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), "hi :party-parrot: ");
+    let row = ui.rect_of("composer-input")?.center().y as u32;
+    assert!(ui.first_x([255, 0, 0, 255], row)? < 480);
+    ui.press("backspace backspace");
+    assert_eq!(draft.markdown(), "hi ");
+    ui.type_text(":party-parrot:");
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), "hi :party-parrot:");
+    ui.press("backspace");
+    assert_eq!(draft.markdown(), "hi ");
+    ui.type_text(":unknown:");
+    ui.press("backspace");
+    assert_eq!(draft.markdown(), "hi :unknown");
+    draft.clear();
+    ui.type_text("`try :party-parrot:`");
+    assert_eq!(draft.markdown(), "`try :party-parrot:`");
+    draft.clear();
+    ui.type_text("hi ");
+    draft.insert(":party-parrot:");
+    assert_eq!(draft.markdown(), "hi :party-parrot:");
     Ok(())
 }
 

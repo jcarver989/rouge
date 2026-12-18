@@ -116,8 +116,8 @@ pub use rouge_render::{
     SurfaceProducer, SurfaceSource, SurfaceStatus, Warmup,
 };
 pub use text::{
-    BackgroundShape, Font, Script, SpanStyle, TextAlign, TextStats, TextStyle, TextWrap, Underline,
-    WrapIndent,
+    BackgroundShape, Font, InlineImage, Script, SpanStyle, TextAlign, TextStats, TextStyle,
+    TextWrap, Underline, WrapIndent,
 };
 
 pub use window::{

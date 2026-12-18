@@ -18,8 +18,8 @@ use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     AnyView, Apply, BuildCx, Color, DelegateStyle, Div, ImageSource, IntoProp, Key, Length, Prop,
     ScrollHandle, Scrollable, SpanStyle, StyleDelta, Styled, Text, View, VirtualItems,
-    VirtualSource, component, div, dynamic, each, editable, pct, px, scroll, show, text, view,
-    virtual_list, virtual_list_handle,
+    VirtualSource, component, div, dynamic, each, editable, image, pct, px, scroll, show, text,
+    view, virtual_list, virtual_list_handle,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
@@ -334,9 +334,10 @@ pub(crate) struct Columns {
 impl Columns {
     fn new(items: &[PickerItem]) -> Self {
         let has_mark = items.iter().any(|item| item.marker.is_some());
-        let apart = items
-            .iter()
-            .any(|item| item.marker.is_some() && (item.icon.is_some() || item.avatar.is_some()));
+        let apart = items.iter().any(|item| {
+            item.marker.is_some()
+                && (item.icon.is_some() || item.avatar.is_some() || item.picture.is_some())
+        });
         Self {
             shared_mark: has_mark.then_some(!apart),
             avatar: items.iter().any(|item| item.avatar.is_some()),
@@ -494,7 +495,8 @@ pub(crate) fn item_row<T>(
     let text_part = |part: &str, value: &str, line: Text| {
         view! { <div test_id={format!("{}-{part}", item.id)}>{matched(line, value.to_owned(), query)}</div> }
     };
-    let prefix = columns.prefix.as_deref().map(|widest| {
+    let picture = item.picture.filter(|_| item.avatar.is_none());
+    let prefix = columns.prefix.as_deref().filter(|_| picture.is_none() || item.prefix.is_some()).map(|widest| {
         let code = |value: &str| view! { <text code color=Ink::Muted no_wrap>{value.to_owned()}</text> };
         view! {
             <div relative flex_none>
@@ -577,6 +579,17 @@ pub(crate) fn item_row<T>(
                 (Some(picture), None) => face().picture(picture).into_any(),
                 _ => face().into_any(),
             }
+        })
+        .or_else(|| {
+            picture.map(|picture| {
+                slot(tokens::ICON_SIZE)
+                    .child(dynamic(move || {
+                        picture
+                            .get()
+                            .map(|source| image(source).size(tokens::ICON_SIZE))
+                    }))
+                    .into_any()
+            })
         })
         .or_else(|| {
             item.icon

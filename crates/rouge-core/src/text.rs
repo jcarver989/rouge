@@ -28,6 +28,7 @@ pub const SUBPIXEL_BUCKETS: u8 = 4;
 const GENERATION_LIMIT: usize = 4096;
 const WIDTHS_PER_TEXT: usize = 4;
 const SPACER: &str = "\u{2007}";
+const FILLER: &str = "x";
 
 type Segment = (Range<usize>, u16);
 type SpaceKey = (Cow<'static, str>, u32, u32, bool, &'static str);
@@ -44,6 +45,44 @@ pub struct BackgroundShape {
     pub outset: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlineImage {
+    pub data: ImageData,
+    pub size: Option<(f32, f32)>,
+    pub scale: f32,
+}
+
+impl InlineImage {
+    pub fn new(data: ImageData) -> Self {
+        Self {
+            data,
+            size: None,
+            scale: 1.0,
+        }
+    }
+
+    #[must_use]
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        self.size = Some((width, height));
+        self
+    }
+
+    fn dimensions(&self, font_size: f32) -> (f32, f32) {
+        if let Some((width, height)) = self.size {
+            return (width, height);
+        }
+        let height = font_size * self.scale;
+        let width = height * self.data.width() as f32 / self.data.height() as f32;
+        (width, height)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpanStyle {
     pub color: Option<Color>,
@@ -55,6 +94,7 @@ pub struct SpanStyle {
     pub strikethrough: Option<bool>,
     pub family: Option<Cow<'static, str>>,
     pub replacement: Option<Arc<str>>,
+    pub image: Option<InlineImage>,
 }
 
 impl SpanStyle {
@@ -68,6 +108,7 @@ impl SpanStyle {
         self.strikethrough = other.strikethrough.or(self.strikethrough);
         self.family = other.family.clone().or(self.family.take());
         self.replacement = other.replacement.clone().or(self.replacement.take());
+        self.image = other.image.clone().or(self.image.take());
     }
 }
 
@@ -295,7 +336,15 @@ struct Shaped {
     wrap: TextWrap,
     ellipsis: Option<Rc<Ellipsis>>,
     labels: Rc<[Label]>,
+    images: Rc<[InlineSlot]>,
     cuts: Vec<Option<Cut>>,
+}
+
+struct InlineSlot {
+    index: usize,
+    class: u16,
+    width: f32,
+    height: f32,
 }
 
 struct Label {
@@ -638,6 +687,36 @@ impl TextLayout {
         }
     }
 
+    pub fn for_each_image(&self, mut f: impl FnMut(TextRect, &ImageData)) {
+        if self.shaped.images.is_empty() {
+            return;
+        }
+        for (index, line) in self.shaped.layout.lines().enumerate() {
+            let cut = self.cut(index);
+            let metrics = line.metrics();
+            let center_y = (metrics.block_min_coord + metrics.block_max_coord) / 2.0;
+            for slot in self.shaped.images.iter() {
+                let Some((x, _)) = cluster_at(&line, slot.index) else {
+                    continue;
+                };
+                let Some(image) = &self.paint(slot.class).image else {
+                    continue;
+                };
+                if cut.is_none_or(|cut| x + slot.width <= cut.x) {
+                    f(
+                        TextRect {
+                            x,
+                            y: center_y - slot.height / 2.0,
+                            width: slot.width,
+                            height: slot.height,
+                        },
+                        &image.data,
+                    );
+                }
+            }
+        }
+    }
+
     fn for_each_glyph_in(
         &self,
         line: &Line<'_, u16>,
@@ -660,7 +739,7 @@ impl TextLayout {
                     return;
                 }
                 limit -= 1;
-                f(PositionedGlyph {
+                let positioned = PositionedGlyph {
                     emoji: next_emoji(glyph.advance),
                     glyph_id: glyph.id,
                     x: offset.0 + glyph.x,
@@ -672,7 +751,10 @@ impl TextLayout {
                     variation,
                     embolden: synthesis.embolden(),
                     skew: synthesis.skew(),
-                });
+                };
+                if style.image.is_none() {
+                    f(positioned);
+                }
             }
         }
     }
@@ -908,20 +990,8 @@ impl TextSystem {
             palette,
         } = request;
         let tabbed = text.contains('\t');
-        let atoms: Vec<(usize, u16, Arc<str>)> = text
-            .match_indices(ATOM_CHAR)
-            .filter_map(|(index, _)| {
-                let class = segment_at(segments, index);
-                let label = palette[usize::from(class)].replacement.clone()?;
-                Some((index, class, label))
-            })
-            .collect();
-        let source = if tabbed || !atoms.is_empty() {
-            let mut source = text.replace('\t', " ");
-            for (index, ..) in &atoms {
-                source.replace_range(*index..index + SPACER.len(), SPACER);
-            }
-            Cow::Owned(source)
+        let mut source = if tabbed {
+            Cow::Owned(text.replace('\t', " "))
         } else {
             Cow::Borrowed(*text)
         };
@@ -933,18 +1003,49 @@ impl TextSystem {
         } else {
             Vec::new()
         };
-        let mut labels = Vec::with_capacity(atoms.len());
-        for (index, class, label) in atoms {
+        let mut labels = Vec::new();
+        for (index, _) in text.match_indices(ATOM_CHAR) {
+            let class = segment_at(segments, index);
+            let span = &palette[usize::from(class)];
+            let Some(label) = span.replacement.as_ref().filter(|_| span.image.is_none()) else {
+                continue;
+            };
+            source
+                .to_mut()
+                .replace_range(index..index + SPACER.len(), SPACER);
             let (mut layout, emoji) =
-                self.build(&label, style, &[(0..label.len(), class)], palette, &[]);
+                self.build(label, style, &[(0..label.len(), class)], palette, &[]);
             layout.break_all_lines(None);
-            let spacer = self.measure(SPACER, style, &palette[usize::from(class)]);
+            let spacer = self.measure(SPACER, style, span);
             stops.push((index..index + SPACER.len(), layout.width() - spacer));
             labels.push(Label {
                 emoji,
                 index,
                 baseline: layout.first_baseline().unwrap_or_default(),
                 layout,
+            });
+        }
+        let mut images = Vec::new();
+        for (range, class) in segments {
+            let span = &palette[usize::from(*class)];
+            let Some(image) = &span.image else {
+                continue;
+            };
+            let (width, height) = image.dimensions(style.size);
+            source
+                .to_mut()
+                .replace_range(range.clone(), &FILLER.repeat(range.len()));
+            let filler = self.measure(FILLER, style, span);
+            let next = range.start + 1;
+            stops.push((range.start..next, width - filler));
+            if next < range.end {
+                stops.push((next..range.end, -filler));
+            }
+            images.push(InlineSlot {
+                index: range.start,
+                class: *class,
+                width,
+                height,
             });
         }
         let (mut layout, emoji) = self.build(&source, style, segments, palette, &stops);
@@ -975,6 +1076,7 @@ impl TextSystem {
             wrap: style.wrap,
             ellipsis,
             labels: labels.into(),
+            images: images.into(),
             cuts: Vec::new(),
         }
     }
@@ -1252,13 +1354,40 @@ fn shape_of(style: &TextStyle) -> (&str, [u32; 3], bool, TextAlign, TextWrap, Wr
     )
 }
 
-fn font_of(span: &SpanStyle) -> (Option<u32>, Option<bool>, Option<&str>, Option<&str>) {
-    (
-        span.weight.map(f32::to_bits),
-        span.italic,
-        span.family.as_deref(),
-        span.replacement.as_deref(),
-    )
+#[derive(PartialEq, Eq, Hash)]
+struct ImageShape {
+    size: Option<(u32, u32)>,
+    scale: u32,
+    width: u32,
+    height: u32,
+}
+
+fn image_shape(image: &InlineImage) -> ImageShape {
+    ImageShape {
+        size: image.size.map(|(w, h)| (w.to_bits(), h.to_bits())),
+        scale: image.scale.to_bits(),
+        width: image.data.width(),
+        height: image.data.height(),
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct FontShape<'a> {
+    weight: Option<u32>,
+    italic: Option<bool>,
+    family: Option<&'a str>,
+    replacement: Option<&'a str>,
+    image: Option<ImageShape>,
+}
+
+fn font_of(span: &SpanStyle) -> FontShape<'_> {
+    FontShape {
+        weight: span.weight.map(f32::to_bits),
+        italic: span.italic,
+        family: span.family.as_deref(),
+        replacement: span.replacement.as_deref(),
+        image: span.image.as_ref().map(image_shape),
+    }
 }
 
 fn cluster_at(line: &Line<'_, u16>, index: usize) -> Option<(f32, f32)> {
@@ -1321,7 +1450,11 @@ fn classify(text: &str, spans: &[(Range<usize>, SpanStyle)]) -> (Vec<Segment>, V
             palette.len() - 1
         }) as u16;
         match segments.last_mut() {
-            Some((last, previous)) if *previous == class && last.end == range.start => {
+            Some((last, previous))
+                if *previous == class
+                    && last.end == range.start
+                    && palette[usize::from(class)].image.is_none() =>
+            {
                 last.end = range.end;
             }
             _ if class != 0 => segments.push((range, class)),

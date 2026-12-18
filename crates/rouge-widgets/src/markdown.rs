@@ -5,23 +5,27 @@ use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
 use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, markdown_heading, preset};
 use crate::{IconName, UiStyle, UiStyles, icon_button};
 use rouge_core::{
-    BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, SpanStyle,
-    StyleDelta, Styled, Text, TextAlign, TextBreak, Theme, Typography, Underline, View, component,
-    div, each, rich_text, text, view, window_handle,
+    BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, InlineImage, IntoProp,
+    SpanStyle, StyleDelta, Styled, Text, TextAlign, TextBreak, Theme, Typography, Underline, View,
+    component, div, each, rich_text, text, view, window_handle,
 };
 use rouge_core::{Ground, Ink, Role};
 use rouge_markdown::{
     MarkdownBlock, MarkdownBlockKind as Block, MarkdownCodeBlock, MarkdownDocument,
     MarkdownLinkRange, MarkdownListItem, MarkdownMarks as Marks, MarkdownStream,
     MarkdownStreamIdentity, MarkdownTable, MarkdownTableAlignment, MarkdownTargetId, MarkdownText,
+    shortcodes,
 };
-use rouge_reactive::{Callback, Memo, ReadSignal, Signal, effect, memo, signal};
+use rouge_reactive::{Callback, Memo, ReadSignal, Signal, Stored, effect, memo, signal, stored};
 use rouge_syntax::SyntaxTheme;
 use rouge_theme::{MarkdownPalette, Rgba};
 use std::borrow::Cow;
+use std::ops::Range;
 use std::rc::Rc;
 use std::slice::from_ref;
 use std::sync::Arc;
+
+type InlineImageResolver = Box<dyn Fn(&str) -> Option<InlineImage>>;
 
 #[derive(Clone, Copy)]
 pub struct MarkdownPaint {
@@ -29,7 +33,35 @@ pub struct MarkdownPaint {
     syntax: Memo<SyntaxTheme>,
     on_link: Callback<(String,)>,
     me: Option<Memo<String>>,
+    inline_image: Option<Stored<InlineImageResolver>>,
     compact: bool,
+}
+
+fn shortcode_ranges(content: &MarkdownText) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    for plain in content.ranges_without(Marks::CODE) {
+        for range in shortcodes(&content.text()[plain.clone()]) {
+            found.push(plain.start + range.start..plain.start + range.end);
+        }
+    }
+    found
+}
+
+fn inline_image_spans<'a>(
+    source: &'a str,
+    ranges: &'a [Range<usize>],
+    image: &'a dyn Fn(&str) -> Option<InlineImage>,
+) -> impl Iterator<Item = (Range<usize>, SpanStyle)> + 'a {
+    ranges.iter().filter_map(move |range| {
+        let image = image(&source[range.start + 1..range.end - 1])?;
+        Some((
+            range.clone(),
+            SpanStyle {
+                image: Some(image),
+                ..SpanStyle::default()
+            },
+        ))
+    })
 }
 
 impl MarkdownPaint {
@@ -55,6 +87,7 @@ impl MarkdownPaint {
             syntax: memo(move || theme.with(syntax_theme)),
             on_link: Callback::default(),
             me: None,
+            inline_image: None,
             compact: false,
         }
     }
@@ -83,6 +116,12 @@ impl MarkdownPaint {
     pub fn me<T>(mut self, id: impl IntoProp<String, T>) -> Self {
         let id = id.into_prop();
         self.me = Some(memo(move || id.get()));
+        self
+    }
+
+    #[must_use]
+    pub fn inline_image(mut self, image: impl Fn(&str) -> Option<InlineImage> + 'static) -> Self {
+        self.inline_image = Some(stored(Box::new(image)));
         self
     }
 
@@ -156,6 +195,11 @@ impl Markdown {
 
     pub fn syntax<T>(mut self, syntax: impl IntoProp<SyntaxTheme, T>) -> Self {
         self.paint = self.paint.syntax(syntax);
+        self
+    }
+
+    pub fn inline_image(mut self, image: impl Fn(&str) -> Option<InlineImage> + 'static) -> Self {
+        self.paint = self.paint.inline_image(image);
         self
     }
 
@@ -253,9 +297,44 @@ impl MarkdownRows {
 
     #[must_use]
     pub fn plain_text(&self) -> String {
+        self.collect_text(|_, _| {})
+    }
+
+    pub fn preview(&self) -> (String, Text) {
+        let source = self.plain_text().replace('\n', " ");
+        let line = text(source.clone());
+        (source, line)
+    }
+
+    pub fn preview_with(
+        &self,
+        image: impl Fn(&str) -> Option<InlineImage> + 'static,
+    ) -> (String, Text) {
+        let mut ranges = Vec::new();
+        let source = self
+            .collect_text(|offset, content| {
+                ranges.extend(
+                    shortcode_ranges(content)
+                        .into_iter()
+                        .map(|r| offset + r.start..offset + r.end),
+                );
+            })
+            .replace('\n', " ");
+        let line = text(source.clone());
+        if ranges.is_empty() {
+            return (source, line);
+        }
+        let label = source.clone();
+        (
+            label,
+            line.spans(move || inline_image_spans(&source, &ranges, &image).collect()),
+        )
+    }
+
+    fn collect_text(&self, mut inline: impl FnMut(usize, &MarkdownText)) -> String {
         let mut text = String::new();
         for entry in &self.entries {
-            entry.row.append_text(&mut text);
+            entry.row.append_text(&mut text, &mut inline);
         }
         text
     }
@@ -420,15 +499,18 @@ impl MarkdownRow {
             })
     }
 
-    fn append_text(&self, text: &mut String) {
+    fn append_text(&self, text: &mut String, inline: &mut impl FnMut(usize, &MarkdownText)) {
         if let Kind::Quote { rows } = &self.kind {
             for row in rows {
-                row.append_text(text);
+                row.append_text(text, inline);
             }
         }
         for Fragment(separator, source) in self.fragments() {
             if !text.is_empty() {
                 text.push_str(separator.as_str());
+            }
+            if let FragmentSource::Inline(content) = source {
+                inline(text.len(), content);
             }
             text.push_str(source.as_str());
         }
@@ -734,6 +816,7 @@ fn mark_style(
         strikethrough: marks.contains(Marks::STRIKETHROUGH).then_some(true),
         family: code.then(code_font),
         replacement: None,
+        image: None,
     }
 }
 
@@ -749,7 +832,11 @@ fn mention_style(ink: Color) -> SpanStyle {
 
 fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
     let source = content.text().to_owned();
-    let text = if content.marks().is_empty() {
+    let shortcodes = paint
+        .inline_image
+        .map(|_| shortcode_ranges(content))
+        .unwrap_or_default();
+    let text = if content.marks().is_empty() && shortcodes.is_empty() {
         text(source)
     } else {
         let theme = Theme::current();
@@ -759,7 +846,7 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
             theme.color(Role::Warning),
         );
         let code_font = FontRole::Code.name();
-        let (marked, me) = (Arc::clone(content), paint.me);
+        let (marked, me, inline_image) = (Arc::clone(content), paint.me, paint.inline_image);
         let spans = move || {
             let muted = muted.get();
             let mut spans: Vec<_> = palette.with(|palette| {
@@ -781,6 +868,11 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
                         .iter()
                         .filter(|link| link.mention() == Some(me.as_str()));
                     spans.extend(mine.map(|link| (link.range.clone(), mention_style(warning))));
+                });
+            }
+            if let Some(inline_image) = inline_image {
+                inline_image.with(|image| {
+                    spans.extend(inline_image_spans(marked.text(), &shortcodes, image));
                 });
             }
             spans

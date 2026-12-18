@@ -1,7 +1,9 @@
 #![cfg(feature = "markdown")]
 
 use rouge_core::testing::{TestResult, TestUi, recorder};
-use rouge_core::{Color, Cursor, FrameStats, MemoryClipboard, Rect, Styled, div};
+use rouge_core::{
+    Color, Cursor, FrameStats, ImageData, InlineImage, MemoryClipboard, Rect, Styled, View, div,
+};
 use rouge_markdown::{MarkdownDocument, MarkdownStream};
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_theme::{MarkdownPalette, Rgba};
@@ -41,6 +43,35 @@ fn mentions_are_tinted_pills_the_readers_own_in_the_warning_colour_and_clicks_na
     assert_eq!(tint(&mut ui, plain)?, [255; 4], "plain text has no fill");
     ui.click_text("Sana Haddad")?;
     assert_eq!(*links.borrow(), ["mention:sana"]);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn messages_and_previews_replace_only_known_shortcodes_outside_code() -> TestResult {
+    for preview in [false, true] {
+        let document = MarkdownDocument::parse("**go** :dot: `:dot:` :none:\n\n```\n:dot:\n```");
+        let red = ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?;
+        let image =
+            move |name: &str| (name == "dot").then(|| InlineImage::new(red.clone()).scale(1.25));
+        let mut ui = component_test().size(480.0, 140.0).build(move || {
+            if preview {
+                let (_, line) = MarkdownRows::new(document.blocks()).preview_with(image);
+                div().child(line.truncate()).into_any()
+            } else {
+                markdown(document).inline_image(image).into_any()
+            }
+        });
+        ui.run_until_idle()?;
+        let dot = ui.text_bounds(":dot:").ok_or("image")?;
+        let unknown = ui.text_bounds(":none:").ok_or("unknown")?;
+        let frame = ui.render()?;
+        let mut pixels = (0..480)
+            .filter(|&x| frame.pixel(x, dot.center().y as u32) == [255, 0, 0, 255])
+            .peekable();
+        assert!((*pixels.peek().ok_or("no image")? as f32 - dot.origin.x).abs() <= 1.0);
+        assert!((pixels.count() as f32 - dot.size.width).abs() <= 1.0);
+        assert!(dot.size.width < unknown.size.width / 2.0);
+    }
     Ok(())
 }
 

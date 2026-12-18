@@ -1,12 +1,21 @@
-use crate::emoji::{code, supported};
+use crate::emoji::{CustomEmoji, code, supported};
 use crate::picker::PickerItem;
+use rouge_core::editor::ATOM_CHAR;
+use rouge_reactive::Memo;
 use std::ops::Range;
 use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CompletionKind {
+    Text,
+    Mention,
+    Shortcode,
+}
 
 #[derive(Clone)]
 pub struct Trigger {
     pub(crate) character: char,
-    pub(crate) mention: bool,
+    pub(crate) kind: CompletionKind,
     at_start: bool,
     pub(crate) empty: String,
     pub(crate) items: Rc<dyn Fn() -> Vec<PickerItem>>,
@@ -16,15 +25,22 @@ impl Trigger {
     pub fn new(character: char, items: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
         Self {
             character,
-            mention: false,
+            kind: CompletionKind::Text,
             at_start: false,
             empty: "No matches".to_owned(),
             items: Rc::new(items),
         }
     }
 
+    pub fn shortcodes(character: char, items: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
+        Self {
+            kind: CompletionKind::Shortcode,
+            ..Self::new(character, items)
+        }
+    }
+
     pub fn emoji() -> Self {
-        Trigger::new(':', || {
+        Self::shortcodes(':', || {
             emojis::iter()
                 .filter(supported)
                 .map(|emoji| {
@@ -38,9 +54,35 @@ impl Trigger {
         .empty("No emoji found")
     }
 
+    #[must_use]
+    pub fn prepend(mut self, extra: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
+        let base = self.items;
+        self.items = Rc::new(move || {
+            let mut items = extra();
+            items.extend(base());
+            items
+        });
+        self
+    }
+
+    #[must_use]
+    pub fn custom_emoji(self, custom: Memo<Vec<CustomEmoji>>) -> Self {
+        self.prepend(move || {
+            custom.with(|custom| {
+                custom
+                    .iter()
+                    .map(|emoji| {
+                        let shortcode = format!(":{}:", emoji.name);
+                        PickerItem::new(shortcode.clone(), shortcode).picture(emoji.image)
+                    })
+                    .collect()
+            })
+        })
+    }
+
     pub fn mentions(character: char, items: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
         Self {
-            mention: true,
+            kind: CompletionKind::Mention,
             ..Self::new(character, items)
         }
     }
@@ -68,7 +110,7 @@ impl Token {
         let start = before
             .char_indices()
             .rev()
-            .find(|(_, character)| character.is_whitespace())
+            .find(|(_, character)| character.is_whitespace() || *character == ATOM_CHAR)
             .map_or(0, |(space, character)| space + character.len_utf8());
         let first = before[start..].chars().next()?;
         let trigger = triggers

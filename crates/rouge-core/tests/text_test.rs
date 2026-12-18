@@ -4,8 +4,8 @@ use rouge_core::text::{
     TextStyle, TextSystem, TextWrap, WrapIndent, byte_offset, utf16_offset,
 };
 use rouge_core::{
-    Canvas, Color, ImageFormat, Point, Styled, TextAlign, TextRun, canvas, div, editable,
-    rich_text, text,
+    Canvas, Color, ImageData, ImageFormat, InlineImage, Point, Styled, TextAlign, TextRun, canvas,
+    div, editable, rich_text, text,
 };
 use rouge_reactive::{Signal, signal};
 
@@ -28,6 +28,67 @@ fn utf16_and_byte_offsets_convert_and_floor_inside_a_character() {
         "between surrogates floors to the pair"
     );
     assert_eq!((utf16_offset(text, 99), byte_offset(text, 99)), (5, 9));
+}
+
+#[test]
+fn a_span_with_an_image_takes_its_scaled_or_explicit_slot_whatever_the_length_of_its_text()
+-> TestResult {
+    let mut text = TextSystem::new();
+    let square = ImageData::rgba8(1, 1, vec![255; 4])?;
+    let wide = ImageData::rgba8(2, 1, vec![255; 8])?;
+    let plain = text.layout("ab", &style(16.0), None).size().0;
+    for name in [":a:", ":ab:", ":abc:", ":party-parrot:"] {
+        let phrase = format!("a{name}{name}b");
+        let pictured = SpanStyle {
+            image: Some(InlineImage::new(square.clone()).scale(1.25)),
+            ..SpanStyle::default()
+        };
+        let first = 1..1 + name.len();
+        let styled = TextStyle {
+            spans: vec![
+                (first.clone(), pictured.clone()),
+                (first.end..first.end + name.len(), pictured),
+            ],
+            ..style(16.0)
+        };
+        let wrapped = text.layout(&phrase, &styled, Some(25.0));
+        let mut positions = Vec::new();
+        wrapped.for_each_image(|rect, _| positions.push(rect.x));
+        assert_eq!(positions, [0.0, 0.0], "{name}");
+        let layout = text.layout(&phrase, &styled, Some(60.0));
+        let mut slots = Vec::new();
+        layout.for_each_image(|rect, _| slots.push(rect));
+        let mut glyphs = 0;
+        layout.for_each_glyph(|_| glyphs += 1);
+        assert_eq!((slots.len(), glyphs, layout.line_count()), (2, 2, 1));
+        assert_eq!((slots[0].width, slots[0].height), (20.0, 20.0));
+        assert!((slots[1].x - slots[0].x - 20.0).abs() < 0.01);
+        assert!((layout.size().0 - plain - 40.0).abs() < 0.01);
+    }
+    let mixed = TextStyle {
+        spans: vec![
+            (
+                1..5,
+                SpanStyle {
+                    image: Some(InlineImage::new(wide.clone())),
+                    ..SpanStyle::default()
+                },
+            ),
+            (
+                5..9,
+                SpanStyle {
+                    image: Some(InlineImage::new(wide).size(12.0, 10.0)),
+                    ..SpanStyle::default()
+                },
+            ),
+        ],
+        ..style(16.0)
+    };
+    let layout = text.layout("a:aa::bb:b", &mixed, None);
+    let mut slots = Vec::new();
+    layout.for_each_image(|rect, _| slots.push((rect.width, rect.height)));
+    assert_eq!(slots, [(32.0, 16.0), (12.0, 10.0)]);
+    Ok(())
 }
 
 #[test]

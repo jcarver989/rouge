@@ -1,4 +1,4 @@
-use crate::text::{MENTION_SCHEME, openable};
+use crate::text::{MENTION_SCHEME, openable, shortcodes};
 use crate::{
     MarkdownBlock, MarkdownBlockKind, MarkdownCodeBlock, MarkdownDocument, MarkdownMarks,
     MarkdownOptions,
@@ -13,6 +13,7 @@ use rouge_syntax::resolve_language;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 const HREF: &str = "href";
@@ -42,10 +43,13 @@ impl MentionSyntax for MentionLinks {
     }
 }
 
-#[derive(Clone, Debug)]
+type ShortcodeLookup = Rc<dyn Fn(&str) -> bool>;
+
+#[derive(Clone)]
 pub struct RichText {
     schema: Arc<Schema>,
     mentions: Arc<dyn MentionSyntax>,
+    shortcode_lookup: Option<ShortcodeLookup>,
     word_replacement: Option<fn(&str) -> Option<&'static str>>,
     pub bold: MarkId,
     pub italic: MarkId,
@@ -53,6 +57,7 @@ pub struct RichText {
     pub code: MarkId,
     pub link: MarkId,
     pub mention: AtomKindId,
+    pub shortcode: AtomKindId,
     pub paragraph: KindId,
     pub headings: [KindId; 6],
     pub table: KindId,
@@ -61,6 +66,14 @@ pub struct RichText {
     pub ordered: KindId,
     pub quote: KindId,
     pub code_block: KindId,
+}
+
+impl Debug for RichText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RichText")
+            .field("schema", &self.schema)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for RichText {
@@ -90,6 +103,8 @@ impl RichText {
                 .attr(AttrSpec::new(ID, AttrKind::Text))
                 .attr(AttrSpec::new(LABEL, AttrKind::Text)),
         );
+        let shortcode =
+            builder.atom(AtomSpec::new("shortcode").attr(AttrSpec::new(LABEL, AttrKind::Text)));
         let paragraph = builder.kind(KindSpec::new("paragraph", TextModel::Text));
         let headings = ["h1", "h2", "h3", "h4", "h5", "h6"]
             .map(|name| builder.kind(KindSpec::new(name, TextModel::Text)));
@@ -107,6 +122,7 @@ impl RichText {
         Self {
             schema: builder.build().expect("the rich text schema is valid"),
             mentions: Arc::new(MentionLinks),
+            shortcode_lookup: None,
             word_replacement: None,
             bold,
             italic,
@@ -114,6 +130,7 @@ impl RichText {
             code,
             link,
             mention,
+            shortcode,
             paragraph,
             headings,
             table,
@@ -127,6 +144,11 @@ impl RichText {
 
     pub fn mentions(mut self, mentions: impl MentionSyntax + 'static) -> Self {
         self.mentions = Arc::new(mentions);
+        self
+    }
+
+    pub fn shortcodes(mut self, known: impl Fn(&str) -> bool + 'static) -> Self {
+        self.shortcode_lookup = Some(Rc::new(known));
         self
     }
 
@@ -145,6 +167,20 @@ impl RichText {
 
     pub fn mention_atom(&self, id: &str, label: &str) -> Atom {
         Atom::new(self.mention).with_attrs(Attrs::new().with(ID, id).with(LABEL, label))
+    }
+
+    pub fn allows_shortcode(&self, doc: &Document, range: Range<usize>, prefix: &str) -> bool {
+        prefix.matches('`').count().is_multiple_of(2)
+            && !doc
+                .marks(range)
+                .iter()
+                .any(|mark| [self.code, self.link].contains(&mark.value.kind))
+    }
+
+    pub fn shortcode_atom(&self, value: &str) -> Option<Atom> {
+        let name = value.strip_prefix(':')?.strip_suffix(':')?;
+        self.shortcode_lookup.as_ref()?(name)
+            .then(|| Atom::new(self.shortcode).with_attrs(Attrs::new().with(LABEL, value)))
     }
 
     pub fn label<'a>(&self, mention: &'a Attrs) -> &'a str {
@@ -419,7 +455,7 @@ impl RichText {
             .find(rest)
             .filter(|(range, _)| !range.is_empty() && rest.get(range.clone()).is_some())
         {
-            text.push_str(&rest[..range.start]);
+            self.find_shortcodes(&rest[..range.start], text, atoms);
             atoms.push((
                 text.len(),
                 self.mention_atom(&id, &self.mentions.label(&id)),
@@ -427,7 +463,25 @@ impl RichText {
             text.push(ATOM_CHAR);
             rest = &rest[range.end..];
         }
-        text.push_str(rest);
+        self.find_shortcodes(rest, text, atoms);
+    }
+
+    fn find_shortcodes(&self, piece: &str, text: &mut String, atoms: &mut Vec<(usize, Atom)>) {
+        if self.shortcode_lookup.is_none() {
+            text.push_str(piece);
+            return;
+        }
+        let mut plain = 0;
+        for range in shortcodes(piece) {
+            let Some(atom) = self.shortcode_atom(&piece[range.clone()]) else {
+                continue;
+            };
+            text.push_str(&piece[plain..range.start]);
+            atoms.push((text.len(), atom));
+            text.push(ATOM_CHAR);
+            plain = range.end;
+        }
+        text.push_str(&piece[plain..]);
     }
 
     fn group(&self, block: &BlockRef<'_>) -> Group {
@@ -561,7 +615,9 @@ impl RichText {
             }
             let code = stack.iter().any(|open| open.mark.kind == self.code);
             match atoms.iter().find(|(at, _)| *at == range.start) {
-                Some((_, atom)) if code => out.push_str(text_attr(&atom.attrs, LABEL)),
+                Some((_, atom)) if code || atom.kind == self.shortcode => {
+                    out.push_str(text_attr(&atom.attrs, LABEL));
+                }
                 Some((_, atom)) => out.push_str(
                     &self
                         .mentions
@@ -799,6 +855,9 @@ impl Filter for MarkdownRules {
         match typed_char {
             '\n' => self.leave_block(tx, typed.start),
             ' ' | '`' if self.start_block(tx, &typed)? => Ok(()),
+            ':' if self.rich.shortcode_lookup.is_some() => {
+                self.close_inline(tx, &typed, typed_char)
+            }
             '*' | '_' | '~' | '`' | ')' => self.close_inline(tx, &typed, typed_char),
             _ if !typed_char.is_whitespace() => self.replace_word(tx, typed.end),
             _ => Ok(()),
@@ -944,6 +1003,31 @@ impl MarkdownRules {
         }
         let line: String = doc.text_for_range(start..typed.end).collect();
         let before = &line[..line.len() - typed_char.len_utf8()];
+        if typed_char == ':' {
+            let Some((prefix, name)) = before.rsplit_once(':') else {
+                return Ok(());
+            };
+            let at = start + prefix.len();
+            if name.is_empty()
+                || name.contains(char::is_whitespace)
+                || !self.rich.allows_shortcode(doc, at..typed.end, prefix)
+            {
+                return Ok(());
+            }
+            let value = &line[prefix.len()..];
+            if let Some(atom) = self.rich.shortcode_atom(value) {
+                tx.checkpoint();
+                tx.replace(at..typed.end, "")?;
+                tx.insert_atom(at, atom)?;
+                tx.select(Selection::caret(at + ATOM_CHAR.len_utf8()));
+            } else if let Some(glyph) = self.rich.word_replacement.and_then(|lookup| lookup(value))
+            {
+                tx.checkpoint();
+                tx.replace(at..typed.end, glyph)?;
+                tx.select(Selection::caret(at + glyph.len()));
+            }
+            return Ok(());
+        }
         if typed_char == ')'
             && let Some((prefix, href)) = before.rsplit_once("](")
             && let Some((left, label)) = prefix.rsplit_once('[')

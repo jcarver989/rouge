@@ -938,6 +938,12 @@ fn paint_glyphs(
             push_sprite(out, sprite, (pen_x, pen_y), scale, color, clip);
         }
     });
+    layout.for_each_image(|rect, image| {
+        out.push_image(ImageQuad {
+            clip,
+            ..ImageQuad::new(text_rect(origin, &rect), image.clone())
+        });
+    });
     layout.for_each_rect(true, |rect, stroke, _| {
         out.push_quad(Quad {
             clip,

@@ -1,4 +1,4 @@
-use crate::completion::{Token, Trigger};
+use crate::completion::{CompletionKind, Token, Trigger};
 use crate::components::{ControlSize, IconButton, activate, icon_button, variant_fill};
 use crate::effects::{Aurora, afloat};
 use crate::fonts::FontRole;
@@ -20,15 +20,15 @@ use crate::util::{TestId, by_touch, entry, is_touch};
 use crate::{PickerItem, popover, syntax_spans, syntax_theme};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::editor::{
-    ATOM_STR, AtomSpec, Attrs, BlockId, Document, EditError, Editor, Fragment, HistoryMode, KindId,
-    Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
+    ATOM_STR, Atom, AtomSpec, Attrs, BlockId, Document, EditError, Editor, Fragment, HistoryMode,
+    KindId, Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
 };
 use rouge_core::{
     AnyView, Apply, BackgroundShape, BuildCx, ClipboardMedia, Cursor, DelegateStyle, Div, Ease,
-    Editable, EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, IntoProp, Key, KeyEvent,
-    Keyframes, Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween,
-    Underline, View, component, div, dynamic, editable, editable_document, focus_handle, motion,
-    pct, scroll, show, switch, text, view,
+    Editable, EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, InlineImage, IntoProp, Key,
+    KeyEvent, Keyframes, Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme,
+    Tween, Underline, View, component, div, dynamic, editable, editable_document, focus_handle,
+    motion, pct, scroll, show, switch, text, view,
 };
 #[cfg(feature = "syntax")]
 use rouge_core::{Placement, px};
@@ -39,13 +39,17 @@ use rouge_syntax::{languages, resolve_language};
 use rouge_theme::{ButtonVariant, ControlState, InteractionState};
 #[cfg(feature = "syntax")]
 use std::iter::once;
+use std::ops::Range;
 use std::rc::Rc;
+
+type InlineImageResolver = Box<dyn Fn(&str) -> Option<InlineImage>>;
 
 #[derive(Clone, Copy)]
 pub struct ComposerDraft {
     editor: Signal<Editor>,
     view: ViewId,
     rich: Stored<RichText>,
+    inline_image: Option<Stored<InlineImageResolver>>,
 }
 
 impl ComposerDraft {
@@ -67,7 +71,23 @@ impl ComposerDraft {
             editor: signal(model),
             view,
             rich: stored(rich),
+            inline_image: None,
         })
+    }
+
+    #[must_use]
+    pub fn inline_image(mut self, image: impl Fn(&str) -> Option<InlineImage> + 'static) -> Self {
+        self.inline_image = Some(stored(Box::new(image)));
+        self
+    }
+
+    pub fn insert(self, text: &str) {
+        let atom = self.rich.with(|rich| rich.shortcode_atom(text));
+        self.edit(|tx| {
+            let range = tx.selection()?.primary().range();
+            let plain = if atom.is_some() { "" } else { text };
+            replace(tx, range, atom, plain)
+        });
     }
 
     pub fn field(self, placeholder: impl Into<String>, focus: FocusHandle) -> EditableDocument {
@@ -584,7 +604,7 @@ impl View for Composer {
             }
             tool => draft.apply(tool),
         };
-        let menu = Menu::new(draft, Rc::from(self.triggers));
+        let menu = Menu::new(draft, focus, Rc::from(self.triggers));
         let hinted = memo(move || {
             !launch.lifting.is_shown()
                 && draft
@@ -758,7 +778,7 @@ fn draft_field(
                 .then_some(fragment)
         })
         .mark_style(mark_style())
-        .atom_style(mention_style(draft))
+        .atom_style(atom_style(draft))
         .flex()
         .col()
         .w_full()
@@ -964,19 +984,48 @@ fn mark_style() -> impl Fn(&MarkSpec, &Attrs) -> Option<SpanStyle> + 'static {
     }
 }
 
-fn mention_style(
-    draft: ComposerDraft,
-) -> impl Fn(&AtomSpec, &Attrs) -> Option<SpanStyle> + 'static {
+fn replace(
+    tx: &mut Transaction,
+    range: Range<usize>,
+    atom: Option<Atom>,
+    text: &str,
+) -> Result<(), EditError> {
+    let start = range.start;
+    tx.replace(range, text)?;
+    let mut end = start + text.len();
+    if let Some(atom) = atom {
+        tx.insert_atom(start, atom)?;
+        end += ATOM_STR.len();
+    }
+    tx.select(Selection::caret(end));
+    Ok(())
+}
+
+fn atom_style(draft: ComposerDraft) -> impl Fn(&AtomSpec, &Attrs) -> Option<SpanStyle> + 'static {
     let accent = Theme::current().get_untracked().accent_ink;
-    move |_, attrs| {
-        Some(SpanStyle {
-            color: Some(accent),
-            background: Some(accent.with_alpha(TINT_ALPHA)),
-            background_shape: Some(PILL),
-            weight: Some(500.0),
-            replacement: Some(draft.rich.with(|rich| rich.label(attrs).into())),
-            ..SpanStyle::default()
-        })
+    move |spec, attrs| {
+        let label = draft.rich.with(|rich| rich.label(attrs).to_owned());
+        match spec.name() {
+            "mention" => Some(SpanStyle {
+                color: Some(accent),
+                background: Some(accent.with_alpha(TINT_ALPHA)),
+                background_shape: Some(PILL),
+                weight: Some(500.0),
+                replacement: Some(label.into()),
+                ..SpanStyle::default()
+            }),
+            "shortcode" => {
+                let name = label.strip_prefix(':')?.strip_suffix(':')?;
+                Some(SpanStyle {
+                    image: draft
+                        .inline_image
+                        .and_then(|resolve| resolve.with(|image| image(name))),
+                    replacement: Some(label.into()),
+                    ..SpanStyle::default()
+                })
+            }
+            _ => None,
+        }
     }
 }
 
@@ -1168,7 +1217,7 @@ struct Menu {
 }
 
 impl Menu {
-    fn new(draft: ComposerDraft, triggers: Rc<[Trigger]>) -> Self {
+    fn new(draft: ComposerDraft, focus: FocusHandle, triggers: Rc<[Trigger]>) -> Self {
         let dismissed = signal(None::<usize>);
         let typed = {
             let triggers = triggers.clone();
@@ -1201,20 +1250,20 @@ impl Menu {
                 return;
             };
             let trigger = &chosen[token.trigger];
-            let shown = format!("{}{label}", trigger.character);
-            let atom = draft.rich.with(|rich| rich.mention_atom(&id, &shown));
-            let (start, mention) = (token.range.start, trigger.mention);
-            draft.edit(|tx| {
-                if mention {
-                    tx.replace(token.range, " ")?;
-                    tx.insert_atom(start, atom)?;
-                    tx.select(Selection::caret(start + ATOM_STR.len() + 1));
-                } else {
-                    tx.replace(token.range, &format!("{id} "))?;
-                    tx.select(Selection::caret(start + id.len() + 1));
+            let atom = draft.rich.with(|rich| match trigger.kind {
+                CompletionKind::Mention => {
+                    Some(rich.mention_atom(&id, &format!("{}{label}", trigger.character)))
                 }
-                Ok(())
+                CompletionKind::Shortcode => rich.shortcode_atom(&id),
+                CompletionKind::Text => None,
             });
+            let text = if atom.is_some() {
+                " ".to_owned()
+            } else {
+                format!("{id} ")
+            };
+            draft.edit(|tx| replace(tx, token.range, atom, &text));
+            focus.focus();
         })
         .max_matches(MAX_MATCHES);
         let source = memo(move || token.with(|token| token.as_ref().map(|token| token.trigger)));
@@ -1314,9 +1363,18 @@ fn caret_token(model: &Editor, draft: ComposerDraft, triggers: &[Trigger]) -> Op
     let start = block.range().start;
     let text: String = doc.text_for_range(start..caret.head).collect();
     let token = Token::at(&text, text.len(), triggers)?;
+    let range = start + token.range.start..caret.head;
+    if triggers[token.trigger].kind == CompletionKind::Shortcode
+        && (text[token.range.start + 1..].contains(':')
+            || !draft
+                .rich
+                .with(|rich| rich.allows_shortcode(doc, range.clone(), &text[..token.range.start])))
+    {
+        return None;
+    }
     Some(Token {
         trigger: token.trigger,
-        range: start + token.range.start..start + token.range.end,
+        range,
     })
 }
 

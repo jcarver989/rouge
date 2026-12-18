@@ -63,6 +63,30 @@ fn whitespace_at_the_edges_of_a_mark_moves_outside_its_delimiters() -> TestResul
 }
 
 #[test]
+fn shortcodes_read_as_atoms_outside_code_and_write_back_unchanged() -> TestResult {
+    let rich = RichText::new().shortcodes(|name| matches!(name, "party_parrot" | "+1" | "code"));
+    let markdown = "ship :party_parrot::+1: at 10:30 and `:code:`";
+    let doc = rich.document(ReplicaId::new(1), markdown)?;
+    assert_eq!(
+        outline(&rich, &doc),
+        [line(
+            "paragraph",
+            0,
+            "ship \u{FFFC}\u{FFFC} at 10:30 and :code:",
+            &[(25..31, "code")],
+        )]
+    );
+    let atoms = doc.atoms(0..doc.text().len_bytes());
+    let labels: Vec<&str> = atoms
+        .iter()
+        .map(|(_, atom)| rich.label(&atom.attrs))
+        .collect();
+    assert_eq!(labels, [":party_parrot:", ":+1:"]);
+    assert_eq!(rich.markdown(&doc), markdown);
+    Ok(())
+}
+
+#[test]
 fn mention_tokens_read_as_labelled_mentions_and_write_back_as_tokens() -> TestResult {
     let rich = RichText::new().mentions(Tokens);
     let markdown = "hi <@U1>, **see <@U2>** and `<@U3>`";
