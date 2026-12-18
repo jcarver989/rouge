@@ -1,13 +1,15 @@
 use crate::fonts::{FontRole, UI_FONT};
+use crate::popover::AnchoredOverlay;
 use crate::progress::rail;
 use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
-use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
+use crate::tokens::{HAIRLINE, MENU_WIDTH, Radius, Space, TINT_ALPHA, UNIT};
 use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, markdown_heading, preset};
-use crate::{IconName, UiStyle, UiStyles, icon_button};
+use crate::{IconName, Material, MaterialExt, UiStyle, UiStyles, icon_button};
 use rouge_core::{
-    BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, InlineImage, IntoProp,
-    SpanStyle, StyleDelta, Styled, Text, TextAlign, TextBreak, Theme, Typography, Underline, View,
-    component, div, each, rich_text, text, view, window_handle,
+    BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, ImageData, InlineImage,
+    IntoProp, Placement, Point, Rect, SpanStyle, StyleDelta, Styled, Text, TextAlign, TextBreak,
+    Theme, Typography, Underline, View, anchor, component, div, each, image, rich_text, text, view,
+    window_handle,
 };
 use rouge_core::{Ground, Ink, Role};
 use rouge_markdown::{
@@ -45,6 +47,23 @@ fn shortcode_ranges(content: &MarkdownText) -> Vec<Range<usize>> {
         }
     }
     found
+}
+
+fn shortcode_tooltip(bounds: Rect, label: String, data: ImageData) -> Div {
+    let panel = anchor();
+    let centered = move || {
+        bounds.translate(Point::new(
+            (bounds.size.width - panel.size().width) / 2.0,
+            0.0,
+        ))
+    };
+    AnchoredOverlay::near(centered).side(Placement::Above).place(view! {
+        <div anchor=panel pass_through flex col items_center gap=Space::X1 p=Space::X2
+             material=Material::SeaGlass rounded=Radius::Control overflow_hidden>
+            <image source=data size={18.0 * UNIT} rounded=Radius::Inner/>
+            <text body_strong align=TextAlign::Center max_w=MENU_WIDTH test_id="shortcode-tooltip">{label}</text>
+        </div>
+    })
 }
 
 fn inline_image_spans<'a>(
@@ -327,7 +346,8 @@ impl MarkdownRows {
         let label = source.clone();
         (
             label,
-            line.spans(move || inline_image_spans(&source, &ranges, &image).collect()),
+            line.spans(move || inline_image_spans(&source, &ranges, &image).collect())
+                .image_tooltip(shortcode_tooltip),
         )
     }
 
@@ -836,7 +856,8 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
         .inline_image
         .map(|_| shortcode_ranges(content))
         .unwrap_or_default();
-    let text = if content.marks().is_empty() && shortcodes.is_empty() {
+    let has_shortcodes = !shortcodes.is_empty();
+    let text = if content.marks().is_empty() && !has_shortcodes {
         text(source)
     } else {
         let theme = Theme::current();
@@ -878,6 +899,11 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
             spans
         };
         rich_text(source, spans)
+    };
+    let text = if has_shortcodes {
+        text.image_tooltip(shortcode_tooltip)
+    } else {
+        text
     };
     if !content.links().iter().any(clickable) {
         return text;

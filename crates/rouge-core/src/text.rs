@@ -341,7 +341,7 @@ struct Shaped {
 }
 
 struct InlineSlot {
-    index: usize,
+    range: Range<usize>,
     class: u16,
     width: f32,
     height: f32,
@@ -688,6 +688,13 @@ impl TextLayout {
     }
 
     pub fn for_each_image(&self, mut f: impl FnMut(TextRect, &ImageData)) {
+        self.for_each_image_span(|_, rect, data| f(rect, data));
+    }
+
+    pub(crate) fn for_each_image_span(
+        &self,
+        mut f: impl FnMut(Range<usize>, TextRect, &ImageData),
+    ) {
         if self.shaped.images.is_empty() {
             return;
         }
@@ -696,7 +703,7 @@ impl TextLayout {
             let metrics = line.metrics();
             let center_y = (metrics.block_min_coord + metrics.block_max_coord) / 2.0;
             for slot in self.shaped.images.iter() {
-                let Some((x, _)) = cluster_at(&line, slot.index) else {
+                let Some((x, _)) = cluster_at(&line, slot.range.start) else {
                     continue;
                 };
                 let Some(image) = &self.paint(slot.class).image else {
@@ -704,6 +711,7 @@ impl TextLayout {
                 };
                 if cut.is_none_or(|cut| x + slot.width <= cut.x) {
                     f(
+                        slot.range.clone(),
                         TextRect {
                             x,
                             y: center_y - slot.height / 2.0,
@@ -1042,7 +1050,7 @@ impl TextSystem {
                 stops.push((next..range.end, -filler));
             }
             images.push(InlineSlot {
-                index: range.start,
+                range: range.clone(),
                 class: *class,
                 width,
                 height,

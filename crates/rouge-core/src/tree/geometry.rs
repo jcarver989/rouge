@@ -6,7 +6,7 @@ use crate::compositor::{LayerId, LayerModel, Lead};
 use crate::event::DragAxis;
 use crate::scroll::ScrollHandle;
 use rouge_reactive::{Signal, batch};
-use rouge_render::{Affine, Corners, Point, Rect, Size};
+use rouge_render::{Affine, Corners, ImageData, Point, Rect, Size};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::iter::successors;
@@ -246,6 +246,31 @@ impl Tree {
             );
             Some(self.to_window(id, local))
         })
+    }
+
+    pub(super) fn image_hit(
+        &self,
+        id: ElementId,
+        point: Point,
+    ) -> Option<(Rect, String, ImageData)> {
+        let element = &self.elements[id];
+        let text = element.kind.text()?;
+        let local = self.to_local(id, point) - text.inset;
+        let mut hit = None;
+        text.layout
+            .as_ref()?
+            .for_each_image_span(|range, slot, data| {
+                let rect = Rect::new(slot.x, slot.y, slot.width, slot.height);
+                if rect.contains(local) {
+                    let bounds = rect.translate(element.bounds.origin + text.inset);
+                    hit = Some((
+                        self.to_window(id, bounds),
+                        text.content[range].to_owned(),
+                        data.clone(),
+                    ));
+                }
+            });
+        hit
     }
 
     pub(crate) fn text_hit(&self, id: ElementId, point: Point) -> Option<TextHit> {

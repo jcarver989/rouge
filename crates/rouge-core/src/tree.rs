@@ -23,8 +23,8 @@ use focus::ReplacedFocus;
 use fragment::Fragment;
 use layers::{LayerState, Slot};
 use layout::{LayoutNode, root_layout};
-use rouge_reactive::{Memo, ReactiveStats, ReadSignal};
-use rouge_render::{Color, Edges, Rect, Size, SurfaceId, write_counters};
+use rouge_reactive::{Memo, ReactiveStats, ReadSignal, Signal};
+use rouge_render::{Color, Edges, ImageData, Rect, Size, SurfaceId, write_counters};
 use rouge_theme::UiPalette;
 use rustc_hash::FxHashMap;
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
@@ -191,6 +191,7 @@ pub(crate) struct Extras {
     pub group: Option<String>,
     pub test_id: Option<String>,
     pub test_scope: bool,
+    pub image_hover: Option<Signal<Option<(Rect, String, ImageData)>>>,
     pub text_hover: Option<HitListener>,
     pub text_click: Option<HitListener>,
     pub theme: Option<Theme>,

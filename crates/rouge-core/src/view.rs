@@ -5,6 +5,7 @@ use crate::canvas::{PaintOp, TextHit};
 use crate::clipboard::{ClipboardTarget, Pasted};
 use crate::compositor::{EffectSlot, Leader, Link, MotionId};
 use crate::container::{COMPACT_WIDTH, Container, InputKind, input};
+use crate::control::{overlay, switch};
 use crate::event::{
     Cursor, DragAxis, DragEvent, FileDropEvent, FocusEvent, ImeEvent, IntoChord, Key, KeyEvent,
     PinchEvent, PointerEvent, ScrollAxis, ScrollEvent,
@@ -23,7 +24,9 @@ use crate::tree::{
 use crate::window::Sent;
 use rouge_editor::BlockId;
 use rouge_macros::component;
-use rouge_reactive::{ReadSignal, Scope, effect, observer, provide_context, run_in, use_context};
+use rouge_reactive::{
+    ReadSignal, Scope, effect, observer, provide_context, run_in, signal, use_context,
+};
 use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -988,6 +991,20 @@ impl Text {
 
     pub fn spans<T>(self, spans: impl IntoProp<Vec<(Range<usize>, SpanStyle)>, T>) -> Self {
         self.text_prop(spans, TextOp::Spans)
+    }
+
+    pub fn image_tooltip<T: View>(
+        mut self,
+        build: impl Fn(Rect, String, ImageData) -> T + 'static,
+    ) -> Self {
+        let hovered = signal(None);
+        self.0.spec.extras().image_hover = Some(hovered);
+        Self(self.0.child(overlay(move || {
+            switch(
+                move || hovered.get(),
+                move |hit| hit.map(|(bounds, label, data)| build(bounds, label, data)),
+            )
+        })))
     }
 
     pub fn on_range_hover(mut self, f: impl Fn(Option<usize>) + 'static) -> Self {

@@ -71,6 +71,13 @@ fn messages_and_previews_replace_only_known_shortcodes_outside_code() -> TestRes
         assert!((*pixels.peek().ok_or("no image")? as f32 - dot.origin.x).abs() <= 1.0);
         assert!((pixels.count() as f32 - dot.size.width).abs() <= 1.0);
         assert!(dot.size.width < unknown.size.width / 2.0);
+
+        ui.pointer_moved(dot.center());
+        ui.run_until_idle()?;
+        assert_eq!(ui.text_of("shortcode-tooltip").as_deref(), Some(":dot:"));
+        ui.pointer_moved(unknown.center());
+        ui.run_until_idle()?;
+        assert!(ui.text_of("shortcode-tooltip").is_none());
     }
     Ok(())
 }
