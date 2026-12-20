@@ -1,3 +1,5 @@
+#![doc = include_str!(concat!(env!("OUT_DIR"), "/docs/overview.md"))]
+
 mod app;
 #[cfg(not(target_os = "android"))]
 mod changes;
@@ -6,6 +8,8 @@ mod devtools;
 mod driver;
 #[cfg(feature = "files")]
 pub mod files;
+#[cfg(any(doc, doctest))]
+pub mod guide;
 #[cfg(feature = "notifications")]
 pub mod notification;
 #[cfg(feature = "persist")]

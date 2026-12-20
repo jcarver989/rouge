@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 #[cfg(unix)]
 mod client;
 mod protocol;

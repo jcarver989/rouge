@@ -69,39 +69,43 @@ An editor can have many views. All views of one editor use the same undo history
 use rouge_editor::{
     Document, Editor, KindSpec, Mark, MarkSpec, Node, ReplicaId, Schema, Selection, TextModel,
 };
+use std::error::Error;
 
-let mut schema = Schema::builder();
-let bold = schema.mark(MarkSpec::new("bold"));
-let heading = schema.kind(KindSpec::new("heading", TextModel::Text).split_into("paragraph"));
-let paragraph = schema.kind(KindSpec::new("paragraph", TextModel::Text));
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut schema = Schema::builder();
+    let bold = schema.mark(MarkSpec::new("bold"));
+    let heading = schema.kind(KindSpec::new("heading", TextModel::Text).split_into("paragraph"));
+    let paragraph = schema.kind(KindSpec::new("paragraph", TextModel::Text));
 
-let doc = Document::new(
-    ReplicaId::new(1),
-    schema.build()?,
-    [
-        Node::new(heading).text("Title"),
-        Node::new(paragraph).text("Hello world"),
-    ],
-)?;
-assert_eq!(doc.text().to_string(), "Title\nHello world");
+    let doc = Document::new(
+        ReplicaId::new(1),
+        schema.build()?,
+        [
+            Node::new(heading).text("Title"),
+            Node::new(paragraph).text("Hello world"),
+        ],
+    )?;
+    assert_eq!(doc.text().to_string(), "Title\nHello world");
 
-let mut editor = Editor::new(doc);
-let view = editor.attach(Selection::caret(0))?;
+    let mut editor = Editor::new(doc);
+    let view = editor.attach(Selection::caret(0))?;
 
-let update = editor.edit(view, |tx| {
-    tx.replace(6..11, "Howdy")?;
-    tx.add_mark(6..11, Mark::new(bold))?;
-    tx.select(Selection::caret(11));
+    let update = editor.edit(view, |tx| {
+        tx.replace(6..11, "Howdy")?;
+        tx.add_mark(6..11, Mark::new(bold))?;
+        tx.select(Selection::caret(11));
+        Ok(())
+    })?;
+    assert_eq!(update.document().text().to_string(), "Title\nHowdy world");
+
+    let body = editor.document().block_at(1).ok_or("no body")?;
+    assert_eq!(body.range(), 6..17);
+    assert_eq!(body.marks()[0].range, 0..5);
+
+    editor.undo(view);
+    assert_eq!(editor.document().text().to_string(), "Title\nHello world");
     Ok(())
-})?;
-assert_eq!(update.document().text().to_string(), "Title\nHowdy world");
-
-let body = editor.document().block_at(1).ok_or("no body")?;
-assert_eq!(body.range(), 6..17);
-assert_eq!(body.marks()[0].range, 0..5);
-
-editor.undo(view);
-assert_eq!(editor.document().text().to_string(), "Title\nHello world");
+}
 ```
 
 If the closure gives an error, the editor applies no changes.
@@ -110,10 +114,15 @@ If the closure gives an error, the editor applies no changes.
 
 ```rust
 use rouge_editor::{Document, Editor, ReplicaId, Selection};
-let mut editor = Editor::new(Document::source(ReplicaId::new(1), "one two"));
-let view = editor.attach(Selection::caret(0))?;
-editor.edit(view, |tx| tx.edit([(4..7, "2"), (0..3, "1")]))?;
-assert_eq!(editor.document().text().to_string(), "1 2");
+use std::error::Error;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut editor = Editor::new(Document::source(ReplicaId::new(1), "one two"));
+    let view = editor.attach(Selection::caret(0))?;
+    editor.edit(view, |tx| tx.edit([(4..7, "2"), (0..3, "1")]))?;
+    assert_eq!(editor.document().text().to_string(), "1 2");
+    Ok(())
+}
 ```
 
 The editor also applies the schema. It refuses a mark that the block kind does not permit. It refuses text in a block that cannot contain text. In each case, the error is `EditError::InvalidStructure`.
@@ -125,11 +134,33 @@ For text without structure, use `Document::source(replica, "text")`. This functi
 When you divide a block, the transaction adds a line break. The schema gives the kind of the new block in `split_into`. A line break in the text of `tx.edit` or `tx.replace` divides the block in the same way.
 
 ```rust
-editor.edit(view, |tx| tx.split(3).map(|_| ()))?;
-assert_eq!(editor.document().text().to_string(), "Tit\nle\nHello world");
+use rouge_editor::{
+    Document, Editor, KindSpec, Node, ReplicaId, Schema, Selection, TextModel,
+};
+use std::error::Error;
 
-let kinds: Vec<_> = editor.document().blocks().map(|block| block.kind()).collect();
-assert_eq!(kinds, [heading, paragraph, paragraph]);
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut schema = Schema::builder();
+    let heading = schema.kind(KindSpec::new("heading", TextModel::Text).split_into("paragraph"));
+    let paragraph = schema.kind(KindSpec::new("paragraph", TextModel::Text));
+    let doc = Document::new(
+        ReplicaId::new(1),
+        schema.build()?,
+        [
+            Node::new(heading).text("Title"),
+            Node::new(paragraph).text("Hello world"),
+        ],
+    )?;
+    let mut editor = Editor::new(doc);
+    let view = editor.attach(Selection::caret(0))?;
+
+    editor.edit(view, |tx| tx.split(3).map(|_| ()))?;
+    assert_eq!(editor.document().text().to_string(), "Tit\nle\nHello world");
+
+    let kinds: Vec<_> = editor.document().blocks().map(|block| block.kind()).collect();
+    assert_eq!(kinds, [heading, paragraph, paragraph]);
+    Ok(())
+}
 ```
 
 `Transaction` also has these functions: `join`, `insert_block`, `remove_block`, `move_block`, `retype`, `set_attr`, and `set_depth`.
@@ -138,11 +169,16 @@ assert_eq!(kinds, [heading, paragraph, paragraph]);
 
 ```rust
 use rouge_editor::{Document, Editor, ReplicaId, Selection};
-let mut editor = Editor::new(Document::source(ReplicaId::new(1), "one\ntwo\nthree"));
-let view = editor.attach(Selection::caret(0))?;
-let last = editor.document().block_at(2).ok_or("no block")?.id();
-editor.edit(view, |tx| tx.set_text("one\n2\nthree"))?;
-assert_eq!(editor.document().block_at(2).ok_or("no block")?.id(), last);
+use std::error::Error;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut editor = Editor::new(Document::source(ReplicaId::new(1), "one\ntwo\nthree"));
+    let view = editor.attach(Selection::caret(0))?;
+    let last = editor.document().block_at(2).ok_or("no block")?.id();
+    editor.edit(view, |tx| tx.set_text("one\n2\nthree"))?;
+    assert_eq!(editor.document().block_at(2).ok_or("no block")?.id(), last);
+    Ok(())
+}
 ```
 
 ### Filters
@@ -151,10 +187,16 @@ A `Filter` can change or refuse each local transaction before the editor applies
 
 ```rust
 use rouge_editor::{AutoIndent, Document, Editor, ReplicaId, Selection};
-let mut editor = Editor::new(Document::source(ReplicaId::new(1), "  x")).with_filter(AutoIndent);
-let view = editor.attach(Selection::caret(3))?;
-editor.edit(view, |tx| tx.replace(3..3, "\n"))?;
-assert_eq!(editor.document().text().to_string(), "  x\n  ");
+use std::error::Error;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut editor =
+        Editor::new(Document::source(ReplicaId::new(1), "  x")).with_filter(AutoIndent);
+    let view = editor.attach(Selection::caret(3))?;
+    editor.edit(view, |tx| tx.replace(3..3, "\n"))?;
+    assert_eq!(editor.document().text().to_string(), "  x\n  ");
+    Ok(())
+}
 ```
 
 ### History
@@ -183,22 +225,37 @@ The stored marks stay while the person types. They go when the caret moves for a
 `tx.toggle_mark(mark)` adds the mark to the selection, or removes it if all of the selected text already has it. With a caret, it changes only the stored marks, so the next typed text starts or stops the mark. `tx.toggle_kind(kind)` changes all selected blocks to that kind, or back to the default kind if all of them already have it. `Editor::active_marks(view)` and `Document::active_marks` give the marks of the whole selection, or the marks that the caret will type. `Document::common_kind(range)` gives the kind if all blocks in the range have the same kind.
 
 ```rust
-let mut editor = Editor::new(Document::new(ReplicaId::new(1), schema, [Node::new(paragraph)])?);
-let view = editor.attach(Selection::caret(0))?;
-editor.edit(view, |tx| tx.toggle_mark(Mark::new(bold)))?;
-editor.edit(view, |tx| {
-    tx.replace(0..0, "loud")?;
-    tx.select(Selection::caret(4));
+use rouge_editor::{
+    Document, Editor, KindSpec, Mark, MarkSpec, Node, ReplicaId, Schema, Selection, TextModel,
+};
+use std::error::Error;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut schema = Schema::builder();
+    let bold = schema.mark(MarkSpec::new("bold"));
+    let paragraph = schema.kind(KindSpec::new("paragraph", TextModel::Text));
+    let mut editor = Editor::new(Document::new(
+        ReplicaId::new(1),
+        schema.build()?,
+        [Node::new(paragraph)],
+    )?);
+    let view = editor.attach(Selection::caret(0))?;
+    editor.edit(view, |tx| tx.toggle_mark(Mark::new(bold)))?;
+    editor.edit(view, |tx| {
+        tx.replace(0..0, "loud")?;
+        tx.select(Selection::caret(4));
+        Ok(())
+    })?;
+    editor.edit(view, |tx| tx.toggle_mark(Mark::new(bold)))?;
+    editor.edit(view, |tx| {
+        tx.replace(4..4, " quiet")?;
+        tx.select(Selection::caret(10));
+        Ok(())
+    })?;
+    let marks = editor.document().marks(0..10);
+    assert_eq!(marks[0].range, 0..4);
     Ok(())
-})?;
-editor.edit(view, |tx| tx.toggle_mark(Mark::new(bold)))?;
-editor.edit(view, |tx| {
-    tx.replace(4..4, " quiet")?;
-    tx.select(Selection::caret(10));
-    Ok(())
-})?;
-let marks = editor.document().marks(0..10);
-assert_eq!(marks[0].range, 0..4);
+}
 ```
 
 ## Positions that move with the text
@@ -207,15 +264,19 @@ A byte offset is correct for only one snapshot. An `Anchor` identifies a byte by
 
 ```rust
 use rouge_editor::{Document, Editor, ReplicaId, Selection};
+use std::error::Error;
 
-let mut editor = Editor::new(Document::source(ReplicaId::new(1), "hello"));
-let view = editor.attach(Selection::caret(0))?;
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut editor = Editor::new(Document::source(ReplicaId::new(1), "hello"));
+    let view = editor.attach(Selection::caret(0))?;
 
-let end = editor.document().anchor_before(5);
-editor.edit(view, |tx| tx.replace(0..0, ">> "))?;
-assert_eq!(editor.document().resolve(end), 8);
-editor.edit(view, |tx| tx.replace(end..end, "!"))?;
-assert_eq!(editor.document().text().to_string(), ">> hello!");
+    let end = editor.document().anchor_before(5);
+    editor.edit(view, |tx| tx.replace(0..0, ">> "))?;
+    assert_eq!(editor.document().resolve(end), 8);
+    editor.edit(view, |tx| tx.replace(end..end, "!"))?;
+    assert_eq!(editor.document().text().to_string(), ">> hello!");
+    Ok(())
+}
 ```
 
 An anchor is a `ToOffset`, as are a byte offset, a `Point`, and a `Utf16Point`. Each function that takes a position or a range takes any of these types. The `Document` functions that read the text do not give errors. They move a position to the nearest correct position:
@@ -256,29 +317,33 @@ assert_eq!(grace.document().text().to_string(), "hello");
 
 ```rust
 use rouge_editor::{Document, Editor, ReplicaId, Selection, Session};
+use std::error::Error;
 
-let base = Document::source(ReplicaId::new(1), "ab");
-let mut ada = Editor::new(base.clone());
-let mut grace = Editor::new(base.fork(ReplicaId::new(2)));
-let (mut ada_session, mut grace_session) = (Session::new(&ada), Session::new(&grace));
-let ada_view = ada.attach(Selection::caret(0))?;
-let grace_view = grace.attach(Selection::caret(0))?;
+fn main() -> Result<(), Box<dyn Error>> {
+    let base = Document::source(ReplicaId::new(1), "ab");
+    let mut ada = Editor::new(base.clone());
+    let mut grace = Editor::new(base.fork(ReplicaId::new(2)));
+    let (mut ada_session, mut grace_session) = (Session::new(&ada), Session::new(&grace));
+    let ada_view = ada.attach(Selection::caret(0))?;
+    let grace_view = grace.attach(Selection::caret(0))?;
 
-ada.edit(ada_view, |tx| tx.replace(1..1, "X"))?;
-grace.edit(grace_view, |tx| tx.replace(1..1, "Y"))?;
+    ada.edit(ada_view, |tx| tx.replace(1..1, "X"))?;
+    grace.edit(grace_view, |tx| tx.replace(1..1, "Y"))?;
 
-let from_ada = ada_session.outgoing(&ada, None);
-let from_grace = grace_session.outgoing(&grace, None);
-for message in from_ada {
-    grace_session.receive(&mut grace, message);
+    let from_ada = ada_session.outgoing(&ada, None);
+    let from_grace = grace_session.outgoing(&grace, None);
+    for message in from_ada {
+        grace_session.receive(&mut grace, message);
+    }
+    for message in from_grace {
+        ada_session.receive(&mut ada, message);
+    }
+    assert_eq!(
+        ada.document().text().to_string(),
+        grace.document().text().to_string(),
+    );
+    Ok(())
 }
-for message in from_grace {
-    ada_session.receive(&mut ada, message);
-}
-assert_eq!(
-    ada.document().text().to_string(),
-    grace.document().text().to_string(),
-);
 ```
 
 `Message::encode` converts a message to bytes. `Message::decode` converts bytes to a message. Use the transport that your host has.
@@ -302,14 +367,19 @@ A `Mirror` connects the document to a copy that knows only plain text, for examp
 
 ```rust
 use rouge_editor::{Document, Editor, Mirror, ReplicaId, Selection};
-let mut editor = Editor::new(Document::source(ReplicaId::new(1), "one\ntwo"));
-let view = editor.attach(Selection::caret(0))?;
-let mut disk = Mirror::new(editor.document(), ReplicaId::new(100));
-editor.edit(view, |tx| tx.replace(0..3, "ONE"))?;
-editor.apply_remote(disk.observe(editor.document(), "one\nTWO")?);
-assert_eq!(editor.document().text().to_string(), "ONE\nTWO");
-disk.checkpoint(editor.document());
-assert!(!disk.is_dirty(editor.document()));
+use std::error::Error;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut editor = Editor::new(Document::source(ReplicaId::new(1), "one\ntwo"));
+    let view = editor.attach(Selection::caret(0))?;
+    let mut disk = Mirror::new(editor.document(), ReplicaId::new(100));
+    editor.edit(view, |tx| tx.replace(0..3, "ONE"))?;
+    editor.apply_remote(disk.observe(editor.document(), "one\nTWO")?);
+    assert_eq!(editor.document().text().to_string(), "ONE\nTWO");
+    disk.checkpoint(editor.document());
+    assert!(!disk.is_dirty(editor.document()));
+    Ok(())
+}
 ```
 
 ## Line endings
@@ -328,7 +398,7 @@ assert_eq!(doc.line_ending().apply("one\ntwo"), "one\r\ntwo");
 
 An editor must frequently find a position. The position can be a byte offset, a line number, a UTF-16 column, or the identity of a byte. One data structure finds all of these.
 
-### SumTree
+### `SumTree`
 
 A `SumTree` is a B-tree. Each node keeps a summary of all the items below it. `SumTree` is internal to the crate, but the design of the crate depends on it.
 
@@ -383,23 +453,27 @@ The summary of a chunk records its bytes, characters, UTF-16 units, and lines. T
 
 ```rust
 use rouge_editor::{Bias, Point, Rope, Utf16Point};
+use std::error::Error;
 
-let mut rope = Rope::from("let x = 1;\nlet 🦀 = 2;\n");
-assert_eq!(rope.len_bytes(), 25);
-assert_eq!(rope.line_count(), 3);
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut rope = Rope::from("let x = 1;\nlet 🦀 = 2;\n");
+    assert_eq!(rope.len_bytes(), 25);
+    assert_eq!(rope.line_count(), 3);
 
-assert_eq!(rope.offset_to_point(15)?, Point::new(1, 4));
-assert_eq!(rope.point_to_offset(Point::new(1, 4))?, 15);
-assert_eq!(rope.offset_to_utf16_point(19)?, Utf16Point::new(1, 6));
-assert_eq!(rope.line_range(1)?, 11..24);
+    assert_eq!(rope.offset_to_point(15)?, Point::new(1, 4));
+    assert_eq!(rope.point_to_offset(Point::new(1, 4))?, 15);
+    assert_eq!(rope.offset_to_utf16_point(19)?, Utf16Point::new(1, 6));
+    assert_eq!(rope.line_range(1)?, 11..24);
 
-assert_eq!(rope.clip_offset(17, Bias::Left), 15);
-assert_eq!(rope.slice(11..14)?.to_string(), "let");
+    assert_eq!(rope.clip_offset(17, Bias::Left), 15);
+    assert_eq!(rope.slice(11..14)?.to_string(), "let");
 
-let before = rope.clone();
-rope.replace(4..5, "answer")?;
-assert_eq!(rope.slice(..15)?.to_string(), "let answer = 1;");
-assert_eq!(before.slice(..10)?.to_string(), "let x = 1;");
+    let before = rope.clone();
+    rope.replace(4..5, "answer")?;
+    assert_eq!(rope.slice(..15)?.to_string(), "let answer = 1;");
+    assert_eq!(before.slice(..10)?.to_string(), "let x = 1;");
+    Ok(())
+}
 ```
 
 The example shows three properties:

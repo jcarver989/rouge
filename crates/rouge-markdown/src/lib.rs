@@ -1,4 +1,5 @@
-//! Renderer-neutral Markdown documents and append streams.
+#![doc = include_str!("../README.md")]
+
 mod document;
 #[cfg(feature = "editor")]
 mod rich;

@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 mod attrs;
 mod auto_indent;
 mod document;

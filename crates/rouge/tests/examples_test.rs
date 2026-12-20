@@ -1,5 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "../examples/shared/daybreak/mod.rs"]
+mod daybreak;
 #[path = "../examples/shared/todo/mod.rs"]
 mod todo;
 #[path = "../examples/shared/web_thread_view.rs"]
@@ -29,6 +31,20 @@ fn the_counter_example_counts() -> TestResult {
     ui.click_on("increment")?;
     ui.click_on("increment")?;
     assert!(ui.text_bounds("2").is_some());
+    Ok(())
+}
+
+#[rouge::test]
+fn changing_the_time_moves_the_sun() -> TestResult {
+    let image = daybreak::relief()?;
+    let mut ui = example(1280.0, 720.0, move || daybreak::daybreak(image));
+    ui.play("expect text clock \"5:45 AM\"")?;
+    let summit = Rect::new(480.0, 120.0, 400.0, 240.0);
+    let before = ui.render_of("mountain")?.crop(summit);
+    ui.play("click time")?;
+    ui.play("expect text clock \"7:30 AM\"")?;
+    let after = ui.render_of("mountain")?.crop(summit);
+    assert_ne!(before.digest(), after.digest());
     Ok(())
 }
 

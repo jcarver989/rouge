@@ -1,4 +1,5 @@
-//! Portable Tree-sitter syntax highlighting and symbol tags.
+#![doc = include_str!("../README.md")]
+
 mod error;
 mod highlight;
 mod incremental;
