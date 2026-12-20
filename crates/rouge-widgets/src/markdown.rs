@@ -877,8 +877,7 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
     let source = content.text().to_owned();
     let shortcodes = paint
         .inline_image
-        .map(|_| shortcode_ranges(content))
-        .unwrap_or_default();
+        .map_or_else(Vec::new, |_| shortcode_ranges(content));
     let has_shortcodes = !shortcodes.is_empty();
     let text = if content.marks().is_empty() && !has_shortcodes {
         text(source)

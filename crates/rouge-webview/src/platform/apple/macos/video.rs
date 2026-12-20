@@ -63,10 +63,10 @@ fn observe_status(
             key,
             NSKeyValueObservingOptions::Initial,
             null_mut(),
-        )
-    };
+        );
+    }
     DropGuard::new(observer, move |observer| unsafe {
-        item.removeObserver_forKeyPath(&observer, key)
+        item.removeObserver_forKeyPath(&observer, key);
     })
 }
 

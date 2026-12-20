@@ -10,6 +10,7 @@ use std::mem::take;
 use std::rc::Rc;
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[expect(clippy::struct_excessive_bools)]
 pub struct PageState {
     pub url: String,
     pub title: String,

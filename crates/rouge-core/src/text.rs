@@ -701,7 +701,7 @@ impl TextLayout {
         for (index, line) in self.shaped.layout.lines().enumerate() {
             let cut = self.cut(index);
             let metrics = line.metrics();
-            let center_y = (metrics.block_min_coord + metrics.block_max_coord) / 2.0;
+            let center_y = metrics.block_min_coord.midpoint(metrics.block_max_coord);
             for slot in self.shaped.images.iter() {
                 let Some((x, _)) = cluster_at(&line, slot.range.start) else {
                     continue;

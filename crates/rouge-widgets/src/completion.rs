@@ -42,7 +42,7 @@ impl Trigger {
     pub fn emoji() -> Self {
         Self::shortcodes(':', || {
             emojis::iter()
-                .filter(supported)
+                .filter(|emoji| supported(emoji))
                 .map(|emoji| {
                     let codes: Vec<_> = emoji.shortcodes().collect();
                     PickerItem::new(emoji.as_str(), format!(":{}:", code(emoji)))

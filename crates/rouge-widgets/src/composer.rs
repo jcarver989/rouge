@@ -944,7 +944,7 @@ fn language_picker(
             .material(Material::Bare)
             .max_list_height(px(ROW_HEIGHT * 6.0))
             .w(COMPLETION_WIDTH)
-            .touch(|style| style.w_full())
+            .touch(Styled::w_full)
             .test_id("code-language-picker")
     })
     .placement(Placement::Above)

@@ -7,6 +7,7 @@ pub(in crate::text) type Ranges = [(Range<usize>, &'static str); 0];
 pub(in crate::text) type Sequence = ();
 pub(in crate::text) type Glyph = ();
 
+#[expect(clippy::trivially_copy_pass_by_ref)]
 pub(in crate::text) fn rasterize(
     _: &Renderer,
     _: &PositionedGlyph<'_>,
@@ -19,6 +20,7 @@ pub(in crate::text) fn retain(_: Vec<(Range<usize>, &'static str)>) -> Ranges {
     []
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref)]
 pub(in crate::text) fn key(_: &Glyph) -> Sequence {}
 
 pub(in crate::text) fn glyphs(

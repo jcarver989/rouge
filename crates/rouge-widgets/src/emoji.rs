@@ -19,7 +19,7 @@ use rouge_reactive::{
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-pub(crate) fn supported(emoji: &&Emoji) -> bool {
+pub(crate) fn supported(emoji: &Emoji) -> bool {
     emoji.emoji_version() <= EmojiVersion::new(17, 0)
 }
 
@@ -104,7 +104,7 @@ pub fn emoji_picker(
     let frequent: Vec<_> = frequent
         .into_iter()
         .filter_map(emojis::get_by_shortcode)
-        .filter(supported)
+        .filter(|emoji| supported(emoji))
         .map(Entry::Standard)
         .collect();
     let sections: Rc<[_]> = (!frequent.is_empty())
@@ -123,7 +123,7 @@ pub fn emoji_picker(
             (emoji, format!("{} {}", codes.join(" "), emoji.name()))
         })
         .collect();
-    let added = move || custom.map(|custom| custom.get()).unwrap_or_default();
+    let added = move || custom.map_or_else(Vec::new, |custom| custom.get());
     let (query, category, highlighted) = (signal(String::new()), signal(0usize), signal(0usize));
     let searching = move || !query.with(|query| query.trim().is_empty());
     let shown = {
