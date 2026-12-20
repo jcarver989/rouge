@@ -1,0 +1,7 @@
+.ruff_cache/
+.venv/
+__pycache__/
+build/
+demo/target/
+Aim Higher.html
+Aim Higher.mp4

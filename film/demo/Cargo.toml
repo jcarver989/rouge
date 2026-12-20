@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "ampere-studio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rouge = { path = "../../crates/rouge", default-features = false, features = ["devtools"] }
+thiserror = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 1
