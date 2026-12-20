@@ -20,9 +20,9 @@ rouge-render = { path = "crates/rouge-render", version = "0.12.3" }
 rouge-core = { path = "crates/rouge-core", version = "0.21.0" }
 rouge-editor = { path = "crates/rouge-editor", version = "0.10.6" }
 rouge-macros = { path = "crates/rouge-macros", version = "0.11.4" }
-wgpu = "30"
+wgpu = "31"
 winit = "0.30"
-taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "block_layout", "float_layout", "calc", "content_size"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "block_layout", "float_layout", "calc", "content_size"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
 web-time = "1"
@@ -38,6 +38,9 @@ rouge-webview = { path = "crates/rouge-webview", version = "0.12.2" }
 rouge-update = { path = "crates/rouge-update", version = "0.1.0", default-features = false }
 nucleo-matcher = "0.3"
 emojis = "0.9"
+icu_datetime = "2.4"
+icu_locale_core = "2.4"
+jiff = "1.1"
 kurbo = "0.13"
 lucide-static-svg = "1.85"
 roxmltree = "0.21"
