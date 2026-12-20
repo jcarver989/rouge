@@ -1638,6 +1638,7 @@ impl Ui {
             position,
             start: drag.start,
             local_start: drag.local_start,
+            local_position: self.tree.to_local(drag.element, position),
             size,
             delta: if phase == DragPhase::Move {
                 position - drag.last

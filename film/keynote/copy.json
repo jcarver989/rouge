@@ -1,0 +1,217 @@
+{
+  "origin": [
+    "In 2013",
+    "React took declarative,",
+    "component-based UIs mainstream."
+  ],
+  "cloud": [
+    "It changed how we build\nbrowser-based UIs.",
+    "Today, millions of developers\nuse React.",
+    "daybreak / aoraki",
+    "waypoints / trips",
+    "My trips",
+    "South Island, New Zealand",
+    "Hooker Valley",
+    "Kea Point",
+    "Sunrise at the lake",
+    "Write your UI once in Rust.",
+    "Want to ship a cross-platform app?",
+    "More frameworks. More quirks.",
+    "React",
+    "Web",
+    "WebGPU  /  WebGL 2",
+    "Desktop",
+    "Electron",
+    "macOS  /  Linux",
+    "Mobile",
+    "React Native",
+    "iOS  /  Android",
+    "Mobile support is experimental."
+  ],
+  "chart": [
+    "React",
+    "Hard to use",
+    "Powerful",
+    "Easy to use",
+    "Less powerful",
+    "Raw DOM / JS",
+    "Why? Because it’s “easy to use.”",
+    "But building complex apps with React\nisn’t actually that easy.",
+    "Today’s computers are incredibly powerful.",
+    "But React wasn’t designed to take",
+    "full advantage of their capabilities.",
+    "Think of your favorite apps.",
+    "Native code",
+    "Features like these often need native code.",
+    "Writing native code for one platform is hard.",
+    "Writing it for three is a nightmare.",
+    "Rouge",
+    "1. Ease of use",
+    "2. Native power"
+  ],
+  "choices": [
+    "A component library",
+    "Routing",
+    "An icon set",
+    "An animation library",
+    "Data tables",
+    "Drag and drop",
+    "Virtualized lists",
+    "A UI test harness",
+    "Rouge includes everything you need to build complex apps.",
+    "React doesn’t ship with:",
+    "Hundreds of packages. How do you choose?"
+  ],
+  "overture": [
+    "01   /   FIELD NOTES",
+    "AORAKI   43°35′ S",
+    "First light",
+    "We reached the lake before dawn. The first light hit the summit just after six.",
+    " The ridge turned gold.",
+    "Photoshop’s brushes.",
+    "Figma’s infinite canvas.",
+    "Google Docs’ live collaboration.",
+    "Apple’s Liquid Glass."
+  ],
+  "brief": [
+    "Build a 3D map so I can plan a sunrise shoot.",
+    "Coding agents allow us to do more than ever before.",
+    "But the tools we’re forcing them\nto use hold them back."
+  ],
+  "reveal": [
+    "At",
+    "we believe your imagination should set",
+    "the ceiling on what you can build,",
+    "not your tools.",
+    "Our goal isn’t just to help you build\nthe same software faster.",
+    "We want you to build",
+    "better software.",
+    "Picture an app",
+    "you",
+    "your team",
+    "your company",
+    "once thought was impossible to build.",
+    "You shouldn’t have to choose between ease of use and power.",
+    "The simplicity of declarative UI.",
+    "The power of native code.",
+    "We’re calling it",
+    "An open-source UI framework for Rust.",
+    "Aim higher.",
+    "github.com/jcarver989/rouge",
+    "A UI framework for Rust"
+  ],
+  "demos": [
+    "Like React, Rouge is declarative.",
+    "One signal keeps the clock and slider in sync.",
+    "let time = signal(0.0625);",
+    "<clock time/>",
+    "<slider value=time/>",
+    "Rouge was designed to integrate directly",
+    "with coding agents from day one.",
+    "Test the time slider.",
+    "click time",
+    "expect text clock \"7:30 AM\"",
+    "Passed",
+    "Build a canvas that fits an entire project.",
+    "You can help photographers\nadjust the light after a shoot.",
+    "What if they could preview it before they go?",
+    "Now that same slider moves the sun.",
+    "Rouge renders this landscape in real time.",
+    "What will you build with Rouge?"
+  ],
+  "chapters": [
+    [
+      0,
+      "In 2013"
+    ],
+    [
+      8.25,
+      "Browser-based UIs"
+    ],
+    [
+      18,
+      "Easy to use?"
+    ],
+    [
+      27,
+      "What React leaves out"
+    ],
+    [
+      45,
+      "Three platforms"
+    ],
+    [
+      51,
+      "The power of the machine"
+    ],
+    [
+      63,
+      "Beyond the browser UI"
+    ],
+    [
+      75,
+      "The cost of going native"
+    ],
+    [
+      84,
+      "A more ambitious idea"
+    ],
+    [
+      96,
+      "ContextBridge"
+    ],
+    [
+      114,
+      "Ease of use and power"
+    ],
+    [
+      126,
+      "Rouge"
+    ],
+    [
+      132,
+      "1. Ease of use"
+    ],
+    [
+      135,
+      "Declarative UI"
+    ],
+    [
+      142.5,
+      "Built into Rouge"
+    ],
+    [
+      148.0,
+      "Testing with an agent"
+    ],
+    [
+      153.0,
+      "One Rust codebase"
+    ],
+    [
+      159.0,
+      "2. Native power"
+    ],
+    [
+      162.0,
+      "A canvas for a whole project"
+    ],
+    [
+      166.5,
+      "Editing the light"
+    ],
+    [
+      171.0,
+      "Planning the shot"
+    ],
+    [
+      174.0,
+      "Move the sun"
+    ],
+    [
+      186.0,
+      "Aim higher"
+    ]
+  ],
+  "duration": 192.0
+}

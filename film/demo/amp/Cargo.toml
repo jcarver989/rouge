@@ -1,0 +1,12 @@
+[package]
+name = "tide-amp"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rouge.workspace = true
+thiserror.workspace = true
+shoot.workspace = true
+wgpu = "30"
+cpal = "0.16"

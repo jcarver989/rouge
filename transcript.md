@@ -1,117 +1,141 @@
 # Rouge — Aim higher.
 
-*Launch film · 2:30 · ContextBridge · Narration in plain text. Picture, sound, and on-screen copy in italics.*
+*Launch film · 2:42 · Narration in plain text. Picture and sound in italics. The film is built from this script by `film/produce.sh`; the narration lives in `film/narration.py`.*
 
-## 0:00–0:18 · The software you’d never build in React
+## 0:00–0:38 · The ceiling
 
-*Dark emerald-obsidian frame. A quiet low pulse. Three real interfaces glide across the stage: a 120 Hz shader-driven color canvas, a three-person multiplayer rich-text document with live cursors, and Ampere — a real-time neural guitar amp workstation streaming a live GPU harmonic waveform under frosted glass.*
+*Two axes draw in. Easy to use →. Powerful ↑.*
 
-Think about the software that made you fall in love with computers.
+Every interface you've built started with a choice of tool.
 
-Photoshop. Figma. Google Docs. A real-time guitar amp modeler running neural audio processing while waveforms, glass, and shaders respond at a hundred and twenty frames a second.
+*Lower right: a cluster of UI frameworks, React named. "A working screen by lunch."*
 
-*Cut to black. Center title: “Would you ever build these in React?” Beat: “Never.”*
+Down here, the tools are easy. You have a working screen by lunch.
 
-Now ask yourself honestly: would you ever build software like that in React?
+*Upper left: graphics APIs. "Every pixel is yours · it takes years."*
 
-Never. The DOM was built for documents and forms—not instruments. Google Docs had to abandon DOM layout and build its own canvas renderer. Figma wrote a custom C++ and WebGL engine from scratch, and only used React around the edges.
+Up here, they're powerful. Every pixel is yours, and you pay for it in years.
 
-## 0:18–0:46 · The two axes & ContextBridge
+*The chart clears. Three line drawings appear, one with each sentence: a stack of layers, a page with several cursors typing, an amp with a moving waveform.*
 
-*A crisp dot grid appears. Two axes draw across the frame: Easy to use → and Powerful ↑.*
+Now think about the software you admire.
 
-For twenty years, every team starting an ambitious product has been forced to pick a corner on this chart.
+A canvas with ten thousand layers.
 
-*Bottom right lights up in ice blue: Web UI · React & DOM.*
+A document a hundred people are typing in.
 
-In the bottom right, web UI frameworks make it effortless to declare views and ship fast—until you need a hundred and twenty hertz, custom shaders, or real-time threads, and slam straight into a glass ceiling.
+An amp that models a tube circuit while you play.
 
-*Upper left lights up in coral: Native Graphics · C++, Metal & Vulkan.*
+*The three shrink to points and land in the upper left, beside the graphics APIs. A dashed line draws across the chart above React: the ceiling.*
 
-In the upper left, native graphics APIs give you total control over every thread and every pixel on the GPU—at the cost of months of low-level plumbing before you ship a single screen.
+None of those teams got there with an easy tool. Each of them built its own engine first.
 
-*Hold on the empty upper-right quadrant. The ContextBridge twin-plane mark and wordmark illuminate.*
+*A bright point appears in the empty upper right: your idea. It sinks through the ceiling, shrinks, and settles beside React. A dashed ring is left where it was.*
 
-Right now, the whole industry is telling developers to just ship the same CRUD apps faster.
+So most of us never try. We pick the easy tool and, without saying so, we make the idea smaller.
 
-At ContextBridge, we want developers to aim *higher*. Not just to build faster—to be more ambitious. To build better software, without choosing between power and ease of use.
+## 0:38–0:48 · The upper right
 
-*Projections from both corners glide into the upper right, interlocking like the two planes of the ContextBridge mark and igniting in emerald green.*
+*The chart dims. The ContextBridge mark and wordmark.*
 
-We built the tool for that upper-right corner.
+At ContextBridge, we don't think you should have to choose.
 
-*Monumental reveal: Rouge · Declarative UI. GPU power. Built in Rust.*
+*A line rises from React; a line runs right from the graphics APIs. They meet in the ring. It lights up green.*
 
-Introducing Rouge.
+This is Rouge.
 
-## 0:46–1:06 · Familiar DX → Run-once fine-grained signals
+*Rouge · A UI framework for Rust. · macOS · Linux · Web*
 
-*Split stage: declarative Rust `view!` code on the left beside Ampere, the running neural guitar amp studio app, on the right.*
+## 0:48–1:10 · The photo editor
 
-Start with the developer experience. If you know React, you can already read Rouge. You compose declarative components with `view!` markup or Rust builders, and model state with signals.
+*Tide Photo, full frame: Aoraki before sunrise, underexposed. The pointer drags Exposure up. No cut.*
 
-*Drag the Drive control from 35% to 88%. A clean studio guitar chord warms into rich tube overdrive. Luminous signal paths trace from `drive` directly to the dB readout and the tube-stage curve—skipping every other node in the component tree.*
+Start with how it should feel. You drag, and the picture answers.
 
-Now work backwards to the technology underneath. In Rouge, components run *once*. There is no Virtual DOM, no re-render pass, and no tree diffing. Moving that dial at a hundred and twenty hertz patches only the exact glyph and shader uniform that read the signal—in under a millisecond.
+*The app moves aside. Its component source, `develop`, appears beside it. A badge on the function: runs once.*
 
-*Release the control. On-screen counter settles cleanly: At rest · 0 frames · 0% CPU.*
+Here's the whole component. It reads like React, and it runs once.
 
-And the instant you let go? Zero frames drawn. Zero percent CPU.
+*The exposure signal lights up. Lines run from the three places that read it to the slider, the readout and the photograph, and pulse while the pointer drags. Below: 5 patches · 1 layout · 1 paint.*
 
-## 1:06–1:32 · Surfaces, glass, and shaders → Split-replica GPU compositor
+When exposure changes, Rouge updates only what reads it: the slider, this number, and the image. Nothing else.
 
-*Ampere tilts in 3D into five ray-traced glass planes, separating the live DSP GPU surface at the back, the custom WGSL tube-glow shader, the refractive liquid-glass control deck, and crisp subpixel typography.*
+*The source gives way to `develop.wgsl`.*
 
-Look behind those controls. A dedicated audio and DSP thread is streaming a real-time waveform straight to the GPU, while frosted liquid glass refracts the moving signal underneath.
+And the adjustment is a shader you wrote.
 
-In your code, mounting an external GPU thread is one `surface` element. Refractive glass is one modifier.
+## 1:10–1:32 · The canvas
 
-*A frosted glass lens glides smoothly across a live WGSL wave field. Build-verified counter: 0 CPU pixel copies · 0 layouts · 0 paints.*
+*Tide Canvas: a design file of 10,000 layers. Zoom out until all forty artboards are in view, then back in. Under the window: layers 10,000 · layouts 0 · paints 0, and a count of frames drawn.*
 
-Underneath sits a `wgpu` renderer and a split-replica compositor. Audio, video, and 3D viewports render directly into shared GPU memory with zero CPU pixel copies and zero UI-thread locks. Animations and transitions sample entirely in the compositor—zero layouts, zero paints.
+Ten thousand layers should move like one.
 
-*Show the eight-line `ShaderEffect` trait beside full-frame emerald harmonic waves.*
+*Drag to pan. Then the window comes apart: the app underneath, the document as one large painted layer sliding in the middle, and the frame you look through on top.*
 
-And when you want pixel-level art direction beyond the built-in materials, you write WGSL shaders right inside your UI.
+When you pan, the compositor moves layers that are already painted. No layout. No repaint.
 
-## 1:32–1:52 · Pro-tool scale, multiplayer & every platform
+*Fling the layers panel, then click a card on the canvas; the panel jumps to its row. rows 10,000 · built 22.*
 
-*Open the Cabinets browser in Ampere: 10,000,000 impulse response files. Click Jump to 9M; `ir_9000000.wav` appears at once with 18 rows mounted.*
+Ten thousand rows in the layers panel? Rouge builds the few on screen.
 
-The hard primitives ambitious apps need are built in from day one. Virtual lists that jump across ten million studio files with eighteen nodes mounted.
+*The pointer stops. The frame count stops. at rest 0 frames. The music stops with it.*
 
-*Cut to three live panes editing a rich-text studio session sheet simultaneously with colored cursors and latency controls.*
+And when you stop, it stops.
 
-Incremental Tree-sitter code editors, and multiplayer rich-text documents with offline sync built straight into the core.
+## 1:32–1:54 · The amp
 
-*Resize Ampere fluidly from a 1440px desktop workstation down to a touch phone; the desktop Cabinets popover automatically becomes a touch bottom sheet.*
+*Cut on the first note. Tide Amp: a guitar through a crunch tone. The pointer turns Gain from 3 to 8 and the trace on the scope squares up.*
 
-And one Rust codebase runs natively on macOS, Linux, iOS, and Android—and compiles to WebAssembly with WebGPU and WebGL2 in the browser.
+An audio thread can't wait. Not for a garbage collector. Not for your interface.
 
-## 1:52–2:12 · Agent-native engineering leverage
+*one audio block 5.3 ms · this amp needs 0.04 ms*
 
-*Select Preset 14 in Ampere, click Solo, and watch the footer lose the preset selection. Prompt: “Fix the bug I just showed you — and keep it within 1 paint.”*
+Here, the amp and the interface are one Rust program.
 
-Because Rouge owns the entire stack from input to pixels, a small team gets the leverage of a forty-person graphics org.
+*The app moves aside. One box, tide-amp, holds three: audio thread → lock-free ring → scope thread → 0 bytes copied → interface.*
 
-*Show `rouge ui history` and `rouge ui export` turning the live clicks into a deterministic headless GPU test, fixing the signal reset, replaying live via `rouge ui do`, and passing `work.at_most(&[("layouts", 1), ("paints", 1)])?`.*
+The audio has its own thread. So does the scope, and Rouge puts its frames on screen without a copy.
 
-Every interaction, signal change, layout, and paint lands in one deterministic journal. Your AI coding agent sees exactly what you clicked, turns it into a headless GPU test in milliseconds, verifies the fix on the live app, and enforces strict frame budgets in CI.
+No bridge. No second language.
 
-## 2:12–2:30 · The reveal & Aim higher
+## 1:54–2:14 · The team
 
-*The Two Axes chart from the opening returns as the upper-right emerald point ignites. Pull back to reveal the chart running live inside a Rouge window beside the Rust `view!` code that built it.*
+*Back in Tide Canvas. Click a card: Layer 5,027. Click Focus. The status bar reads No selection.*
 
-Remember the chart that introduced Rouge? We built that in Rouge, too.
+That's a bug. Here's my whole report.
 
-*The warm overdriven guitar from Ampere joins the full synth score. The creative canvas, multiplayer editor, and neural amp studio glide past as the emerald point rises beyond the frame of the chart.*
+*Typed to a coding agent: "Fix the bug I just showed you."*
 
-Every team has ambitious ideas they quietly took off the roadmap—assuming they were too slow for the web, or too hard for a team their size.
+*`rouge ui history`: you · click layer-5027; you · click focus; selection: Layer 5,027 → No selection.*
 
-That ceiling is gone.
+Rouge records what I did and what changed, and my coding agent can read it.
 
-You, your team, and your organization are capable of so much more than you think you are. Don’t just build the same software faster. Build something extraordinary.
+*The exported steps with an expectation. FAIL. One line struck out: `selection.set(0);`. PASS. The same two clicks in the fixed app; the selection stays.*
+
+It replays my clicks, writes the failing test, and fixes it.
+
+That's how a small team takes on a big idea.
+
+## 2:14–2:42 · Aim higher
+
+*The chart returns: the ceiling, Rouge in the upper right, the small idea beside React.*
+
+For years, the question was: what can we build with the tools we have?
+
+*The ceiling breaks apart and drifts away. The idea brightens and climbs to Rouge. The guitar comes back, muted, under the score.*
+
+Ask a better one. What would you build if nothing were out of reach?
+
+*The point keeps climbing and the chart falls away. The three apps rise past it, each larger than the last, all running.*
+
+You, your team, your company: you're capable of more than your tools have let you believe.
+
+*Aoraki again, dark, then developing toward dawn. The point comes to rest above the summit. The guitar opens up and climbs.*
+
+Don't ship the same software sooner. Build the software you thought you couldn't.
+
+*The music resolves.*
 
 Aim higher.
 
-*Hold four seconds: ContextBridge mark and wordmark · Rouge · Aim higher. · github.com/contextbridge/rouge.*
+*Hold: Rouge. Aim higher. The ContextBridge mark and wordmark. github.com/jcarver989/rouge.*

@@ -342,26 +342,41 @@ fn target(gpu: &Gpu, format: TextureFormat, viewport: Viewport) -> (Texture, Tex
 pub fn read_texture(gpu: &Gpu, texture: &Texture) -> Result<Image, GpuError> {
     let (width, height) = (texture.width(), texture.height());
     let format = texture.format();
-    let decode: fn(&[u8]) -> [u8; 4] = match format {
+    let decode: fn(&[u8], &mut [u8]) = match format {
         TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb => {
-            |texel| [texel[0], texel[1], texel[2], texel[3]]
+            |row, out| out.copy_from_slice(row)
         }
-        TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb => {
-            |texel| [texel[2], texel[1], texel[0], texel[3]]
-        }
-        TextureFormat::Rgba16Float => |texel| {
-            let channel = |at: usize| unit(f16::from_le_bytes([texel[at], texel[at + 1]]).to_f32());
-            [channel(0), channel(2), channel(4), channel(6)]
+        TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb => |row, out| {
+            for (&[b, g, r, a], pixel) in row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(out.as_chunks_mut::<4>().0)
+            {
+                *pixel = [r, g, b, a];
+            }
         },
-        TextureFormat::Rgb10a2Unorm => |texel| {
-            let packed = u32::from_le_bytes([texel[0], texel[1], texel[2], texel[3]]);
-            let channel = |shift: u32| unit(((packed >> shift) & 0x3ff) as f32 / 1023.0);
-            [
-                channel(0),
-                channel(10),
-                channel(20),
-                unit((packed >> 30) as f32 / 3.0),
-            ]
+        TextureFormat::Rgba16Float => |row, out| {
+            for (&half, channel) in row.as_chunks::<2>().0.iter().zip(out) {
+                *channel = unit(f16::from_le_bytes(half).to_f32());
+            }
+        },
+        TextureFormat::Rgb10a2Unorm => |row, out| {
+            for (&texel, pixel) in row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(out.as_chunks_mut::<4>().0)
+            {
+                let packed = u32::from_le_bytes(texel);
+                let channel = |shift: u32| unit(((packed >> shift) & 0x3ff) as f32 / 1023.0);
+                *pixel = [
+                    channel(0),
+                    channel(10),
+                    channel(20),
+                    unit((packed >> 30) as f32 / 3.0),
+                ];
+            }
         },
         _ => return Err(GpuError::Format(format)),
     };
@@ -395,11 +410,14 @@ pub fn read_texture(gpu: &Gpu, texture: &Texture) -> Result<Image, GpuError> {
     slice.map_async(MapMode::Read, |_| {});
     gpu.device.poll(PollType::wait_indefinitely())?;
     let data = slice.get_mapped_range()?;
-    let pixels = data
-        .chunks(padded as usize)
-        .flat_map(|row| row[..unpadded as usize].chunks_exact(texel as usize))
-        .flat_map(decode)
-        .collect();
+    let stride = width as usize * 4;
+    let mut pixels = vec![0; stride * height as usize];
+    for (row, out) in data
+        .chunks_exact(padded as usize)
+        .zip(pixels.chunks_exact_mut(stride))
+    {
+        decode(&row[..unpadded as usize], out);
+    }
     Ok(Image {
         width,
         height,

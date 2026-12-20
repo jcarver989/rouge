@@ -1,0 +1,10 @@
+[package]
+name = "daybreak"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rouge.workspace = true
+thiserror.workspace = true
+shoot.workspace = true

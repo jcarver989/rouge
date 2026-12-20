@@ -1,0 +1,11 @@
+size 1280 720
+shot before
+click exposure
+expect text stops "+0.00 EV"
+shot after
+size 1000 700
+shot browser
+size 430 900
+input touch
+safe-area 47 0 34 0
+shot phone

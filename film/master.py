@@ -7,18 +7,6 @@ from higher import frame
 from timeline import DURATION
 
 begin(1920)
-vo_path = Path("voiceover.wav")
-audio_inputs = (
-    ["-i", "build/score_vo_bed.wav", "-i", str(vo_path)]
-    if vo_path.exists()
-    else ["-i", "build/pulse.wav"]
-)
-audio_filter = (
-    ["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=first:normalize=0[aout]", "-map", "0:v", "-map", "[aout]"]
-    if vo_path.exists()
-    else []
-)
-
 args = [
     "ffmpeg",
     "-loglevel",
@@ -34,8 +22,20 @@ args = [
     "60",
     "-i",
     "-",
-    *audio_inputs,
-    *audio_filter,
+    "-i",
+    "build/mix.wav",
+    "-i",
+    "build/subtitles.vtt",
+    "-map",
+    "0:v",
+    "-map",
+    "1:a",
+    "-map",
+    "2:s",
+    "-c:s",
+    "mov_text",
+    "-metadata:s:s:0",
+    "language=eng",
     "-vf",
     "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
     "-colorspace",
@@ -59,7 +59,7 @@ args = [
     "-ar",
     "48000",
     "-metadata",
-    "title=Rouge — Aim Higher (ContextBridge)",
+    "title=Rouge — Aim Higher",
     "-movflags",
     "+faststart",
     "build/final.mp4",

@@ -53,6 +53,24 @@ fn slider_follows_the_pointer_snaps_to_steps_and_takes_arrow_keys() {
 }
 
 #[rouge_core::test]
+fn dragging_a_scaled_slider_reaches_the_same_value_as_clicking() -> TestResult {
+    let value = signal(0.5);
+    let mut ui = builder().build(move || {
+        div()
+            .p(10.0)
+            .child(slider(value).w(216.0).scale(0.5).test_id("volume"))
+    });
+    let center = ui.center_of("volume")?;
+    let end = center + Point::new(25.0, 0.0);
+    ui.drag(center, end);
+    let dragged = value.get();
+    ui.click_at(end.x, end.y);
+    assert_eq!(dragged, 0.75);
+    assert_eq!(dragged, value.get());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn the_thumb_is_placed_by_layout_alone_on_the_first_frame() -> TestResult {
     let value = signal(50.0f32);
     let mut ui = builder().build(move || {

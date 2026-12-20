@@ -6,8 +6,30 @@ use rouge_core::{
     canvas, div, icon, motion, show,
 };
 use rouge_reactive::{Signal, effect, signal};
+use rouge_render::{ImageData, ImageQuad};
 use std::cell::RefCell;
 use std::rc::Rc;
+
+#[rouge_core::test]
+fn canvas_crops_and_tints_images_in_local_space() -> TestResult {
+    let image = ImageData::rgba8(2, 1, vec![255, 0, 0, 255, 255, 255, 255, 255])?;
+    let mut ui = TestUiBuilder::default().clear(Color::WHITE).build(move || {
+        div().size_full().p(10.0).child(
+            canvas(move |painter| {
+                let mut quad = ImageQuad::new(Rect::new(0.0, 0.0, 80.0, 40.0), image.clone());
+                quad.source = Rect::new(0.5, 0.0, 0.5, 1.0);
+                quad.clip = Rect::new(0.0, 0.0, 60.0, 40.0);
+                quad.tint = Color::BLUE;
+                painter.image_quad(quad);
+            })
+            .w(80.0)
+            .h(40.0),
+        )
+    });
+    assert_near(ui.pixel(55, 25)?, BLUE, "right texel tinted blue");
+    assert_near(ui.pixel(75, 25)?, WHITE, "outside local clip");
+    Ok(())
+}
 
 #[rouge_core::test]
 fn canvas_draws_rects_and_filled_and_stroked_paths_in_local_space() -> TestResult {

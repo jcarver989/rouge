@@ -28,16 +28,16 @@ types = [
         "inter/Inter-Medium.ttf",
     ]
 ]
-sample = sk.SamplingOptions(sk.FilterMode.kLinear, sk.MipmapMode.kLinear)
+sample = sk.SamplingOptions(sk.FilterMode.kLinear)
 
 
 def sat(x):
-    return min(1.0, max(0.0, x))
+    return min(1, max(0, x))
 
 
 def sm(x):
     x = sat(x)
-    return x * x * (3.0 - 2.0 * x)
+    return x * x * (3 - 2 * x)
 
 
 def smooth(t, a, b):
@@ -45,50 +45,44 @@ def smooth(t, a, b):
 
 
 def ease(t, a, b):
-    return 1.0 - (1.0 - sat((t - a) / (b - a))) ** 4
+    return 1 - (1 - sat((t - a) / (b - a))) ** 4
 
 
 def mix(a, b, x):
     return a + (b - a) * x
 
 
-def col(h, a=1.0):
+def col(h, a=1):
     return int(h, 16) + (round(255 * sat(a)) << 24)
 
 
-def paint(h, a=1.0, w=0.0):
+def paint(h, a=1, w=0):
     p = sk.Paint(AntiAlias=True, Color=col(h, a))
     if w:
         p.setStyle(sk.Paint.kStroke_Style)
         p.setStrokeWidth(w)
         p.setStrokeCap(sk.Paint.kRound_Cap)
-        p.setStrokeJoin(sk.Paint.kRound_Join)
     return p
 
 
-def box(x, y, w, h, r=0.0, c=WHITE, a=1.0, b=0.0):
+def box(x, y, w, h, r=0, c=WHITE, a=1, b=0):
     if a > 0:
         C.drawRoundRect(sk.Rect.MakeXYWH(x, y, w, h), r, r, paint(c, a, b))
 
 
-def line(x, y, u, v, c=WHITE, a=1.0, b=2.0):
-    if a > 0:
-        C.drawLine(x, y, u, v, paint(c, a, b))
+def line(x, y, u, v, c=WHITE, a=1, b=2):
+    C.drawLine(x, y, u, v, paint(c, a, b))
 
 
-def dot(x, y, r, c=WHITE, a=1.0, w=0.0):
-    if a > 0 and r > 0:
-        C.drawCircle(x, y, r, paint(c, a, w))
+def dot(x, y, r, c=WHITE, a=1, w=0):
+    C.drawCircle(x, y, r, paint(c, a, w))
 
 
-def fill(c=DARK, a=1.0):
-    if a > 0:
-        C.drawColor(col(c, a))
+def fill(c=DARK, a=1):
+    C.drawColor(col(c, a))
 
 
 def glow(x, y, size, c, a):
-    if a <= 0 or size <= 0:
-        return
     p = sk.Paint()
     p.setShader(
         sk.GradientShader.MakeRadial(
@@ -98,23 +92,22 @@ def glow(x, y, size, c, a):
     C.drawPaint(p)
 
 
-def push(x=0.0, y=0.0, z=1.0, angle=0.0):
+def push(x=0, y=0, z=1, angle=0):
     C.save()
     C.translate(x, y)
     C.scale(z, z)
-    if angle:
-        C.rotate(angle)
+    C.rotate(angle)
 
 
 def pop():
     C.restore()
 
 
-def zoom(z, x=960.0, y=540.0):
-    push(x * (1.0 - z), y * (1.0 - z), z)
+def zoom(z, x=960, y=540):
+    push(x * (1 - z), y * (1 - z), z)
 
 
-@lru_cache(1200)
+@lru_cache(1000)
 def font(sz, f):
     ff = sk.Font(types[f], sz)
     ff.setSubpixel(True)
@@ -123,30 +116,28 @@ def font(sz, f):
     return ff
 
 
-@lru_cache(2400)
+@lru_cache(2000)
 def widths(s, sz, f):
     ff = font(sz, f)
     return ff.getWidths(ff.textToGlyphs(s))
 
 
 def track(sz, f):
-    return [-0.021, -0.018, 0.0, -0.018][f] * sz
+    return [-0.021, -0.018, 0, -0.018][f] * sz
 
 
 def measure(s, sz, f=0, sp=None):
-    if not s:
-        return 0.0
     return sum(widths(s, sz, f)) + (len(s) - 1) * (track(sz, f) if sp is None else sp)
 
 
-def txt(s, x, y, sz=64, c=WHITE, f=0, a=1.0, align="left", sp=None):
+def txt(s, x, y, sz=64, c=WHITE, f=0, a=1, align="left", sp=None):
     if not s or a <= 0:
         return
     ff = font(sz, f)
     p = paint(c, a)
     sp = track(sz, f) if sp is None else sp
     if align != "left":
-        x -= measure(s, sz, f, sp) * (0.5 if align == "center" else 1.0)
+        x -= measure(s, sz, f, sp) * (0.5 if align == "center" else 1)
     if sp == 0:
         C.drawString(s, x, y, ff, p)
         return
@@ -155,13 +146,11 @@ def txt(s, x, y, sz=64, c=WHITE, f=0, a=1.0, align="left", sp=None):
         x += w + sp
 
 
-def mid(s, y, sz=90, c=WHITE, f=0, a=1.0, x=960.0, sp=None):
+def mid(s, y, sz=90, c=WHITE, f=0, a=1, x=960, sp=None):
     txt(s, x, y, sz, c, f, a, "center", sp)
 
 
-def stroke(points, c=WHITE, a=1.0, w=2.0):
-    if a <= 0 or len(points) < 2:
-        return
+def stroke(points, c=WHITE, a=1, w=2):
     p = sk.Path()
     p.moveTo(*points[0])
     for v in points[1:]:
@@ -169,35 +158,7 @@ def stroke(points, c=WHITE, a=1.0, w=2.0):
     C.drawPath(p, paint(c, a, w))
 
 
-def poly(points, c=WHITE, a=1.0):
-    if a <= 0:
-        return
-    p = sk.Path()
-    p.moveTo(*points[0])
-    for v in points[1:]:
-        p.lineTo(*v)
-    p.close()
-    C.drawPath(p, paint(c, a))
-
-
-def cb_mark(cx, cy, size, c1=WHITE, c2=None, a=1.0, split=0.0):
-    if a <= 0:
-        return
-    c2 = c2 or c1
-    s = size / 24.0
-    dx = split * size * 0.34
-    dy = split * size * 0.24
-    upper = [(20, 6), (22, 0), (4, 0), (0, 18), (4, 18), (6, 6)]
-    lower = [(20, 6), (18, 18), (4, 18), (2, 24), (20, 24), (24, 6)]
-    push(cx - size * 0.5 - dx, cy - size * 0.5 - dy, s)
-    poly(upper, c1, a)
-    pop()
-    push(cx - size * 0.5 + dx, cy - size * 0.5 + dy, s)
-    poly(lower, c2, a)
-    pop()
-
-
-@lru_cache(48)
+@lru_cache(10)
 def image(name):
     return sk.Image.open("build/" + name + ".png")
 
@@ -219,10 +180,8 @@ def pointer(x, y, t, c=WHITE):
 
 
 def check(x, y, u, c=MINT):
-    if u <= 0:
-        return
-    dot(x, y, 23, c, 0.14 * u)
-    dot(x, y, 23, c, u, 2.2)
+    dot(x, y, 23, c, 0.12 * u)
+    dot(x, y, 23, c, u, 2)
     stroke([(x - 10, y), (x - 3, y + 7), (x + 11, y - 8)], c, u, 4)
 
 

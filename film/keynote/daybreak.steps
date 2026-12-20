@@ -1,0 +1,11 @@
+size 1280 720
+shot predawn
+click time
+expect text clock "7:30 AM"
+shot morning
+size 1000 700
+shot web
+size 430 900
+input touch
+safe-area 47 0 34 0
+shot mobile

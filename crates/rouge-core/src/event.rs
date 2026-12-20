@@ -560,6 +560,7 @@ pub struct DragEvent {
     pub position: Point,
     pub start: Point,
     pub local_start: Point,
+    pub local_position: Point,
     pub size: Size,
     pub delta: Point,
     pub translation: Point,

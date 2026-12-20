@@ -1,0 +1,9 @@
+[package]
+name = "tide-canvas"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rouge.workspace = true
+shoot.workspace = true

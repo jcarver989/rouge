@@ -1,7 +1,64 @@
 use crate::common::{BLACK, BLUE, CLEAR, Canvas, Draw, GREEN, RED, TestResult, quads};
 use image::load_from_memory;
-use rouge_render::headless::{Image, assert_near};
+use rouge_render::headless::{Image, assert_near, headless_gpu, read_texture};
 use rouge_render::{Color, Quad, Rect};
+use wgpu::{
+    Extent3d, TexelCopyBufferLayout, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureUsages,
+};
+
+#[test]
+fn texture_readback_decodes_channels_and_discards_row_padding() -> TestResult {
+    let gpu = headless_gpu()?;
+    for (format, red, blue) in [
+        (TextureFormat::Rgba8Unorm, &RED[..], &BLUE[..]),
+        (TextureFormat::Bgra8Unorm, &BLUE, &RED),
+        (
+            TextureFormat::Rgba16Float,
+            &[0, 0x3c, 0, 0, 0, 0, 0, 0x3c],
+            &[0, 0, 0, 0, 0, 0x3c, 0, 0x3c],
+        ),
+        (
+            TextureFormat::Rgb10a2Unorm,
+            &[255, 3, 0, 192],
+            &[0, 0, 240, 255],
+        ),
+    ] {
+        let size = Extent3d {
+            width: 3,
+            height: 2,
+            depth_or_array_layers: 1,
+        };
+        let texture = gpu.device.create_texture(&TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format,
+            usage: TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let data = [red, blue, blue, blue, red, red].concat();
+        gpu.queue.write_texture(
+            texture.as_image_copy(),
+            &data,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(3 * red.len() as u32),
+                rows_per_image: Some(2),
+            },
+            size,
+        );
+        let image = read_texture(&gpu, &texture)?;
+        assert_eq!(
+            image.pixels,
+            [RED, BLUE, BLUE, BLUE, RED, RED].concat(),
+            "{format:?}"
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn frames_read_back_at_device_size_and_round_trip_through_png() -> TestResult {

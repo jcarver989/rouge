@@ -1,13 +1,15 @@
 [workspace]
+resolver = "3"
+members = ["shoot", "photo", "canvas", "amp", "daybreak", "keynote"]
 
-[package]
-name = "ampere-studio"
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
 
-[dependencies]
+[workspace.dependencies]
 rouge = { path = "../../crates/rouge", default-features = false, features = ["devtools"] }
+shoot = { path = "shoot" }
 thiserror = "2"
 
 [profile.dev]

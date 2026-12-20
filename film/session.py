@@ -5,23 +5,26 @@ from contextlib import contextmanager
 from pathlib import Path
 
 folder = Path("../target/debug")
-app = folder / "ampere-studio"
+app = folder / "tide-canvas"
 cli = folder / "rouge"
 build = Path("build")
+LAYER = "layer-5027"
+NAME = "Layer 5,027"
+CLICKS = [f"click {LAYER}", "click focus"]
 
 
 @contextmanager
 def window(*args):
     with sp.Popen([app, *args], env={**os.environ, "ROUGE_DEVTOOLS": "1"}) as proc:
-        name = f"ampere-studio-{proc.pid}"
+        name = f"tide-canvas-{proc.pid}"
 
         def ui(*steps):
             return sp.check_output(
-                [cli, "ui", "--app", name, *steps], text=True, timeout=10
+                [cli, "ui", "--app", name, *steps], text=True, timeout=8
             )
 
         try:
-            for _ in range(80):
+            for _ in range(60):
                 if name in ui("ls").splitlines():
                     break
                 time.sleep(0.15)
@@ -34,24 +37,20 @@ def window(*args):
 
 def record():
     with window("--original") as ui:
-        ui("do", "--as-user", "click line-14; click solo")
+        ui("do", "--as-user", "; ".join(CLICKS))
         time.sleep(0.6)
         history = ui("history")
-        log = [
-            s
-            for s in ui("export").splitlines()
-            if s in ("click line-14", "click solo")
-        ]
+        log = [s for s in ui("export").splitlines() if s in CLICKS]
         result = ui("do", "text selection")
-        assert log[-2:] == ["click line-14", "click solo"]
-        assert '"Preset 14" -> "No preset"' in history and "No preset" in result
+        assert log[-2:] == CLICKS
+        assert f'"{NAME}" -> "No selection"' in history and "No selection" in result
         (build / "history.log").write_text(history + result)
-        script = "\n".join(log[-2:] + ['expect text selection "Preset 14"']) + "\n"
+        script = "\n".join(log[-2:] + [f'expect text selection "{NAME}"']) + "\n"
         (build / "selection.steps").write_text(script)
     with window() as ui:
         replay = ui("do", "; ".join(log[-2:]))
         result = ui("do", "text selection")
-        assert "Preset 14" in result
+        assert NAME in result
         (build / "agent.log").write_text(replay + result)
     for flag, tag in [(["--original"], "before"), ([], "after")]:
         run = sp.run(
@@ -67,7 +66,7 @@ def record():
         if flag:
             assert (
                 run.returncode
-                and 'FAILED: expected selection to read "Preset 14", but it reads "No preset"'
+                and f'FAILED: expected selection to read "{NAME}", but it reads "No selection"'
                 in run.stdout
             )
         else:

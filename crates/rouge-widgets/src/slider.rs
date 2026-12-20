@@ -12,7 +12,6 @@ use rouge_core::{
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal};
-use std::cell::Cell;
 use std::rc::Rc;
 
 const THUMB: f32 = 16.0;
@@ -105,8 +104,6 @@ fn slider_root(
         let at = ((x - thumb_size / 2.0) / travel).clamp(0.0, 1.0);
         value.set_if_changed(snap(min + at * (max - min)));
     };
-    let pressed = Rc::new(Cell::new((0.0, 0.0)));
-    let origin = pressed.clone();
     let nudge = step.unwrap_or((max - min) / 20.0);
     let track = view! {
         <div absolute left=0.0 right=0.0 h=4.0 rounded=Radius::Full bg=Ground::SurfaceSelected/>
@@ -183,15 +180,10 @@ fn slider_root(
         .on_press(move |down| grabbed.set(down))
         .on_pointer_down(move |event| {
             if event.button == PointerButton::Primary {
-                let (x, width) = (event.local().x, event.size().width);
-                pressed.set((x, width));
-                place(x, width);
+                place(event.local().x, event.size().width);
             }
         })
-        .on_drag(move |event| {
-            let (x, width) = origin.get();
-            place(x + event.translation.x, width);
-        })
+        .on_drag(move |event| place(event.local_position.x, event.size.width))
         .on_key_down(move |event| {
             match event.key {
                 Key::ArrowRight | Key::ArrowUp => step_by(1),

@@ -267,8 +267,11 @@ impl Painter {
     }
 
     pub fn image(&mut self, image: &ImageData, rect: Rect) {
-        self.ops
-            .push(PaintOp::Image(ImageQuad::new(rect, image.clone())));
+        self.image_quad(ImageQuad::new(rect, image.clone()));
+    }
+
+    pub fn image_quad(&mut self, image: ImageQuad) {
+        self.ops.push(PaintOp::Image(image));
     }
 
     pub fn stroke_round(&mut self, path: &Path, width: f32, ink: impl Into<Ink>) {

@@ -1,0 +1,17 @@
+[package]
+name = "keynote"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rouge.workspace = true
+thiserror.workspace = true
+daybreak = { path = "../daybreak" }
+tide-photo = { path = "../photo" }
+tide-canvas = { path = "../canvas" }
+serde_json = "1"
+ttf-parser = "0.25"
+
+[dev-dependencies]
+tempfile = "3"
