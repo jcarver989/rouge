@@ -128,7 +128,7 @@ pub use list_group::{ListGroup, icon_tile, list_group};
 #[cfg(feature = "markdown")]
 pub use markdown::{Markdown, MarkdownPaint, MarkdownRow, MarkdownRows, MarkdownSource, markdown};
 pub use material::{Material, MaterialExt, Materials};
-pub use menu::{ContextMenu, MenuFocus, MenuItem, context_menu, select};
+pub use menu::{ContextMenu, MenuFocus, MenuItem, context_menu, lazy_context_menu, select};
 pub use menu_bar::menu_bar;
 pub use nav_bar::{NavBar, nav_bar};
 pub use nav_stack::{NavParams, NavStack, nav_stack};
@@ -173,7 +173,7 @@ pub use transcript::{Earlier, Message, Transcript, transcript};
 pub use transient::{Transient, transient};
 pub use tree::{TreeRow, indent, tree_row};
 pub use typography::{TypeScale, UiStyles};
-pub use util::{Slotted, TestId, focus_ring};
+pub use util::{Slotted, TestId, focus_ring, long_press};
 #[cfg(feature = "webview")]
 pub use web_card::{WebCard, web_card};
 pub use wheel::{Wheel, wheel};

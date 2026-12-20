@@ -37,12 +37,12 @@ pub(crate) fn hit_box(glyph: Div) -> Div {
     }
 }
 
-pub(crate) fn long_press(root: Div, action: impl Fn() + 'static) -> Div {
+pub fn long_press(root: Div, delay: Hold, action: impl Fn() + 'static) -> Div {
     let (clock, action) = (motion(0.0), Rc::new(action));
     root.on_press(move |down| {
         clock.set(0.0);
         if down {
-            let (held, action) = (clock.animate_to(1.0, LONG_PRESS), action.clone());
+            let (held, action) = (clock.animate_to(1.0, delay), action.clone());
             spawn(async move {
                 if held.await {
                     action();
@@ -51,8 +51,6 @@ pub(crate) fn long_press(root: Div, action: impl Fn() + 'static) -> Div {
         }
     })
 }
-
-const LONG_PRESS: Hold = Hold::seconds(0.5);
 
 pub(crate) fn tone_icon(tone: NoticeTone) -> IconName {
     match tone {

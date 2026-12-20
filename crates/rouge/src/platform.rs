@@ -66,6 +66,7 @@ use std::env::var_os;
 use std::io::Error as IoError;
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 use std::path::PathBuf;
+use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use touch::PrimaryTouch;
@@ -84,6 +85,10 @@ pub(crate) trait Platform {
     const WINDOW_MENU: bool = false;
 
     fn run(app: App, options: Self::Options) -> Result<(), AppError>;
+
+    fn long_press_timeout() -> Option<Duration> {
+        None
+    }
 
     fn configure_text(_text: &mut TextSystem) {}
 
@@ -109,6 +114,10 @@ pub(crate) trait Platform {
             .map(|dir| dir.join(name.to_lowercase()))
             .or_else(|| Self::default_config_dir(name))
     }
+}
+
+pub fn long_press_timeout() -> Option<Duration> {
+    Current::long_press_timeout()
 }
 
 pub(crate) fn log(message: &str) {

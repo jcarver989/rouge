@@ -1953,6 +1953,34 @@ fn an_axis_locked_drag_yields_to_a_scroller_that_can_still_move() -> TestResult 
 }
 
 #[rouge_core::test]
+fn a_gated_touch_drag_yields_to_the_scroller_until_armed() -> TestResult {
+    let (handle, ready, dragged) = (scroll_handle(), signal(false), signal(false));
+    let mut ui = scroller(handle, move || {
+        div()
+            .h(1000.0)
+            .touch_drag_when(ready.read_only())
+            .on_drag(move |_| dragged.set(true))
+    });
+    let from = Point::new(50.0, 80.0);
+    let to = Point::new(50.0, 30.0);
+    ui.swipe(from, to);
+    assert!(handle.offset().y > 0.0);
+    assert!(!dragged.get());
+    ui.run_until_idle()?;
+    let rested = handle.offset();
+    ui.touch(TouchPhase::Start, from);
+    ui.touch(TouchPhase::Move, Point::new(50.0, 74.0));
+    ready.set(true);
+    ui.touch(TouchPhase::Move, Point::new(50.0, 72.0));
+    assert!(!dragged.get());
+    ui.touch(TouchPhase::Move, to);
+    ui.touch(TouchPhase::End, to);
+    assert!(dragged.get());
+    assert_eq!(handle.offset(), rested);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_touch_pan_scrolls_without_clicking_and_flings_on_release() -> TestResult {
     let (mut ui, handle, clicks) = touch_scroller();
     ui.touch(TouchPhase::Start, Point::new(50.0, 80.0));

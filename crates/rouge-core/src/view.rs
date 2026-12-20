@@ -332,6 +332,11 @@ macro_rules! listeners {
 }
 
 impl Div {
+    pub fn touch_drag_when(mut self, ready: ReadSignal<bool>) -> Self {
+        self.spec.extras().touch_drag_when = Some(ready);
+        self
+    }
+
     pub fn drag_scroll_within(mut self, region: ReadSignal<Option<Rect>>) -> Self {
         self.spec.extras().drag_scroll_region = Some(region);
         self

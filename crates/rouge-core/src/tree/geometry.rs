@@ -5,7 +5,7 @@ use crate::canvas::{PaintOp, TextHit};
 use crate::compositor::{LayerId, LayerModel, Lead};
 use crate::event::DragAxis;
 use crate::scroll::ScrollHandle;
-use rouge_reactive::{Signal, batch};
+use rouge_reactive::{ReadSignal, Signal, batch};
 use rouge_render::{Affine, Corners, ImageData, Point, Rect, Size};
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -291,6 +291,10 @@ impl Tree {
         self.with_geometry(id, |geometry, layers, at| {
             geometry.to_local(point, layers, at)
         })
+    }
+
+    pub(crate) fn touch_drag_when(&self, id: ElementId) -> Option<ReadSignal<bool>> {
+        self.elements.get(id)?.extras()?.touch_drag_when
     }
 
     pub(crate) fn drag_axis(&self, id: ElementId) -> Option<DragAxis> {

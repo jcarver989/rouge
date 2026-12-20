@@ -196,6 +196,7 @@ pub(crate) struct Extras {
     pub text_click: Option<HitListener>,
     pub theme: Option<Theme>,
     pub anchors: Vec<Anchor>,
+    pub touch_drag_when: Option<ReadSignal<bool>>,
     pub drag_scroll_region: Option<Memo<Option<Rect>>>,
     pub focus_extension: Option<Anchor>,
     pub selection: Option<Box<SelectionScope>>,
