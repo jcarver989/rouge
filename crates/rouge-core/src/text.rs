@@ -174,6 +174,8 @@ pub enum TextAlign {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
     pub emoji: emoji::Sequence,
+    #[cfg(target_arch = "wasm32")]
+    pub symbol: Option<char>,
     pub font_id: u64,
     pub font_index: u32,
     pub glyph_id: u32,
@@ -208,6 +210,8 @@ impl PositionedGlyph<'_> {
         let subpixel = ((snapped - px) * buckets).round() as u8 % SUBPIXEL_BUCKETS;
         let key = GlyphKey {
             emoji: emoji::key(&self.emoji),
+            #[cfg(target_arch = "wasm32")]
+            symbol: self.emoji.symbol,
             font_id: self.font.data.id(),
             font_index: self.font.index,
             glyph_id: self.glyph_id,
@@ -673,7 +677,7 @@ impl TextLayout {
                 && let Some(mark) = ellipsis.layout.lines().next()
             {
                 let offset = (cut.x, line.metrics().baseline - ellipsis.baseline);
-                self.for_each_glyph_in(&mark, usize::MAX, offset, &[], &mut f);
+                self.for_each_glyph_in(&mark, usize::MAX, offset, &Default::default(), &mut f);
             }
             for label in self.shaped.labels.iter() {
                 let Some((x, baseline)) = cluster_at(&line, label.index) else {
@@ -732,7 +736,7 @@ impl TextLayout {
         line: &Line<'_, u16>,
         mut limit: usize,
         offset: (f32, f32),
-        sequences: &[(Range<usize>, &'static str)],
+        sequences: &emoji::Ranges,
         f: &mut impl FnMut(PositionedGlyph<'_>),
     ) {
         let mut next_emoji = emoji::glyphs(line, sequences);
@@ -850,7 +854,7 @@ impl From<Cow<'static, [u8]>> for Font {
 
 pub struct TextSystem {
     hinting: bool,
-    emoji_renderer: emoji::Renderer,
+    canvas_renderer: emoji::Renderer,
     fonts: FontContext,
     registered: FxHashMap<(u64, usize), Vec<FamilyId>>,
     layouts: LayoutContext<u16>,
@@ -900,7 +904,7 @@ impl TextSystem {
         };
         TextSystem {
             hinting: !cfg!(target_os = "macos"),
-            emoji_renderer: Default::default(),
+            canvas_renderer: Default::default(),
             fonts: FontContext {
                 collection: Collection::new(options),
                 source_cache: SourceCache::default(),
@@ -1144,6 +1148,32 @@ impl TextSystem {
         stops: &[(Range<usize>, f32)],
     ) -> (Layout<u16>, emoji::Ranges) {
         let emoji = emoji::ranges(self, text);
+        let layout = self.build_layout(text, style, segments, palette, stops, &emoji);
+        let ranges = emoji::retain(&emoji);
+        #[cfg(target_arch = "wasm32")]
+        let (layout, ranges) = {
+            let (mut layout, mut ranges) = (layout, ranges);
+            let mut spacing = self
+                .canvas_renderer
+                .symbol_spacing(text, &mut layout, &mut ranges);
+            if !spacing.is_empty() {
+                spacing.extend_from_slice(stops);
+                layout = self.build_layout(text, style, segments, palette, &spacing, &emoji);
+            }
+            (layout, ranges)
+        };
+        (layout, ranges)
+    }
+
+    fn build_layout(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        segments: &[Segment],
+        palette: &[SpanStyle],
+        stops: &[(Range<usize>, f32)],
+        emoji: &[(Range<usize>, &'static str)],
+    ) -> Layout<u16> {
         let mut builder = self
             .layouts
             .ranged_builder(&mut self.fonts, text, 1.0, false);
@@ -1185,16 +1215,16 @@ impl TextSystem {
             }
             builder.push(StyleProperty::Brush(*class), range.clone());
         }
-        emoji::apply(&mut builder, &emoji);
+        emoji::apply(&mut builder, emoji);
         for (range, spacing) in stops {
             builder.push(StyleProperty::LetterSpacing(*spacing), range.clone());
         }
-        (builder.build(text), emoji::retain(emoji))
+        builder.build(text)
     }
 
     pub fn rasterize(&mut self, glyph: &PositionedGlyph<'_>, key: &GlyphKey) -> Option<GlyphImage> {
         self.stats.glyphs_rasterized += 1;
-        if let Some(image) = emoji::rasterize(&self.emoji_renderer, glyph, key) {
+        if let Some(image) = emoji::rasterize(&self.canvas_renderer, glyph, key) {
             return Some(image);
         }
         let font = FontRef::from_index(glyph.font.data.as_ref(), glyph.font.index as usize)?;

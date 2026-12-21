@@ -1,5 +1,5 @@
+mod canvas_text;
 mod clipboard;
-mod emoji;
 pub(crate) mod files;
 mod host;
 mod trace;
@@ -45,9 +45,7 @@ impl Platform for Web {
         };
         let platform = host::platform_name(&window);
         text.set_hinting(!host::is_mac(&platform));
-        if host::is_apple(&platform) {
-            emoji::install(text);
-        }
+        canvas_text::install(text, host::is_apple(&platform));
     }
 
     fn log(message: &str) {

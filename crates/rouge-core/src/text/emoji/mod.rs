@@ -10,7 +10,7 @@ cfg_select! {
         pub(super) use presentation::ranges;
 
         fn enabled(system: &mut TextSystem) -> bool {
-            system.emoji_renderer.is_some()
+            system.canvas_renderer.emoji.is_some()
         }
     }
     target_os = "macos" => {

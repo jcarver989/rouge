@@ -16,7 +16,7 @@ pub(in crate::text) fn rasterize(
     None
 }
 
-pub(in crate::text) fn retain(_: Vec<(Range<usize>, &'static str)>) -> Ranges {
+pub(in crate::text) fn retain(_: &[(Range<usize>, &'static str)]) -> Ranges {
     []
 }
 
