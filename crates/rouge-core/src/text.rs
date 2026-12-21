@@ -184,6 +184,7 @@ pub struct GlyphKey {
 }
 
 pub struct PositionedGlyph<'a> {
+    hinting: bool,
     emoji: emoji::Glyph,
     pub glyph_id: u32,
     pub x: f32,
@@ -212,7 +213,7 @@ impl PositionedGlyph<'_> {
             glyph_id: self.glyph_id,
             size_bits: (self.font_size * scale).to_bits(),
             subpixel,
-            hinted: scale <= 1.0,
+            hinted: self.hinting && scale <= 1.0,
             variation: self.variation,
         };
         (key, px as i32, y.round() as i32)
@@ -319,6 +320,7 @@ impl From<BoundingBox> for TextRect {
 
 #[derive(Clone)]
 pub struct TextLayout {
+    hinting: bool,
     shaped: Rc<Shaped>,
     paints: Rc<[SpanStyle]>,
     strikethrough: bool,
@@ -748,6 +750,7 @@ impl TextLayout {
                 }
                 limit -= 1;
                 let positioned = PositionedGlyph {
+                    hinting: self.hinting,
                     emoji: next_emoji(glyph.advance),
                     glyph_id: glyph.id,
                     x: offset.0 + glyph.x,
@@ -846,6 +849,7 @@ impl From<Cow<'static, [u8]>> for Font {
 }
 
 pub struct TextSystem {
+    hinting: bool,
     emoji_renderer: emoji::Renderer,
     fonts: FontContext,
     registered: FxHashMap<(u64, usize), Vec<FamilyId>>,
@@ -895,6 +899,7 @@ impl TextSystem {
             system_fonts,
         };
         TextSystem {
+            hinting: !cfg!(target_os = "macos"),
             emoji_renderer: Default::default(),
             fonts: FontContext {
                 collection: Collection::new(options),
@@ -908,6 +913,10 @@ impl TextSystem {
             plain: Rc::new([SpanStyle::default()]),
             stats: TextStats::default(),
         }
+    }
+
+    pub fn set_hinting(&mut self, enabled: bool) {
+        self.hinting = enabled;
     }
 
     pub fn stats(&self) -> TextStats {
@@ -972,6 +981,7 @@ impl TextSystem {
                 request.palette
             };
             return TextLayout {
+                hinting: self.hinting,
                 shaped,
                 paints,
                 strikethrough: style.strikethrough,
@@ -984,6 +994,7 @@ impl TextSystem {
         let paints = request.palette.clone();
         self.cache.insert(hash, request.into_entry(shaped.clone()));
         TextLayout {
+            hinting: self.hinting,
             shaped,
             paints,
             strikethrough: style.strikethrough,

@@ -40,7 +40,14 @@ impl Platform for Web {
     }
 
     fn configure_text(text: &mut TextSystem) {
-        emoji::install(text);
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let platform = host::platform_name(&window);
+        text.set_hinting(!host::is_mac(&platform));
+        if host::is_apple(&platform) {
+            emoji::install(text);
+        }
     }
 
     fn log(message: &str) {

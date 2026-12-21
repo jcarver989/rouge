@@ -1473,20 +1473,27 @@ fn input_kind(window: &Window) -> InputKind {
 }
 
 fn convention(window: &Window) -> KeyConvention {
-    if is_mac(window) {
+    if is_apple(&platform_name(window)) {
         KeyConvention::Apple
     } else {
         KeyConvention::Standard
     }
 }
 
-pub(super) fn is_mac(window: &Window) -> bool {
+pub(super) fn is_mac(platform: &str) -> bool {
+    platform.starts_with("Mac") || platform == "macOS"
+}
+
+pub(super) fn is_apple(platform: &str) -> bool {
+    is_mac(platform) || platform.starts_with("iP")
+}
+
+pub(super) fn platform_name(window: &Window) -> String {
     let navigator = window.navigator();
-    let platform = field(&field(&navigator, "userAgentData"), "platform")
+    field(&field(&navigator, "userAgentData"), "platform")
         .as_string()
         .or_else(|| navigator.platform().ok())
-        .unwrap_or_default();
-    platform.starts_with("Mac") || platform == "macOS" || platform.starts_with("iP")
+        .unwrap_or_default()
 }
 
 fn modifiers(event: &JsValue) -> Modifiers {

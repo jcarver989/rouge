@@ -1,8 +1,7 @@
-use super::host::is_mac;
 use rouge_core::text::{GlyphImage, TextSystem};
 use rouge_render::{ImageData, Rect};
 use wasm_bindgen::JsCast;
-use web_sys::{OffscreenCanvas, OffscreenCanvasRenderingContext2d, TextMetrics, window};
+use web_sys::{OffscreenCanvas, OffscreenCanvasRenderingContext2d, TextMetrics};
 
 const CANVAS_SIDE: u32 = 256;
 
@@ -15,9 +14,6 @@ pub(super) fn install(text: &mut TextSystem) {
 }
 
 fn context() -> Option<OffscreenCanvasRenderingContext2d> {
-    if !is_mac(&window()?) {
-        return None;
-    }
     let context = OffscreenCanvas::new(CANVAS_SIDE, CANVAS_SIDE)
         .ok()?
         .get_context("2d")
