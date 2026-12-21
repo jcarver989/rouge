@@ -611,7 +611,12 @@ impl Ui {
         if !focused {
             self.pointer_cancel();
         }
-        self.window_handle.focused.set_if_changed(focused);
+        if self.window_handle.focused.set_if_changed(focused)
+            && focused
+            && self.tree.focused().is_none()
+        {
+            self.mutate(Tree::activate_view);
+        }
     }
 
     pub fn take_window_commands(&mut self) -> Vec<WindowCommand> {

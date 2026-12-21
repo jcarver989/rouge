@@ -144,19 +144,43 @@ impl Tree {
         self.pending_autofocus = None;
         if self.focused != Some(id) {
             self.queue.post(Sent::Window(WindowCommand::ClaimKeyboard));
+            self.restore.retain(|(owner, _)| *owner != id);
             self.restore.push((id, self.focused));
             self.set_focus(Some(id), self.focus_visible);
         }
     }
 
-    pub(crate) fn claim_pending_autofocus(&mut self) -> bool {
-        let pending = self
-            .pending_autofocus
-            .filter(|id| self.elements.contains_key(*id) && self.is_focusable(*id));
-        if let Some(id) = pending {
-            self.autofocus(id);
+    pub(super) fn autofocus_target(&self, root: ElementId) -> Option<ElementId> {
+        self.reachable(root, |id| {
+            self.elements[id].flags.autofocus && self.is_focusable(id)
+        })
+        .last()
+    }
+
+    pub(crate) fn activate_view(&mut self) {
+        if crate::input().get_untracked().is_touch() {
+            return;
         }
-        pending.is_some()
+        let scope = self.focus_owner().unwrap_or(self.root);
+        if let Some(id) = self.autofocus_target(scope) {
+            self.queue.post(Sent::Window(WindowCommand::ClaimKeyboard));
+            self.set_focus(Some(id), false);
+        }
+    }
+
+    pub(crate) fn claim_pending_autofocus(&mut self) -> bool {
+        let Some(id) = self.pending_autofocus.filter(|id| self.is_focusable(*id)) else {
+            return false;
+        };
+        if self
+            .focus_owner()
+            .is_some_and(|scope| !self.chain(id).contains(&scope))
+        {
+            self.pending_autofocus = None;
+            return false;
+        }
+        self.autofocus(id);
+        true
     }
 
     pub(crate) fn focus_next(&mut self, reverse: bool) -> bool {

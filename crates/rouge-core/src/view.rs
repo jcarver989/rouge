@@ -300,7 +300,6 @@ pub struct Div {
     children: Vec<AnyView>,
     provided: Vec<Box<dyn FnOnce(ElementId)>>,
     effects: usize,
-    autofocus: bool,
     focus_policy: FocusPolicy,
     contained: Option<Contained>,
 }
@@ -698,7 +697,7 @@ impl Div {
     }
 
     pub fn autofocus(mut self) -> Self {
-        self.autofocus = true;
+        self.spec.flags.autofocus = true;
         self.focusable()
     }
 
@@ -902,6 +901,7 @@ impl Div {
                 self.writes.push(Write::Now(Op::Style(overflow)));
             }
         }
+        let autofocus = self.spec.flags.autofocus;
         let id = cx.tree.create_element(self.spec);
         let mut first: Option<Rc<RefCell<Vec<Op>>>> = None;
         for write in self.writes {
@@ -926,7 +926,7 @@ impl Div {
             }
         }
         cx.tree.resolve_new(id);
-        if self.autofocus {
+        if autofocus {
             cx.queue.push(Patch::Autofocus(id));
         }
         let outer = cx.theme;

@@ -227,7 +227,7 @@ fn focusing_from_code_asks_the_host_for_the_keyboard_but_tabbing_does_not() {
 }
 
 #[rouge_core::test]
-fn autofocus_takes_focus_inside_a_scope_and_restores_it_when_removed() {
+fn autofocus_respects_the_active_scope_and_restores_focus_when_removed() {
     let open = signal(false);
     let (mut ui, handles) = TestUiBuilder::default().build_with(move || {
         let (trigger, first, second) = (focus_handle(), focus_handle(), focus_handle());
@@ -251,7 +251,16 @@ fn autofocus_takes_focus_inside_a_scope_and_restores_it_when_removed() {
         [false, true, false],
         "autofocus moves focus in"
     );
+    ui.clear_focus();
+    ui.set_focused(true);
+    assert!(!ui.has_focus());
+    ui.set_focused(false);
+    ui.set_focused(true);
+    assert_eq!(focused(&handles), [false, true, false]);
     ui.key_down(KeyEvent::new(Key::Tab));
+    ui.set_focused(false);
+    ui.set_focused(true);
+    assert_eq!(focused(&handles), [false, false, true]);
     ui.key_down(KeyEvent::new(Key::Tab));
     assert_eq!(
         focused(&handles),
@@ -295,6 +304,29 @@ fn keys_in_a_scopes_extension_reach_the_scope_after_the_extension_and_before_sha
 }
 
 #[rouge_core::test]
+fn autofocus_stays_inside_the_modal_on_reveal_and_window_activation() {
+    let hidden = signal(false);
+    let (mut ui, modal) = TestUiBuilder::default().build_with(move || {
+        let modal = focus_handle();
+        let panel = div()
+            .when(move || hidden.get(), Styled::hidden)
+            .child(div().autofocus());
+        let scope = div().modal_focus_scope().track_focus(modal);
+        (div().child(panel).child(scope), modal)
+    });
+    modal.focus();
+    hidden.set(true);
+    ui.advance(0.0);
+    hidden.set(false);
+    ui.advance(0.0);
+    assert!(modal.is_focused());
+    ui.clear_focus();
+    ui.set_focused(false);
+    ui.set_focused(true);
+    assert!(!ui.has_focus());
+}
+
+#[rouge_core::test]
 fn autofocus_waits_for_a_hidden_ancestor_to_show() {
     let (open, hidden) = (signal(false), signal(true));
     let (mut ui, handles) = TestUiBuilder::default().build_with(move || {
@@ -308,19 +340,15 @@ fn autofocus_waits_for_a_hidden_ancestor_to_show() {
     });
     ui.key_down(KeyEvent::new(Key::Tab));
     open.set(true);
-    ui.advance(0.0);
-    assert_eq!(
-        focused(&handles),
-        [true, false],
-        "a hidden element can't take focus"
-    );
-    hidden.set(false);
-    ui.advance(0.0);
-    assert_eq!(
-        focused(&handles),
-        [false, true],
-        "it takes focus once it shows"
-    );
+    for _ in 0..2 {
+        ui.advance(0.0);
+        assert_eq!(focused(&handles), [true, false]);
+        hidden.set(false);
+        ui.advance(0.0);
+        assert_eq!(focused(&handles), [false, true]);
+        hidden.set(true);
+        handles[0].focus();
+    }
 }
 
 #[rouge_core::test]

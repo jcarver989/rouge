@@ -215,6 +215,7 @@ pub(crate) struct Extras {
 pub(crate) struct Flags {
     pub pass_through: bool,
     pub preserve_focus: bool,
+    pub autofocus: bool,
     pub root_host: bool,
     pub focus_scope: bool,
     pub modal_focus_scope: bool,

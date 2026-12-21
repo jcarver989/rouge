@@ -95,7 +95,8 @@ impl ComposerDraft {
             self.editor
                 .with(|model| model.document().block_count() == 1)
         });
-        draft_field(self, Some(placeholder.into()), hinted, Some(focus))
+        let hint = Prop::Static(placeholder.into());
+        draft_field(self, Some(hint), hinted, Some(focus))
             .track_focus(focus)
             .on_key_down(move |event| {
                 let handled = match event.key {
@@ -299,13 +300,14 @@ impl ComposerMessage {
 
 pub struct Composer {
     draft: ComposerDraft,
-    placeholder: Option<String>,
+    placeholder: Option<Prop<String>>,
     busy: Prop<bool>,
     attached: Prop<bool>,
     blocked: Prop<bool>,
     material: Material,
     toolbar: bool,
     autofocus: bool,
+    shortcut_filter: Box<dyn Fn(&KeyEvent) -> bool>,
     focus: Option<FocusHandle>,
     chips: Option<AnyView>,
     chips_shown: Prop<bool>,
@@ -333,6 +335,7 @@ pub fn composer(draft: ComposerDraft) -> Composer {
         material: Material::SeaGlass,
         toolbar: false,
         autofocus: false,
+        shortcut_filter: Box::new(|_| true),
         focus: None,
         chips: None,
         chips_shown: Prop::Static(true),
@@ -351,8 +354,8 @@ pub fn composer(draft: ComposerDraft) -> Composer {
 }
 
 impl Composer {
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
+    pub fn placeholder<T>(mut self, placeholder: impl IntoProp<String, T>) -> Self {
+        self.placeholder = Some(placeholder.into_prop());
         self
     }
 
@@ -388,6 +391,11 @@ impl Composer {
 
     pub fn autofocus(mut self) -> Self {
         self.autofocus = true;
+        self
+    }
+
+    pub fn filter_shortcuts(mut self, filter: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
+        self.shortcut_filter = Box::new(filter);
         self
     }
 
@@ -643,7 +651,9 @@ impl View for Composer {
                     }
                     _ => {
                         let tool = draft.rich.with(|rich| Tool::shortcut(rich, event));
-                        tool.map(use_tool).is_some()
+                        tool.filter(|_| (self.shortcut_filter)(event))
+                            .map(use_tool)
+                            .is_some()
                     }
                 };
                 if handled {
@@ -757,7 +767,7 @@ fn shape_of(rich: &RichText, doc: &Document, id: BlockId) -> Shape {
 
 fn draft_field(
     draft: ComposerDraft,
-    hint: Option<String>,
+    hint: Option<Prop<String>>,
     hinted: Memo<bool>,
     focus: Option<FocusHandle>,
 ) -> EditableDocument {
@@ -789,7 +799,7 @@ fn draft_field(
 fn line(
     draft: ComposerDraft,
     id: BlockId,
-    hint: Option<String>,
+    hint: Option<Prop<String>>,
     hinted: Memo<bool>,
     code: impl Fn(BlockId, Editable) -> AnyView + Copy + 'static,
 ) -> impl View {
@@ -803,7 +813,7 @@ fn line(
             |field, hint| {
                 let shown = move || {
                     if hinted.get() {
-                        hint.clone()
+                        hint.get()
                     } else {
                         String::new()
                     }

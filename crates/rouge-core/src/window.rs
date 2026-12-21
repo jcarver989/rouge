@@ -421,6 +421,11 @@ impl WindowHandle {
         self.send(WindowCommand::Focus);
     }
 
+    pub fn activate_view(self) {
+        self.queue
+            .with_untracked(|queue| queue.build(|cx| cx.tree.activate_view()));
+    }
+
     pub fn dispatch_action<T: Any>(self, action: T) {
         self.dispatch_menu_item(MenuItem::action(String::new(), action));
     }

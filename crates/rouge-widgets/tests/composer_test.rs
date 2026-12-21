@@ -655,6 +655,22 @@ fn a_docked_composer_keeps_its_extras_in_the_bar_and_a_read_only_one_explains_it
 }
 
 #[rouge_core::test]
+fn a_default_composer_waits_for_focus_and_accepts_the_link_shortcut() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.run_until_idle()?;
+    assert!(!ui.has_focus());
+    ui.set_focused(false);
+    ui.set_focused(true);
+    assert!(!ui.has_focus());
+    ui.click_on("composer-input")?;
+    ui.press("cmd-k");
+    ui.run_until_idle()?;
+    assert!(ui.bounds_of("composer-link").is_some());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn an_autofocused_composer_takes_the_keyboard_when_it_mounts_with_the_caret_after_the_draft()
 -> TestResult {
     let (editing, draft) = (
