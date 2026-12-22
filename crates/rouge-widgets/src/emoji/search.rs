@@ -5,35 +5,71 @@ use nucleo_matcher::pattern::{
 };
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::cmp::Reverse;
-use std::iter::once;
 
-pub(super) struct EmojiSearch(Vec<(&'static Emoji, String)>);
+const FREQUENCY: &str = include_str!("frequency.txt");
 
-pub(super) fn normalize(query: &str) -> String {
+pub(crate) struct EmojiSearch(Vec<(&'static Emoji, String)>);
+
+pub(crate) fn normalize(query: &str) -> String {
     query.trim().trim_matches(':').trim().to_lowercase()
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum MatchKind {
+    Exact,
+    Personal(usize),
+    Popular(usize),
     Prefix,
+    NamePrefix,
     WordBoundary,
     Substring,
     Fuzzy(Reverse<u32>),
 }
 
 impl EmojiSearch {
-    pub(super) fn new(emoji: impl Iterator<Item = &'static Emoji>) -> Self {
+    pub(crate) fn new(emoji: impl Iterator<Item = &'static Emoji>) -> Self {
         Self(emoji.map(|e| (e, e.name().to_lowercase())).collect())
     }
 
-    pub(super) fn find(&self, term: &str, custom: &[CustomEmoji]) -> Vec<Entry> {
+    pub(crate) fn find(
+        &self,
+        term: &str,
+        custom: &[CustomEmoji],
+        frequent: &[(String, u32)],
+    ) -> Vec<Entry> {
+        if term.is_empty() {
+            return custom
+                .iter()
+                .cloned()
+                .map(Entry::Custom)
+                .chain(self.0.iter().map(|(emoji, _)| Entry::Standard(emoji)))
+                .take(MAX_RESULTS)
+                .collect();
+        }
+        let short = matches!(term.chars().count(), 2 | 3);
+        let prefix = |id: &str| {
+            if !short {
+                return MatchKind::Prefix;
+            }
+            if let Some(index) = frequent
+                .iter()
+                .position(|(key, count)| key == id && *count >= 2)
+            {
+                return MatchKind::Personal(index);
+            }
+            FREQUENCY
+                .lines()
+                .position(|line| line.split_whitespace().any(|glyph| glyph == id))
+                .map_or(MatchKind::Prefix, MatchKind::Popular)
+        };
         let pattern = Pattern::new(term, Ignore, Smart, Fuzzy);
         let (mut matcher, mut buf) = (Matcher::new(Config::DEFAULT), Vec::new());
-        let mut rank = |key: &str| {
+        let mut rank = |key: &str, id: Option<&str>| {
             let boundary =
                 |(i, _): (usize, &str)| key[..i].ends_with(|c: char| !c.is_alphanumeric());
             let kind = match key.find(term) {
-                Some(0) => MatchKind::Prefix,
+                Some(0) if key == term => MatchKind::Exact,
+                Some(0) => id.map_or(MatchKind::NamePrefix, prefix),
                 Some(_) if key.match_indices(term).any(boundary) => MatchKind::WordBoundary,
                 Some(_) => MatchKind::Substring,
                 None => MatchKind::Fuzzy(Reverse(
@@ -44,13 +80,16 @@ impl EmojiSearch {
         };
         let mut matches = Vec::new();
         for (emoji, name) in &self.0 {
-            let keys = emoji.shortcodes().chain(once(name.as_str()));
-            if let Some(best) = keys.filter_map(&mut rank).min() {
+            let name = rank(name, None);
+            let keys = emoji
+                .shortcodes()
+                .filter_map(|key| rank(key, Some(emoji.as_str())));
+            if let Some(best) = keys.chain(name).min() {
                 matches.push((best, Entry::Standard(emoji)));
             }
         }
         for emoji in custom {
-            if let Some(best) = rank(&emoji.name.to_lowercase()) {
+            if let Some(best) = rank(&emoji.name.to_lowercase(), Some(&emoji.id)) {
                 matches.push((best, Entry::Custom(emoji.clone())));
             }
         }

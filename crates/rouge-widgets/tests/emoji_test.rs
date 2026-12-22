@@ -13,7 +13,7 @@ fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_cli
         view! {
             <div p=10.0 flex>
                 <emoji_picker on_pick={move |emoji: String| picked.update(|all| all.push(emoji))}
-                     frequent={vec!["fire", "tada", "eyes"]} test_id="emoji"/>
+                     frequent={vec![("🔥".into(),3), ("🎉".into(),2), ("👀".into(),1)]} test_id="emoji"/>
             </div>
         }
     });
@@ -31,32 +31,21 @@ fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_cli
         32.0,
         "cells sit edge to edge"
     );
-    ui.click_on("emoji-tada")?;
-    assert_eq!(picked.get(), ["🎉"]);
+    ui.press("right right left enter");
+    ui.click_on("emoji-fire")?;
+    assert_eq!(picked.get(), ["🎉", "🔥"]);
     ui.perform(AccessRole::Button, "Smileys & emotion", Action::Click)?;
     ui.run_until_idle()?;
     assert!(
         ui.text_bounds("Smileys & emotion").is_some(),
         "a tab switches category"
     );
-    let smileys = [
-        "grinning",
-        "smiley",
-        "smile",
-        "grin",
-        "laughing",
-        "sweat_smile",
-        "rofl",
-        "joy",
-    ];
-    let row = smileys.map(|code| ui.rect_of(&format!("emoji-{code}")));
-    let row: Vec<_> = row.into_iter().collect::<Result<_, _>>()?;
-    assert!(
-        row.iter().all(|cell| cell.origin.y == row[0].origin.y),
-        "eight to a row"
-    );
-    let ninth = ui.rect_of("emoji-slightly_smiling_face")?;
-    assert!(ninth.origin.y > row[0].origin.y);
+    let first_row = ui.rect_of("emoji-grinning")?.origin.y;
+    for emoji in emojis::Group::SmileysAndEmotion.emojis().take(8) {
+        let code = emoji.shortcode().ok_or("missing smiley shortcode")?;
+        assert_eq!(ui.rect_of(&format!("emoji-{code}"))?.origin.y, first_row);
+    }
+    assert!(ui.rect_of("emoji-slightly_smiling_face")?.origin.y > first_row);
     Ok(())
 }
 
@@ -84,14 +73,18 @@ fn typing_on_open_filters_by_name_and_enter_picks_the_highlighted_emoji() -> Tes
     let mut ui = component_test().size(400.0, 500.0).build(move || {
         let image = memo(|| None);
         let emoji = move |name: &str| CustomEmoji {
+            id: name.into(),
             name: name.into(),
             image,
         };
-        let custom = memo(move || Vec::from(["tang", "z_q", "azq", "team_zq"].map(emoji)));
+        let custom =
+            memo(move || Vec::from(["tang", "z_q", "azq", "team_zq", "tada_team"].map(emoji)));
         let pick = move |emoji: String| picked.update(|all| all.push(emoji));
-        view! { <emoji_picker custom=custom on_pick=pick test_id="emoji"/> }
+        let frequent = vec![("tada_team".into(), 5), ("🤣".into(), 4), ("🍊".into(), 3)];
+        view! { <emoji_picker custom=custom frequent=frequent on_pick=pick test_id="emoji"/> }
     });
     ui.run_until_idle()?;
+    assert!(ui.bounds_of("emoji-tada_team").is_some());
     ui.type_text(":TADA:");
     ui.run_until_idle()?;
     assert!(ui.bounds_of("emoji-tada").is_some());
@@ -103,37 +96,26 @@ fn typing_on_open_filters_by_name_and_enter_picks_the_highlighted_emoji() -> Tes
     ui.run_until_idle()?;
     ui.press("down enter cmd-a backspace");
     assert_eq!(picked.get().len(), 2, "down moves a row and enter picks it");
-    picked.set(Vec::new());
-    for query in ["th", "ta", "thu", "tang", "party popper", "zq"] {
+    for (query, expected) in [
+        ("th", "👍"),
+        ("ta", ":tada_team:"),
+        ("tad", ":tada_team:"),
+        ("thu", "👍"),
+        ("tang", ":tang:"),
+        ("party popper", "🎉"),
+        ("zq", ":team_zq:"),
+        (":+1:", "👍"),
+        ("tangerine", "🍊"),
+    ] {
+        picked.set(Vec::new());
         ui.type_text(query);
         ui.run_until_idle()?;
         ui.press("enter cmd-a backspace");
+        assert_eq!(picked.get(), [expected], "{query}");
     }
-    assert_eq!(
-        picked.get(),
-        ["3️⃣", "🌮", "👍", ":tang:", "🎉", ":team_zq:"]
-    );
     ui.type_text("roflrolling");
     ui.run_until_idle()?;
     assert!(ui.text_bounds("No emoji found").is_some());
-    Ok(())
-}
-
-#[rouge_core::test]
-fn arrow_keys_walk_the_grid_by_cell_and_by_row() -> TestResult {
-    let picked = signal(Vec::<String>::new());
-    let mut ui = component_test().size(400.0, 500.0).build(move || {
-        view! {
-            <div p=10.0 flex>
-                <emoji_picker on_pick={move |emoji: String| picked.update(|all| all.push(emoji))}
-                     frequent={vec!["fire", "tada", "eyes"]} test_id="emoji"/>
-            </div>
-        }
-    });
-    ui.run_until_idle()?;
-    ui.click_on("emoji-search")?;
-    ui.press("right right left enter");
-    assert_eq!(picked.get(), ["🎉"]);
     Ok(())
 }
 

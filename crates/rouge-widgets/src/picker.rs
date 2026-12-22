@@ -697,8 +697,16 @@ impl SearchPickerHandle {
     }
 
     pub fn set_items(&self, items: Vec<PickerItem>) {
+        let filtered = self.model.with_untracked(|model| model.filtered);
+        self.set_items_with_filter(items, filtered);
+    }
+
+    pub(crate) fn set_items_with_filter(&self, items: Vec<PickerItem>, filtered: bool) {
         batch(|| {
-            self.model.update(|model| model.set_options(items));
+            self.model.update(|model| {
+                model.filtered = filtered;
+                model.set_options(items);
+            });
             self.revision.update(|revision| *revision += 1);
         });
     }

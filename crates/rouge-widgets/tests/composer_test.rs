@@ -199,14 +199,13 @@ fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from
         ui.bounds_of("composer-completions").is_none(),
         "and it stays away for that word"
     );
-    ui.type_text(" :tad");
+    ui.type_text(" :ta");
     ui.run_until_idle()?;
     ui.press("enter");
-    assert!(
-        draft.markdown().ends_with("🎉 "),
-        "emoji complete to the glyph: {}",
-        draft.markdown()
-    );
+    ui.type_text("@ma");
+    ui.run_until_idle()?;
+    ui.press("enter");
+    assert!(draft.markdown().ends_with("🎉 @Maya Okafor "));
     ui.press("enter");
     assert_eq!(sent.get().len(), 1);
     Ok(())
@@ -544,13 +543,14 @@ fn a_chosen_custom_emoji_is_one_token_that_shows_its_image_and_sends_as_its_shor
     let mut ui = component_test().size(480.0, 400.0).clear(Color::WHITE).build(move || {
         let custom = memo(move || {
             vec![CustomEmoji {
+                id: "parrot".into(),
                 name: "party-parrot".to_owned(),
                 image: memo(move || picture.get().map(ImageSource::Data)),
             }]
         });
         view! {
             <div p=10.0 pt=300.0>
-                <composer draft=draft test_id="composer" completions={[Trigger::emoji().custom_emoji(custom)]}
+                <composer draft=draft test_id="composer" completions={[Trigger::emoji_with(custom, signal(Vec::new()), |_| {})]}
                      w=440.0/>
             </div>
         }

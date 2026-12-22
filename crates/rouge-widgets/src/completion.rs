@@ -1,8 +1,7 @@
-use crate::emoji::{CustomEmoji, code, supported};
+use crate::emoji::search::{self, EmojiSearch};
+use crate::emoji::{CustomEmoji, supported};
 use crate::picker::PickerItem;
-use rouge_core::editor::ATOM_CHAR;
-use rouge_reactive::Memo;
-use std::ops::Range;
+use rouge_reactive::{Callback, Memo, Signal, memo, signal};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,9 +15,11 @@ pub(crate) enum CompletionKind {
 pub struct Trigger {
     pub(crate) character: char,
     pub(crate) kind: CompletionKind,
-    at_start: bool,
+    pub(crate) at_start: bool,
     pub(crate) empty: String,
-    pub(crate) items: Rc<dyn Fn() -> Vec<PickerItem>>,
+    pub(crate) items: Rc<dyn Fn(Memo<String>) -> Vec<PickerItem>>,
+    pub(crate) ranked: bool,
+    pub(crate) on_pick: Callback<(String,)>,
 }
 
 impl Trigger {
@@ -28,7 +29,9 @@ impl Trigger {
             kind: CompletionKind::Text,
             at_start: false,
             empty: "No matches".to_owned(),
-            items: Rc::new(items),
+            items: Rc::new(move |_| items()),
+            ranked: false,
+            on_pick: Callback::default(),
         }
     }
 
@@ -40,44 +43,34 @@ impl Trigger {
     }
 
     pub fn emoji() -> Self {
-        Self::shortcodes(':', || {
-            emojis::iter()
-                .filter(|emoji| supported(emoji))
-                .map(|emoji| {
-                    let codes: Vec<_> = emoji.shortcodes().collect();
-                    PickerItem::new(emoji.as_str(), format!(":{}:", code(emoji)))
-                        .prefix(emoji.as_str())
-                        .keywords(codes.join(" "))
+        Self::emoji_with(memo(Vec::new), signal(Vec::new()), |_| {})
+    }
+
+    pub fn emoji_with(
+        custom: Memo<Vec<CustomEmoji>>,
+        frequent: Signal<Vec<(String, u32)>>,
+        on_pick: impl Into<Callback<(String,)>>,
+    ) -> Self {
+        let search = EmojiSearch::new(emojis::iter().filter(supported));
+        let items = move |query: Memo<String>| {
+            let term = search::normalize(&query.get());
+            custom
+                .with(|custom| {
+                    frequent.with_untracked(|history| search.find(&term, custom, history))
                 })
+                .into_iter()
+                .map(|entry| entry.completion())
                 .collect()
-        })
-        .empty("No emoji found")
-    }
-
-    #[must_use]
-    pub fn prepend(mut self, extra: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
-        let base = self.items;
-        self.items = Rc::new(move || {
-            let mut items = extra();
-            items.extend(base());
-            items
-        });
-        self
-    }
-
-    #[must_use]
-    pub fn custom_emoji(self, custom: Memo<Vec<CustomEmoji>>) -> Self {
-        self.prepend(move || {
-            custom.with(|custom| {
-                custom
-                    .iter()
-                    .map(|emoji| {
-                        let shortcode = format!(":{}:", emoji.name);
-                        PickerItem::new(shortcode.clone(), shortcode).picture(emoji.image)
-                    })
-                    .collect()
-            })
-        })
+        };
+        Self {
+            character: ':',
+            kind: CompletionKind::Shortcode,
+            at_start: false,
+            empty: "No emoji found".into(),
+            items: Rc::new(items),
+            ranked: true,
+            on_pick: on_pick.into(),
+        }
     }
 
     pub fn mentions(character: char, items: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
@@ -95,30 +88,5 @@ impl Trigger {
     pub fn empty(mut self, empty: impl Into<String>) -> Self {
         self.empty = empty.into();
         self
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Token {
-    pub(crate) trigger: usize,
-    pub(crate) range: Range<usize>,
-}
-
-impl Token {
-    pub(crate) fn at(text: &str, cursor: usize, triggers: &[Trigger]) -> Option<Self> {
-        let before = text.get(..cursor)?;
-        let start = before
-            .char_indices()
-            .rev()
-            .find(|(_, character)| character.is_whitespace() || *character == ATOM_CHAR)
-            .map_or(0, |(space, character)| space + character.len_utf8());
-        let first = before[start..].chars().next()?;
-        let trigger = triggers
-            .iter()
-            .position(|trigger| trigger.character == first && (!trigger.at_start || start == 0))?;
-        Some(Self {
-            trigger,
-            range: start..cursor,
-        })
     }
 }

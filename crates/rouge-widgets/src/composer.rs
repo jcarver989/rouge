@@ -1,4 +1,4 @@
-use crate::completion::{CompletionKind, Token, Trigger};
+use crate::completion::{CompletionKind, Trigger};
 use crate::components::{ControlSize, IconButton, activate, icon_button, variant_fill};
 use crate::effects::{Aurora, afloat};
 use crate::fonts::FontRole;
@@ -20,8 +20,8 @@ use crate::util::{TestId, by_touch, entry, is_touch};
 use crate::{PickerItem, popover, syntax_spans, syntax_theme};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::editor::{
-    ATOM_STR, Atom, AtomSpec, Attrs, BlockId, Document, EditError, Editor, Fragment, HistoryMode,
-    KindId, Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
+    ATOM_CHAR, ATOM_STR, Atom, AtomSpec, Attrs, BlockId, Document, EditError, Editor, Fragment,
+    HistoryMode, KindId, Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
 };
 use rouge_core::{
     AnyView, Apply, BackgroundShape, BuildCx, ClipboardMedia, Cursor, DelegateStyle, Div, Ease,
@@ -40,7 +40,6 @@ use rouge_theme::{ButtonVariant, ControlState, InteractionState};
 #[cfg(feature = "syntax")]
 use std::iter::once;
 use std::ops::Range;
-use std::rc::Rc;
 
 type InlineImageResolver = Box<dyn Fn(&str) -> Option<InlineImage>>;
 
@@ -612,7 +611,7 @@ impl View for Composer {
             }
             tool => draft.apply(tool),
         };
-        let menu = Menu::new(draft, focus, Rc::from(self.triggers));
+        let menu = Menu::new(draft, focus, stored(self.triggers));
         let hinted = memo(move || {
             !launch.lifting.is_shown()
                 && draft
@@ -1227,16 +1226,13 @@ struct Menu {
 }
 
 impl Menu {
-    fn new(draft: ComposerDraft, focus: FocusHandle, triggers: Rc<[Trigger]>) -> Self {
+    fn new(draft: ComposerDraft, focus: FocusHandle, triggers: Stored<Vec<Trigger>>) -> Self {
         let dismissed = signal(None::<usize>);
-        let typed = {
-            let triggers = triggers.clone();
-            memo(move || {
-                draft
-                    .editor
-                    .with(|model| caret_token(model, draft, &triggers))
-            })
-        };
+        let typed = memo(move || {
+            draft
+                .editor
+                .with(|model| triggers.with(|items| caret_token(model, draft, items)))
+        });
         effect(move || {
             let start = typed.with(|token| token.as_ref().map(|token| token.range.start));
             if start != dismissed.get_untracked() {
@@ -1248,23 +1244,29 @@ impl Menu {
                 .get()
                 .filter(|token| dismissed.get() != Some(token.range.start))
         });
-        let inserts = signal(Vec::<(String, String)>::new());
-        let chosen = triggers.clone();
+        let source = memo(move || token.with(|token| token.as_ref().map(|token| token.trigger)));
+        let query = memo(move || token.get().map_or_else(String::new, |token| token.query));
+        let trigger = move |i: usize| triggers.with(|all| all[i].clone());
+        let items = memo(move || {
+            source
+                .get()
+                .map_or_else(Vec::new, |i| (trigger(i).items)(query))
+        });
         let picker = SearchPickerHandle::new(Vec::new(), move |event| {
             let (SearchPickerEvent::Chose(index), Some(token)) = (event, token.get_untracked())
             else {
                 return;
             };
-            let Some((id, label)) = inserts.with_untracked(|inserts| inserts.get(index).cloned())
-            else {
+            let Some(item) = items.with_untracked(|items| items.get(index).cloned()) else {
                 return;
             };
-            let trigger = &chosen[token.trigger];
+            let (id, label) = (item.id(), item.label());
+            let trigger = trigger(token.trigger);
             let atom = draft.rich.with(|rich| match trigger.kind {
                 CompletionKind::Mention => {
-                    Some(rich.mention_atom(&id, &format!("{}{label}", trigger.character)))
+                    Some(rich.mention_atom(id, &format!("{}{label}", trigger.character)))
                 }
-                CompletionKind::Shortcode => rich.shortcode_atom(&id),
+                CompletionKind::Shortcode => rich.shortcode_atom(id),
                 CompletionKind::Text => None,
             });
             let text = if atom.is_some() {
@@ -1273,39 +1275,16 @@ impl Menu {
                 format!("{id} ")
             };
             draft.edit(|tx| replace(tx, token.range, atom, &text));
+            trigger.on_pick.call(id.to_owned());
             focus.focus();
         })
         .max_matches(MAX_MATCHES);
-        let source = memo(move || token.with(|token| token.as_ref().map(|token| token.trigger)));
-        let offered = triggers.clone();
         effect(move || {
-            let Some(trigger) = source.get() else { return };
-            let items = (offered[trigger].items)();
-            inserts.set(
-                items
-                    .iter()
-                    .map(|item| (item.id().to_owned(), item.label().to_owned()))
-                    .collect(),
-            );
-            picker.set_items(items);
+            let Some(i) = source.get() else { return };
+            picker.set_items_with_filter(items.get(), !trigger(i).ranked);
         });
-        effect(move || {
-            if let Some(token) = token.get() {
-                let query = draft.editor.with_untracked(|model| {
-                    let word: String = model
-                        .document()
-                        .text_for_range(token.range.clone())
-                        .collect();
-                    word.chars().skip(1).collect::<String>()
-                });
-                batch(|| picker.query().set(query));
-            }
-        });
-        let empty = memo(move || {
-            source
-                .get()
-                .map_or_else(String::new, |trigger| triggers[trigger].empty.clone())
-        });
+        effect(move || picker.query().set(query.get()));
+        let empty = memo(move || source.get().map_or_else(String::new, |i| trigger(i).empty));
         Menu {
             token,
             picker,
@@ -1360,6 +1339,13 @@ impl Menu {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Token {
+    trigger: usize,
+    range: Range<usize>,
+    query: String,
+}
+
 fn caret_token(model: &Editor, draft: ComposerDraft, triggers: &[Trigger]) -> Option<Token> {
     let caret = model.selection(draft.view).ok()?.primary();
     if !caret.is_caret() {
@@ -1370,21 +1356,31 @@ fn caret_token(model: &Editor, draft: ComposerDraft, triggers: &[Trigger]) -> Op
     if draft.rich.with(|rich| rich.code_block == block.kind()) {
         return None;
     }
-    let start = block.range().start;
-    let text: String = doc.text_for_range(start..caret.head).collect();
-    let token = Token::at(&text, text.len(), triggers)?;
-    let range = start + token.range.start..caret.head;
-    if triggers[token.trigger].kind == CompletionKind::Shortcode
-        && (text[token.range.start + 1..].contains(':')
+    let text: String = doc
+        .text_for_range(block.range().start..caret.head)
+        .collect();
+    let word = text
+        .rsplit(|c: char| c.is_whitespace() || c == ATOM_CHAR)
+        .next()?;
+    let first = word.chars().next()?;
+    let before = &text[..text.len() - word.len()];
+    let trigger = triggers
+        .iter()
+        .position(|t| t.character == first && (!t.at_start || before.is_empty()))?;
+    let query = &word[first.len_utf8()..];
+    let range = caret.head - word.len()..caret.head;
+    if triggers[trigger].kind == CompletionKind::Shortcode
+        && (query.contains(':')
             || !draft
                 .rich
-                .with(|rich| rich.allows_shortcode(doc, range.clone(), &text[..token.range.start])))
+                .with(|rich| rich.allows_shortcode(doc, range.clone(), before)))
     {
         return None;
     }
     Some(Token {
-        trigger: token.trigger,
+        trigger,
         range,
+        query: query.to_owned(),
     })
 }
 
