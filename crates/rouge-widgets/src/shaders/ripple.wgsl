@@ -24,7 +24,7 @@ const WASH: f32 = 0.09;
 fn effect(in: EffectInput) -> vec4<f32> {
     let ring = param(0);
     let large = smoothstep(SMALL, LARGE, min(in.size.x, in.size.y));
-    let progress = ring.x / mix(QUICK, SLOW, large);
+    let progress = ring.x / select(mix(QUICK, SLOW, large), param(2).x, param(2).x > 0.0);
     if (progress >= 1.0 || in.coverage <= 0.0) {
         return vec4<f32>(0.0);
     }

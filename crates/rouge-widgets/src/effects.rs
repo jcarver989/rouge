@@ -7,6 +7,7 @@ use rouge_core::{
 };
 use rouge_reactive::{Signal, effect, signal, spawn, stored, untrack};
 
+const RIPPLE_GLINT: f32 = 0.7;
 const RIPPLE_REACH: f32 = 18.0;
 const RIPPLE_SHADE: f32 = 0.5;
 const SHIMMER_SECONDS: f32 = 2.2;
@@ -35,8 +36,8 @@ const POUR_FOAM: f32 = 0.45;
 const POUR_TINT: f32 = 0.03;
 
 pub(crate) struct Ripple {
+    pub(crate) pace: Pace,
     pub(crate) center: Point,
-    pub(crate) glint: Color,
 }
 
 impl ShaderEffect for Ripple {
@@ -50,7 +51,13 @@ impl ShaderEffect for Ripple {
 
     fn uniforms(&self, uniforms: &mut [f32; 16]) {
         uniforms[1..4].copy_from_slice(&[self.center.x, self.center.y, 1.0]);
-        uniforms[4..8].copy_from_slice(&self.glint.to_array());
+        let mut glint = RIPPLE_GLINT;
+        if self.pace == Pace::QuickRipple {
+            glint *= 0.5;
+            uniforms[3] = 0.12;
+            uniforms[8] = Pace::QuickRipple.seconds();
+        }
+        uniforms[4..8].copy_from_slice(&Color::WHITE.with_alpha(glint).to_array());
         uniforms[11] = RIPPLE_SHADE;
     }
 

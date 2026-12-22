@@ -101,7 +101,7 @@ pub use components::{
     Backdrop, Button, CheckModel, CheckState, Checkbox, ControlSize, Disclosure, IconButton,
     ListRow, Modal, RowAction, SectionHeader, Segment, SegmentedControl, activate, backdrop,
     button, checkbox, disclosure, empty_state, icon_button, list_row, modal, muted_text,
-    notification, rippling, row_action, section_header, segment, segmented_control,
+    notification, quick_list, rippling, row_action, section_header, segment, segmented_control,
 };
 pub use composer::{Composer, ComposerDraft, ComposerMessage, composer};
 pub use data_table::{Column, DataTable, Sort, column, data_table};

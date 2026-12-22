@@ -6,6 +6,7 @@ use rouge_core::{
     Size, Styled, Theme, UiPalette, View, WindowCommand, anchor, div, dynamic, show, text, view,
 };
 use rouge_reactive::{Runtime, Signal, signal};
+use rouge_widgets::SelectionState::{Ancestor, None as Off};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::{Hold, ICON_BUTTON_SIZE, PRESS_SCALE, UNIT};
 use rouge_widgets::*;
@@ -1471,4 +1472,31 @@ fn modal_test(builder: TestUiBuilder, initial: bool) -> ModalFixture {
         confirmed,
         behind,
     }
+}
+
+#[rouge_core::test]
+fn quick_list_retargets_selection_without_queueing_motion() -> TestResult {
+    let selected = signal([Ancestor, Off, Off]);
+    let mut ui = component_test().size(320.0, 120.0).build(move || {
+        quick_list().children([0, 1, 2].map(|i| {
+            list_row()
+                .test_id(i.to_string())
+                .selection(move || selected.get()[i])
+        }))
+    });
+    ui.run_until_idle()?;
+    let center = ui.center_of("0")?;
+    let tint = ui.pixel(center.x as u32, center.y as u32)?;
+    selected.set([Off, Off, Ancestor]);
+    ui.advance(0.0);
+    ui.advance(0.05);
+    assert!(ui.is_animating());
+    selected.set([Off, Ancestor, Off]);
+    ui.advance(0.0);
+    ui.advance(0.2);
+    assert!(!ui.is_animating());
+    let middle = ui.center_of("1")?;
+    assert_eq!(ui.pixel(middle.x as u32, middle.y as u32)?, tint);
+    assert_ne!(ui.pixel(center.x as u32, center.y as u32)?, tint);
+    Ok(())
 }

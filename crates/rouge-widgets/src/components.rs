@@ -16,10 +16,10 @@ use crate::{
 use rouge_core::access::{Role as AccessRole, Toggled};
 use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Chord, Color, Container, Corners, Cursor, DelegateStyle, Div,
-    DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
-    MotionProp, Path, Point, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text,
-    Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, haptic, motion, pct, px,
-    show, summon, text, view,
+    DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, LayoutTransition,
+    Length, MotionProp, Path, Point, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled,
+    Text, Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, haptic, motion, pct,
+    px, show, summon, text, view,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, Signal, signal, spawn, untrack, use_context};
@@ -357,8 +357,9 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
     if MotionScale::current() == MotionScale::None {
         return root;
     }
+    let pace = use_context::<Spot>().map_or(Pace::Ripple, |_| Pace::QuickRipple);
     let wave = summon(move |center: Point, wave| {
-        let spent = motion(0.0).animate_to(1.0, Pace::Ripple);
+        let spent = motion(0.0).animate_to(1.0, pace);
         spawn(async move {
             if spent.await {
                 wave.clear();
@@ -371,10 +372,7 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
             .bg(Color::TRANSPARENT)
             .rounded(corners.clone())
             .when_some(test_id.clone(), Div::test_id)
-            .backdrop(Ripple {
-                center,
-                glint: Color::WHITE.with_alpha(RIPPLE_GLINT),
-            })
+            .backdrop(Ripple { center, pace })
     });
     let press = wave.clone();
     root.relative()
@@ -385,8 +383,6 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
         })
         .child(wave)
 }
-
-const RIPPLE_GLINT: f32 = 0.7;
 
 pub struct IconContent {
     icon: IconName,
@@ -971,11 +967,12 @@ impl View for Disclosure {
 const DISCLOSURE_INDENT: f32 = tokens::ICON_SIZE_SMALL + 8.0;
 
 pub(crate) fn chevron<T>(expanded: impl IntoProp<bool, T>) -> Div {
+    let pace = use_context::<Spot>().map_or(Pace::Move, |_| Pace::QuickMove);
     let rotate = expanded
         .into_prop()
         .map(|open| MotionProp::Value(if open { 90.0 } else { 0.0 }));
     view! {
-        <div flex_none rotate=rotate transition=Pace::Move>
+        <div flex_none rotate=rotate transition=pace>
             {Icon::new(IconName::ChevronRight, Ink::Muted).size(tokens::ICON_SIZE_SMALL)}
         </div>
     }
@@ -1207,6 +1204,21 @@ impl RowAction {
     }
 }
 
+#[component]
+pub fn quick_list() -> Div {
+    let spot = Spot::new();
+    let glide = LayoutTransition::new(Pace::QuickMove)
+        .size()
+        .trailing(Pace::QuickLayout);
+    let indicator = spot.follower(|| false).layout_transition(glide);
+    view! {
+        <div relative flex col>
+            {indicator.rounded(tokens::Radius::Control).bg(Ground::AccentTint).pass_through()}
+        </div>
+    }
+    .provide(spot)
+}
+
 pub struct ListRow {
     depth: usize,
     selection: Prop<SelectionState>,
@@ -1310,15 +1322,19 @@ impl DelegateStyle for ListRow {
 impl View for ListRow {
     fn build(mut self, cx: &mut BuildCx<'_>) {
         let selection = self.selection.memo();
+        let spot = use_context::<Spot>();
         let shown = selection
             .clone()
             .map(|state| !matches!(state, SelectionState::None | SelectionState::Disabled));
-        let background = selection
-            .clone()
-            .map(|state| Theme::selection_style(state).background.unwrap_or_default());
+        let follows = move |state| spot.is_some() && state == SelectionState::Ancestor;
+        let background = selection.clone().map(move |state| match state {
+            state if follows(state) => Fill::default(),
+            state => Theme::selection_style(state).background.unwrap_or_default(),
+        });
         let foreground = selection
             .clone()
             .map(|state| Theme::selection_style(state).foreground);
+        let tracked = selection.clone().map(follows);
         let enabled = selection.map(|state| state != SelectionState::Disabled);
         let grouped = use_context::<Grouped>().is_some();
         let extra = if self.detail.is_some() {
@@ -1368,7 +1384,8 @@ impl View for ListRow {
         .selected(|style| style.bg(background.clone()))
         .is_selected(shown.clone())
         .enabled(enabled)
-        .when_some(self.role, Div::role);
+        .when_some(self.role, Div::role)
+        .when_some(spot, |root, spot| spot.track(root, move || tracked.get()));
         let root = rippled_on(root, &self.style, tokens::Radius::Control)
             .when_some(self.style.test_id.take(), Div::test_id)
             .when_some(self.style.access_label.take(), Div::access_label);
