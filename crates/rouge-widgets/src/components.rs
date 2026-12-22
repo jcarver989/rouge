@@ -1301,8 +1301,16 @@ impl ListRow {
         self
     }
 
-    pub fn leading(mut self, leading: impl View) -> Self {
-        self.leading = Some(leading.into_any());
+    pub fn leading(self, leading: impl View) -> Self {
+        self.media(view! {
+            <div flex flex_none justify_end w=tokens::ICON_SIZE>
+                <div flex flex_none justify_center min_w=tokens::ICON_SIZE>{leading}</div>
+            </div>
+        })
+    }
+
+    pub fn media(mut self, media: impl View) -> Self {
+        self.leading = Some(media.into_any());
         self
     }
 }
@@ -1347,7 +1355,7 @@ impl View for ListRow {
         let (inset, gap) = if grouped {
             (Space::X3.px(), Space::X3)
         } else {
-            (8.0, Space::X2)
+            (tokens::ROW_INSET, Space::X2)
         };
         let body = match self.detail {
             Some(detail) => vec![

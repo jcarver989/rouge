@@ -17,6 +17,7 @@ pub const ICON_SIZE_LARGE: f32 = 5.0 * UNIT;
 pub const CHECKBOX_SIZE: f32 = 4.0 * UNIT;
 pub const CHECKBOX_SIZE_LARGE: f32 = 6.0 * UNIT;
 pub const TREE_INDENT: f32 = Space::X3.px();
+pub const ROW_INSET: f32 = Space::X2.px();
 pub const SCROLLBAR_WIDTH: f32 = 3.0 * UNIT;
 pub const SCROLLBAR_MIN_THUMB_HEIGHT: f32 = 8.0 * UNIT;
 

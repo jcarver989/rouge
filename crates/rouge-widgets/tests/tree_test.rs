@@ -27,6 +27,34 @@ fn nested_tree_keeps_full_hit_width_and_separates_toggle_from_selection() -> Tes
 }
 
 #[rouge_core::test]
+fn labels_line_up_whatever_leads_the_row() -> TestResult {
+    let mut ui = component_test().build(|| {
+        view! {
+            <div flex col w_full>
+                <tree_row test_id="tree" label="Tree" expanded=true/>
+                <tree_row test_id="leaf" label="Leaf"/>
+                <list_row leading={div().size(8.0)}><div test_id="narrow">"Narrow"</div></list_row>
+                <list_row leading={div().size(20.0)}><div test_id="wide">"Wide"</div></list_row>
+                <list_row media={div().size(20.0)}><div test_id="media">"Media"</div></list_row>
+                <tree_branch depth=0>
+                    <list_row leading={div().size(16.0).test_id("branch")}>"Branch"</list_row>
+                </tree_branch>
+                <tree_row test_id="child" label="Child" depth=1/>
+            </div>
+        }
+    });
+    let mut left = |name| ui.rect_of(name).map(|rect| rect.origin.x);
+    let label = left("tree-label")?;
+    assert_eq!(
+        [left("leaf-label")?, left("narrow")?, left("wide")?],
+        [label; 3]
+    );
+    assert_eq!(left("media")?, label + 4.0);
+    assert_eq!(left("branch")?, left("child-label")?);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn trailing_controls_activate_without_selecting_the_row() -> TestResult {
     let (mut ui, (clicks, checked)) = component_test().build_with(|| {
         let (clicks, checked) = (signal(0), signal(false));

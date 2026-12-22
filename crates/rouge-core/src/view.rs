@@ -11,6 +11,7 @@ use crate::event::{
     PinchEvent, PointerEvent, ScrollAxis, ScrollEvent,
 };
 use crate::focus::FocusHandle;
+use crate::length::auto;
 use crate::motion::{Motion, MotionOp, UiContext};
 use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
@@ -384,6 +385,24 @@ impl Div {
             contained.frame = true;
         }
         self
+    }
+
+    pub fn divider_t(self) -> Self {
+        self.divider(|line| line.bottom(auto()).border_t(1.0))
+    }
+
+    pub fn divider_b(self) -> Self {
+        self.divider(|line| line.top(auto()).border_b(1.0))
+    }
+
+    pub fn divider_l(self) -> Self {
+        self.divider(|line| line.right(auto()).border_l(1.0))
+    }
+
+    fn divider(self, edge: impl FnOnce(Self) -> Self) -> Self {
+        let line = div().absolute().inset(0.0).pass_through();
+        self.relative()
+            .child(edge(line.border_color(Ink::BorderSubtle)))
     }
 
     pub fn group(mut self, name: impl Into<String>) -> Self {

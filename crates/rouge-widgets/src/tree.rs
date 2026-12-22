@@ -2,7 +2,7 @@ use crate::util::{Slotted, TestId};
 use crate::{
     components::{activate, chevron, list_row},
     icon::{Icon, IconName},
-    tokens::{ICON_SIZE, ROW_HEIGHT, TREE_INDENT},
+    tokens::{ICON_SIZE, ROW_HEIGHT, ROW_INSET, TREE_INDENT},
     typography::UiStyles,
 };
 use rouge_core::access::Role as AccessRole;
@@ -14,8 +14,14 @@ use rouge_reactive::Callback;
 use rouge_theme::SelectionState;
 
 #[allow(clippy::cast_precision_loss)]
-pub fn indent(depth: usize) -> f32 {
+pub(crate) fn indent(depth: usize) -> f32 {
     depth as f32 * TREE_INDENT
+}
+
+#[component]
+pub fn tree_branch(depth: usize) -> Div {
+    let chevron = ROW_INSET + ICON_SIZE / 2.0;
+    view! { <div flex col ml={indent(depth) + chevron} pl={TREE_INDENT + ICON_SIZE / 2.0} divider_l/> }
 }
 
 pub struct TreeRow {
@@ -159,7 +165,7 @@ impl View for TreeRow {
             .selection(selection)
             .on_click(on_click)
             .h(ROW_HEIGHT)
-            .child(caret)
+            .leading(caret)
             .child(leading)
             .child(icon)
             .child(view! {

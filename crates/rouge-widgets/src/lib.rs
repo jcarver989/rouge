@@ -171,7 +171,7 @@ pub use tokens::Radii;
 #[cfg(feature = "markdown")]
 pub use transcript::{Earlier, Message, Transcript, transcript};
 pub use transient::{Transient, transient};
-pub use tree::{TreeRow, indent, tree_row};
+pub use tree::{TreeRow, tree_branch, tree_row};
 pub use typography::{TypeScale, UiStyles};
 pub use util::{Slotted, TestId, focus_ring, long_press};
 #[cfg(feature = "webview")]

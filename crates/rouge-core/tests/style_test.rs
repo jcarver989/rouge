@@ -494,3 +494,21 @@ fn grid_columns_share_the_width_and_children_span_them() -> TestResult {
     assert_eq!(ui.rect_of("wrapped")?, Rect::new(0.0, 20.0, 240.0, 10.0));
     Ok(())
 }
+
+#[rouge_core::test]
+fn dividers_lie_on_their_edges_and_take_no_room() -> TestResult {
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(|| {
+        view! {
+            <div p=20.0 flex items_start>
+                <div test_id="box" p=8.0 divider_t divider_b divider_l><div test_id="content" size=16.0/></div>
+            </div>
+        }
+    });
+    assert_eq!(ui.rect_of("box")?, Rect::new(20.0, 20.0, 32.0, 32.0));
+    assert_eq!(ui.rect_of("content")?, Rect::new(28.0, 28.0, 16.0, 16.0));
+    let img = ui.render()?;
+    let lines =
+        [(36, 20), (36, 51), (20, 36), (51, 36)].map(|(x, y)| img.pixel(x, y) != img.pixel(36, 36));
+    assert_eq!(lines, [true, true, true, false]);
+    Ok(())
+}
