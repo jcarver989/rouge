@@ -51,6 +51,31 @@ fn file_storage_removes_a_key_after_its_earlier_writes() -> TestResult {
     Ok(())
 }
 
+#[rouge::test]
+fn file_storage_removes_every_key_with_a_prefix() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = FileStorage::new(dir.path());
+    drop(storage.write("ada.count", "7".to_owned()));
+    drop(storage.write("ada.other", "8".to_owned()));
+    drop(storage.write("adam.count", "9".to_owned()));
+    drop(storage.remove_prefix("ada."));
+    drop(storage);
+    assert!(!dir.path().join("ada.count.json").exists());
+    assert!(!dir.path().join("ada.other.json").exists());
+    assert_eq!(read_to_string(dir.path().join("adam.count.json"))?, "9");
+    Ok(())
+}
+
+#[rouge::test]
+fn memory_storage_removes_every_key_with_a_prefix() {
+    let storage = MemoryStorage::default();
+    storage.insert("ada.count", "7");
+    storage.insert("adam.count", "9");
+    drop(storage.remove_prefix("ada."));
+    assert_eq!(storage.get("ada.count"), None);
+    assert_eq!(storage.get("adam.count").as_deref(), Some("9"));
+}
+
 fn window(storage: impl Storage + 'static, initial: u32) -> (TestUi, Signal<u32>) {
     let (mut ui, count) = TestUiBuilder::default().build_with(move || {
         provide_storage(Rc::new(storage));

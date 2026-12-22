@@ -18,7 +18,7 @@ use {
     crate::platform::{Current, Platform},
     rouge_reactive::spawn_blocking,
     std::env::var_os,
-    std::fs::{create_dir_all, read_to_string, remove_file, rename, write as write_file},
+    std::fs::{create_dir_all, read_dir, read_to_string, remove_file, rename, write as write_file},
     std::io::{ErrorKind, Result as IoResult},
     std::path::{Path, PathBuf},
     std::sync::mpsc::{Sender, channel},
@@ -34,6 +34,7 @@ pub trait Storage {
     fn read(&self, key: &str) -> StorageFuture<Option<String>>;
     fn write(&self, key: &str, value: String) -> StorageFuture<()>;
     fn remove(&self, key: &str) -> StorageFuture<()>;
+    fn remove_prefix(&self, prefix: &str) -> StorageFuture<()>;
 }
 
 pub fn provide_storage(storage: Rc<dyn Storage>) {
@@ -158,30 +159,54 @@ impl Storage for MemoryStorage {
         self.0.borrow_mut().remove(key);
         Box::pin(ready(()))
     }
+
+    fn remove_prefix(&self, prefix: &str) -> StorageFuture<()> {
+        self.0
+            .borrow_mut()
+            .retain(|key, _| !key.starts_with(prefix));
+        Box::pin(ready(()))
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-type Save = (PathBuf, Option<String>, Done<()>);
+enum Save {
+    Write(PathBuf, String),
+    Remove(PathBuf),
+    RemovePrefix(PathBuf, String),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Save {
+    fn run(&self) -> IoResult<()> {
+        match self {
+            Save::Write(file, json) => write(file, json),
+            Save::Remove(file) => remove(file),
+            Save::RemovePrefix(dir, prefix) => remove_prefix(dir, prefix),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Save::Write(path, _) | Save::Remove(path) | Save::RemovePrefix(path, _) => path,
+        }
+    }
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub struct FileStorage {
     dir: PathBuf,
-    writes: Option<Sender<Save>>,
+    writes: Option<Sender<(Save, Done<()>)>>,
     writer: Option<JoinHandle<()>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl FileStorage {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        let (queue, pending) = channel::<Save>();
+        let (queue, pending) = channel::<(Save, Done<()>)>();
         let writer = spawn_thread(move || {
-            for (file, json, written) in pending {
-                let saved = match json {
-                    Some(json) => write(&file, &json),
-                    None => remove(&file),
-                };
-                if let Err(error) = saved {
-                    tracing::warn!(file = %file.display(), %error, "failed to save state");
+            for (save, written) in pending {
+                if let Err(error) = save.run() {
+                    tracing::warn!(path = %save.path().display(), %error, "failed to save state");
                 }
                 let _ = written.send(());
             }
@@ -197,10 +222,10 @@ impl FileStorage {
         self.dir.join(format!("{key}.json"))
     }
 
-    fn save(&self, key: &str, value: Option<String>) -> StorageFuture<()> {
+    fn save(&self, save: Save) -> StorageFuture<()> {
         let (written, wait) = done();
         if let Some(writes) = &self.writes {
-            let _ = writes.send((self.file(key), value, written));
+            let _ = writes.send((save, written));
         }
         Box::pin(async move {
             let _ = wait.await;
@@ -217,11 +242,15 @@ impl Storage for FileStorage {
     }
 
     fn write(&self, key: &str, value: String) -> StorageFuture<()> {
-        self.save(key, Some(value))
+        self.save(Save::Write(self.file(key), value))
     }
 
     fn remove(&self, key: &str) -> StorageFuture<()> {
-        self.save(key, None)
+        self.save(Save::Remove(self.file(key)))
+    }
+
+    fn remove_prefix(&self, prefix: &str) -> StorageFuture<()> {
+        self.save(Save::RemovePrefix(self.dir.clone(), prefix.to_owned()))
     }
 }
 
@@ -251,6 +280,21 @@ fn remove(file: &Path) -> IoResult<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         removed => removed,
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn remove_prefix(dir: &Path, prefix: &str) -> IoResult<()> {
+    let entries = match read_dir(dir) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(prefix) {
+            remove(&entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -296,6 +340,19 @@ impl Storage for LocalStorage {
     fn remove(&self, key: &str) -> StorageFuture<()> {
         if let Some((storage, name)) = self.item(key) {
             let _ = storage.remove_item(&name);
+        }
+        Box::pin(ready(()))
+    }
+
+    fn remove_prefix(&self, prefix: &str) -> StorageFuture<()> {
+        if let Some((storage, prefix)) = self.item(prefix) {
+            let length = storage.length().unwrap_or(0);
+            let names: Vec<String> = (0..length)
+                .filter_map(|index| storage.key(index).ok()?)
+                .collect();
+            for name in names.iter().filter(|name| name.starts_with(&prefix)) {
+                let _ = storage.remove_item(name);
+            }
         }
         Box::pin(ready(()))
     }
