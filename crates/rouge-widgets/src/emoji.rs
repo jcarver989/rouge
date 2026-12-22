@@ -1,6 +1,7 @@
+mod search;
+
 use crate::components::{ControlSize, icon_button, muted_text};
 use crate::icon::IconName;
-use crate::picker::fuzzy_filter;
 use crate::progress::separator;
 use crate::search_field::search_field;
 use crate::tokens::{CARD_WIDTH, GROUP_HEIGHT, ICON_SIZE_LARGE, Radius, Space, UNIT};
@@ -116,36 +117,22 @@ pub fn emoji_picker(
             (name, icon, emoji.collect())
         }))
         .collect();
-    let everything: Rc<[_]> = emojis::iter()
-        .filter(available)
-        .map(|emoji| {
-            let codes: Vec<_> = emoji.shortcodes().collect();
-            (emoji, format!("{} {}", codes.join(" "), emoji.name()))
-        })
-        .collect();
-    let added = move || custom.map_or_else(Vec::new, |custom| custom.get());
+    let search = search::EmojiSearch::new(emojis::iter().filter(available));
+    let added = custom.unwrap_or_else(|| memo(Vec::new));
     let (query, category, highlighted) = (signal(String::new()), signal(0usize), signal(0usize));
-    let searching = move || !query.with(|query| query.trim().is_empty());
+    let term = memo(move || query.with(|query| search::normalize(query)));
+    let searching = move || !term.with(String::is_empty);
     let shown = {
         let sections = sections.clone();
         memo(move || {
-            let added = added();
             if !searching() {
                 return match sections.get(category.get()) {
                     Some((name, _, emoji)) => (*name, emoji.clone()),
-                    None => (CUSTOM, added.into_iter().map(Entry::Custom).collect()),
+                    None => (CUSTOM, added.get().into_iter().map(Entry::Custom).collect()),
                 };
             }
-            let mut matches = Vec::new();
-            let keys = everything.iter().map(|(_, key)| key);
-            let keys: Vec<_> = keys.chain(added.iter().map(|emoji| &emoji.name)).collect();
-            query.with(|query| fuzzy_filter(query, keys.into_iter(), &mut matches));
-            let found = matches.into_iter().take(MAX_RESULTS);
-            let found = found.map(|index| match everything.get(index) {
-                Some((emoji, _)) => Entry::Standard(emoji),
-                None => Entry::Custom(added[index - everything.len()].clone()),
-            });
-            ("Results", found.collect())
+            let term = term.get();
+            ("Results", added.with(|custom| search.find(&term, custom)))
         })
     };
     effect(move || {

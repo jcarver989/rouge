@@ -2,9 +2,9 @@ use rouge_core::access::{Action, Role as AccessRole};
 use rouge_core::testing::TestResult;
 use rouge_core::view;
 use rouge_core::{Styled, div};
-use rouge_reactive::signal;
-use rouge_widgets::emoji_picker;
+use rouge_reactive::{memo, signal};
 use rouge_widgets::testing::component_test;
+use rouge_widgets::{CustomEmoji, emoji_picker};
 
 #[rouge_core::test]
 fn the_picker_leads_with_frequent_emoji_in_an_eight_column_grid_and_picks_on_click() -> TestResult {
@@ -82,35 +82,38 @@ fn the_grid_and_search_offer_emoji_through_version_17() -> TestResult {
 fn typing_on_open_filters_by_name_and_enter_picks_the_highlighted_emoji() -> TestResult {
     let picked = signal(Vec::<String>::new());
     let mut ui = component_test().size(400.0, 500.0).build(move || {
-        view! {
-            <div p=10.0 flex>
-                <emoji_picker on_pick={move |emoji: String| picked.update(|all| all.push(emoji))}
-                     test_id="emoji" w=280.0/>
-            </div>
-        }
+        let image = memo(|| None);
+        let emoji = move |name: &str| CustomEmoji {
+            name: name.into(),
+            image,
+        };
+        let custom = memo(move || Vec::from(["tang", "z_q", "azq", "team_zq"].map(emoji)));
+        let pick = move |emoji: String| picked.update(|all| all.push(emoji));
+        view! { <emoji_picker custom=custom on_pick=pick test_id="emoji"/> }
     });
     ui.run_until_idle()?;
-    ui.type_text("tada");
+    ui.type_text(":TADA:");
     ui.run_until_idle()?;
     assert!(ui.bounds_of("emoji-tada").is_some());
-    assert!(
-        ui.bounds_of("emoji-dog").is_none(),
-        "unmatched emoji are filtered out"
-    );
-    assert!(
-        ui.text_bounds(":tada:").is_some(),
-        "the highlighted emoji is previewed by name"
-    );
-    ui.press("enter");
+    assert!(ui.bounds_of("emoji-dog").is_none());
+    assert!(ui.text_bounds(":tada:").is_some());
+    ui.press("enter cmd-a backspace");
     assert_eq!(picked.get(), ["🎉"]);
-    ui.press("cmd-a backspace");
     ui.type_text("heart");
     ui.run_until_idle()?;
-    ui.press("down");
-    ui.press("enter");
+    ui.press("down enter cmd-a backspace");
     assert_eq!(picked.get().len(), 2, "down moves a row and enter picks it");
-    ui.press("cmd-a backspace");
-    ui.type_text("zzzzqqq");
+    picked.set(Vec::new());
+    for query in ["th", "ta", "thu", "tang", "party popper", "zq"] {
+        ui.type_text(query);
+        ui.run_until_idle()?;
+        ui.press("enter cmd-a backspace");
+    }
+    assert_eq!(
+        picked.get(),
+        ["3️⃣", "🌮", "👍", ":tang:", "🎉", ":team_zq:"]
+    );
+    ui.type_text("roflrolling");
     ui.run_until_idle()?;
     assert!(ui.text_bounds("No emoji found").is_some());
     Ok(())
