@@ -18,8 +18,8 @@ use {
     crate::platform::{Current, Platform},
     rouge_reactive::spawn_blocking,
     std::env::var_os,
-    std::fs::{create_dir_all, read_to_string, rename, write as write_file},
-    std::io::Result as IoResult,
+    std::fs::{create_dir_all, read_to_string, remove_file, rename, write as write_file},
+    std::io::{ErrorKind, Result as IoResult},
     std::path::{Path, PathBuf},
     std::sync::mpsc::{Sender, channel},
     std::thread::{JoinHandle, spawn as spawn_thread},
@@ -33,6 +33,7 @@ pub type StorageFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 pub trait Storage {
     fn read(&self, key: &str) -> StorageFuture<Option<String>>;
     fn write(&self, key: &str, value: String) -> StorageFuture<()>;
+    fn remove(&self, key: &str) -> StorageFuture<()>;
 }
 
 pub fn provide_storage(storage: Rc<dyn Storage>) {
@@ -152,22 +153,34 @@ impl Storage for MemoryStorage {
         self.insert(key, value);
         Box::pin(ready(()))
     }
+
+    fn remove(&self, key: &str) -> StorageFuture<()> {
+        self.0.borrow_mut().remove(key);
+        Box::pin(ready(()))
+    }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+type Save = (PathBuf, Option<String>, Done<()>);
 
 #[cfg(not(target_arch = "wasm32"))]
 pub struct FileStorage {
     dir: PathBuf,
-    writes: Option<Sender<(PathBuf, String, Done<()>)>>,
+    writes: Option<Sender<Save>>,
     writer: Option<JoinHandle<()>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl FileStorage {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        let (queue, pending) = channel::<(PathBuf, String, Done<()>)>();
+        let (queue, pending) = channel::<Save>();
         let writer = spawn_thread(move || {
             for (file, json, written) in pending {
-                if let Err(error) = write(&file, &json) {
+                let saved = match json {
+                    Some(json) => write(&file, &json),
+                    None => remove(&file),
+                };
+                if let Err(error) = saved {
                     tracing::warn!(file = %file.display(), %error, "failed to save state");
                 }
                 let _ = written.send(());
@@ -183,6 +196,16 @@ impl FileStorage {
     fn file(&self, key: &str) -> PathBuf {
         self.dir.join(format!("{key}.json"))
     }
+
+    fn save(&self, key: &str, value: Option<String>) -> StorageFuture<()> {
+        let (written, wait) = done();
+        if let Some(writes) = &self.writes {
+            let _ = writes.send((self.file(key), value, written));
+        }
+        Box::pin(async move {
+            let _ = wait.await;
+        })
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -194,13 +217,11 @@ impl Storage for FileStorage {
     }
 
     fn write(&self, key: &str, value: String) -> StorageFuture<()> {
-        let (written, wait) = done();
-        if let Some(writes) = &self.writes {
-            let _ = writes.send((self.file(key), value, written));
-        }
-        Box::pin(async move {
-            let _ = wait.await;
-        })
+        self.save(key, Some(value))
+    }
+
+    fn remove(&self, key: &str) -> StorageFuture<()> {
+        self.save(key, None)
     }
 }
 
@@ -222,6 +243,14 @@ fn write(file: &Path, json: &str) -> IoResult<()> {
     let temporary = file.with_extension("tmp");
     write_file(&temporary, json)?;
     rename(temporary, file)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn remove(file: &Path) -> IoResult<()> {
+    match remove_file(file) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -260,6 +289,13 @@ impl Storage for LocalStorage {
     fn write(&self, key: &str, value: String) -> StorageFuture<()> {
         if let Some((storage, name)) = self.item(key) {
             let _ = storage.set_item(&name, &value);
+        }
+        Box::pin(ready(()))
+    }
+
+    fn remove(&self, key: &str) -> StorageFuture<()> {
+        if let Some((storage, name)) = self.item(key) {
+            let _ = storage.remove_item(&name);
         }
         Box::pin(ready(()))
     }
