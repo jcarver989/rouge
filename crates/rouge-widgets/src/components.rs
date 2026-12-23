@@ -372,7 +372,7 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
             .bg(Color::TRANSPARENT)
             .rounded(corners.clone())
             .when_some(test_id.clone(), Div::test_id)
-            .backdrop(Ripple { center, pace })
+            .backdrop(Ripple { pace, center })
     });
     let press = wave.clone();
     root.relative()

@@ -20,7 +20,7 @@ use rouge_core::{
 use rouge_reactive::{Callback, Memo, Selector, Signal, effect, memo, selector, signal, untrack};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-pub(crate) fn supported(emoji: &&Emoji) -> bool {
+pub(crate) fn supported(emoji: &Emoji) -> bool {
     emoji.emoji_version() <= EmojiVersion::new(17, 0)
 }
 

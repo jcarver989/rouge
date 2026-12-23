@@ -78,23 +78,23 @@ impl EmojiSearch {
             };
             Some((kind, key.chars().count()))
         };
-        let mut matches = Vec::new();
+        let mut results = Vec::new();
         for (emoji, name) in &self.0 {
             let name = rank(name, None);
             let keys = emoji
                 .shortcodes()
                 .filter_map(|key| rank(key, Some(emoji.as_str())));
             if let Some(best) = keys.chain(name).min() {
-                matches.push((best, Entry::Standard(emoji)));
+                results.push((best, Entry::Standard(emoji)));
             }
         }
         for emoji in custom {
             if let Some(best) = rank(&emoji.name.to_lowercase(), Some(&emoji.id)) {
-                matches.push((best, Entry::Custom(emoji.clone())));
+                results.push((best, Entry::Custom(emoji.clone())));
             }
         }
-        matches.sort_by(|a, b| a.0.cmp(&b.0));
-        matches.truncate(MAX_RESULTS);
-        matches.into_iter().map(|(_, entry)| entry).collect()
+        results.sort_by(|a, b| a.0.cmp(&b.0));
+        results.truncate(MAX_RESULTS);
+        results.into_iter().map(|(_, entry)| entry).collect()
     }
 }

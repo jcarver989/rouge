@@ -1,5 +1,5 @@
 use crate::emoji::search::{self, EmojiSearch};
-use crate::emoji::{CustomEmoji, supported};
+use crate::emoji::{CustomEmoji, Entry, supported};
 use crate::picker::PickerItem;
 use rouge_reactive::{Callback, Memo, Signal, memo, signal};
 use std::rc::Rc;
@@ -51,7 +51,7 @@ impl Trigger {
         frequent: Signal<Vec<(String, u32)>>,
         on_pick: impl Into<Callback<(String,)>>,
     ) -> Self {
-        let search = EmojiSearch::new(emojis::iter().filter(supported));
+        let search = EmojiSearch::new(emojis::iter().filter(|emoji| supported(emoji)));
         let items = move |query: Memo<String>| {
             let term = search::normalize(&query.get());
             custom
@@ -59,7 +59,7 @@ impl Trigger {
                     frequent.with_untracked(|history| search.find(&term, custom, history))
                 })
                 .into_iter()
-                .map(|entry| entry.completion())
+                .map(Entry::completion)
                 .collect()
         };
         Self {
