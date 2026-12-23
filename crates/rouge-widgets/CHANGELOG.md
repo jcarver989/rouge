@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.17.0...rouge-widgets-v0.18.0) - 2026-12-23
+
+### Added
+
+- *(widgets)* complete unprefixed words and report link hovers
+- *(widgets)* rank emoji by usage in the picker and composer
+- *(widgets)* align list and tree rows with custom leading views
+- *(widgets)* retarget list selection without queuing animations
+- *(widgets)* add keyboard shortcuts to split pane navigation
+- *(menu)* show reasons for disabled menu items
+- *(widgets)* add a copy-link menu to rendered Markdown
+- *(text)* show tooltips for inline images and Markdown shortcodes
+- *(text)* render inline images and edit Markdown shortcodes as atoms
+- *(widgets)* add a reusable display options popover
+- *(widgets)* support reactive detail text in segmented controls
+- *(widgets)* support custom emoji in pickers and leading views in chips
+- *(widgets)* expose composer fields and separate transcript read and follow state
+- *(webview)* add video playback on macOS and the web
+- *(markdown)* parse rich text on paste and edit fenced code blocks
+- *(haptics)* add mobile feedback to shared controls
+- *(widgets)* use Lato as the default UI font
+- *(webview)* expose page geometry, focus and crosshair controls
+- *(webview)* support sandbox messaging and expose connection state
+- *(widgets)* accept a virtual list handle on transcripts
+- make sleep follow the TestUi clock by default
+
+### Fixed
+
+- *(widgets)* prioritize direct emoji matches over fuzzy results
+- *(focus)* respect the active focus scope on view activation
+- *(input)* let touch drags yield to scrolling until armed
+- *(menu)* preserve focus when clicking disabled items
+- *(webview)* hide embedded surfaces behind split view overlays
+- *(widgets)* fit expanded image attachments within the window
+- *(widgets)* improve contrast for selected chips with glyphs
+- *(widgets)* limit emoji picker and completion results to Emoji 17
+- *(text)* prefer Apple Color Emoji on macOS and Apple browsers
+- *(text)* refine reading typography and glyph snapping at fractional scales
+- *(widgets)* focus search when the emoji picker opens
+- *(webview)* hide embedded pages behind modal dialogs
+- *(widgets)* add a fallback font for missing code glyphs
+- *(widgets)* let the composer delete its last formatted block
+- *(widgets)* use theme colors for tooltip backgrounds and text
+- keep the path to the open item highlighted in tree rows
+- allow typing in web modals while blocking shortcuts behind them
+- constrain virtual lists to a single scroll axis
+
+### Other
+
+- *(widgets)* address Clippy warnings in emoji search and ripples
+- Update repo docs
+- address Clippy warnings in text, widgets and webview
+
 ## [0.17.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.16.2...rouge-widgets-v0.17.0) - 2026-12-12
 
 ### Added

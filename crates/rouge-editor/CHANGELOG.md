@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.7](https://github.com/jcarver989/rouge/compare/rouge-editor-v0.10.6...rouge-editor-v0.10.7) - 2026-12-23
+
+### Added
+
+- *(markdown)* parse rich text on paste and edit fenced code blocks
+- *(editor)* expose editing history availability with has_history
+
+### Other
+
+- Update repo docs
+
 ## [0.10.6](https://github.com/jcarver989/rouge/compare/rouge-editor-v0.10.5...rouge-editor-v0.10.6) - 2026-12-09
 
 ### Other

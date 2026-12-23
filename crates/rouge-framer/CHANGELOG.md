@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.4](https://github.com/jcarver989/rouge/compare/rouge-framer-v0.10.3...rouge-framer-v0.10.4) - 2026-12-23
+
+### Added
+
+- *(haptics)* add mobile feedback to shared controls
+
 ## [0.10.3](https://github.com/jcarver989/rouge/compare/rouge-framer-v0.10.2...rouge-framer-v0.10.3) - 2026-12-12
 
 ### Fixed

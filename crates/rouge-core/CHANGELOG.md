@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.21.0...rouge-core-v0.22.0) - 2026-12-23
+
+### Added
+
+- *(widgets)* align list and tree rows with custom leading views
+- *(menu)* show reasons for disabled menu items
+- *(text)* show tooltips for inline images and Markdown shortcodes
+- *(text)* render inline images and edit Markdown shortcodes as atoms
+- *(markdown)* parse rich text on paste and edit fenced code blocks
+- *(haptics)* add mobile feedback to shared controls
+- *(locale)* format dates and times using platform preferences
+- *(core)* capture and restore scroll offsets within virtual rows
+- make sleep follow the TestUi clock by default
+
+### Fixed
+
+- *(focus)* respect the active focus scope on view activation
+- *(web)* draw missing Unicode symbols with browser fonts
+- *(text)* disable font hinting on Macs, including in browsers
+- *(input)* let touch drags yield to scrolling until armed
+- *(webview)* hide embedded surfaces behind split view overlays
+- *(text)* prefer Apple Color Emoji on macOS and Apple browsers
+- *(text)* refine reading typography and glyph snapping at fractional scales
+- *(webview)* hide embedded pages behind modal dialogs
+- allow typing in web modals while blocking shortcuts behind them
+- keep the picker highlight within one row under rapid arrow keys
+- position text inputs above the mobile browser keyboard
+- support redirects that replace the current browser history entry
+- constrain virtual lists to a single scroll axis
+
+### Other
+
+- *(web)* animate scenes in an optional compositor worker
+- Update repo docs
+- address Clippy warnings in text, widgets and webview
+- *(locale)* replace Chrono with Jiff for date and time handling
+
 ## [0.21.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.20.1...rouge-core-v0.21.0) - 2026-12-12
 
 ### Added

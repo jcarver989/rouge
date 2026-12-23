@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1](https://github.com/jcarver989/rouge/compare/rouge-v0.14.0...rouge-v0.14.1) - 2026-12-23
+
+### Added
+
+- *(persist)* remove stored keys by prefix
+- *(persist)* order key removal after pending writes
+- *(menu)* show reasons for disabled menu items
+- *(text)* render inline images and edit Markdown shortcodes as atoms
+- *(webview)* add video playback on macOS and the web
+- *(haptics)* add mobile feedback to shared controls
+- *(locale)* format dates and times using platform preferences
+- *(widgets)* use Lato as the default UI font
+- *(webview)* support sandbox messaging and expose connection state
+- support path-based routing on the web
+
+### Fixed
+
+- *(web)* draw missing Unicode symbols with browser fonts
+- *(text)* disable font hinting on Macs, including in browsers
+- *(input)* let touch drags yield to scrolling until armed
+- *(web)* retain editor focus when returning to the browser
+- *(render)* reset the scissor before the final WebGL blit
+- *(web)* avoid clipping the right edge of Apple emoji
+- *(text)* prefer Apple Color Emoji on macOS and Apple browsers
+- position text inputs above the mobile browser keyboard
+- support redirects that replace the current browser history entry
+
+### Other
+
+- *(web)* animate scenes in an optional compositor worker
+- Update repo docs
+- *(locale)* replace Chrono with Jiff for date and time handling
+- *(render)* adapt texture creation and Metal interop to wgpu 31
+- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+
 ## [0.14.0](https://github.com/jcarver989/rouge/compare/rouge-v0.13.2...rouge-v0.14.0) - 2026-12-12
 
 ### Added

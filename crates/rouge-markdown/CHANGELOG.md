@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/jcarver989/rouge/compare/rouge-markdown-v0.11.8...rouge-markdown-v0.12.0) - 2026-12-23
+
+### Added
+
+- *(text)* render inline images and edit Markdown shortcodes as atoms
+- *(markdown)* parse rich text on paste and edit fenced code blocks
+- *(markdown)* support undoable word replacement at typing boundaries
+
+### Other
+
+- Update repo docs
+
 ## [0.11.8](https://github.com/jcarver989/rouge/compare/rouge-markdown-v0.11.7...rouge-markdown-v0.11.8) - 2026-12-12
 
 ### Other
