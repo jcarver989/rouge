@@ -72,7 +72,7 @@ notify-rust = { workspace = true, optional = true }
 zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-accesskit_android = { version = "0.9.1", features = ["embedded-dex"] }
+accesskit_android = { version = "0.10.0", features = ["embedded-dex"] }
 android-activity = { version = "0.6.1", features = ["game-activity"] }
 jni = "0.22.4"
 ndk = "0.9"
