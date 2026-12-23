@@ -302,7 +302,7 @@ impl WebKit {
                     self.post(world, webkit::DELIVER_SCRIPT, &message);
                 }
             }
-            PageCommand::Load(_) | PageCommand::Place(_) => {}
+            PageCommand::Load(_) | PageCommand::Place(_) | PageCommand::Focus => {}
         }
     }
 

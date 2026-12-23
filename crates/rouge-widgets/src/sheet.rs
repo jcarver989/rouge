@@ -8,7 +8,8 @@ use rouge_core::access::Role as AccessRole;
 use rouge_core::view;
 use rouge_core::{
     AnyView, BuildCx, Color, Container, Cursor, DelegateStyle, DragAxis, Ink, Key, MotionProp,
-    PointerEvent, StyleDelta, Styled, View, anchor, component, div, motion, on_back, overlay, show,
+    PointerEvent, StyleDelta, Styled, View, anchor, component, div, haptic, motion, on_back,
+    overlay, show,
 };
 use rouge_reactive::{Signal, effect, signal, spawn, untrack};
 use std::rc::Rc;
@@ -157,17 +158,23 @@ impl Presenter {
         });
         let settle = {
             let (full, rest) = (full.clone(), rest.clone());
-            move |projected: f32, _| {
+            move |projected: f32, velocity| {
                 let nearest = (0..count)
                     .map(|index| (Some(index), rest(index)))
                     .chain([(None, full())])
                     .min_by(|a, b| (a.1 - projected).abs().total_cmp(&(b.1 - projected).abs()));
                 if let Some((Some(index), at)) = nearest {
-                    phase.set(Phase::Open(index));
-                    Some(at)
+                    let changed = phase.set_if_changed(Phase::Open(index));
+                    let settled = y.fling_to(at, velocity, Pace::Gesture);
+                    if changed {
+                        spawn(async move {
+                            if settled.await {
+                                haptic::impact();
+                            }
+                        });
+                    }
                 } else {
                     open.set(false);
-                    None
                 }
             }
         };

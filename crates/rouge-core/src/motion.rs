@@ -4,6 +4,7 @@ use crate::handle::{Demand, Handle, Optimistic};
 use crate::prop::PropFrom;
 use crate::view::{Patch, Queue};
 use rouge_reactive::{expect_context, on_cleanup};
+use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
@@ -255,7 +256,7 @@ impl Future for Animation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct MotionMap {
     scale: f32,
     offset: f32,

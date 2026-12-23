@@ -9,9 +9,9 @@ use crate::snap::PROJECTION;
 use crate::tokens::{MotionScale, Pace};
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, Apply, BuildCx, COMPACT_WIDTH, DelegateStyle, Div, DragAxis, DragPhase, Ground, Ink,
-    Key, LayoutTransition, Motion, Prop, StyleDelta, Styled, Timing, Tween, View, anchor,
-    component, container_size, div, motion, on_back, show, switch, view,
+    AnyView, Apply, BuildCx, COMPACT_WIDTH, Chord, DelegateStyle, Div, DragAxis, DragPhase, Ground,
+    Ink, IntoChord, Key, LayoutTransition, Motion, Prop, StyleDelta, Styled, Timing, Tween, View,
+    anchor, component, container_size, div, motion, on_back, show, switch, view,
 };
 use rouge_reactive::{
     Callback, Memo, ReadSignal, Signal, effect, memo, signal, spawn, use_context,
@@ -130,7 +130,12 @@ pub fn pane_place() -> Option<Memo<PanePlace>> {
 }
 
 pub fn pane_nav(test_id: Option<String>) -> Option<AnyView> {
-    PaneNav::button(test_id.map(Prop::Static))
+    PaneNav::button(test_id.map(Prop::Static), None)
+}
+
+#[track_caller]
+pub fn pane_nav_with_shortcut(test_id: Option<String>, toggle: impl IntoChord) -> Option<AnyView> {
+    PaneNav::button(test_id.map(Prop::Static), Some(toggle.into_chord()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +159,7 @@ pub(crate) struct PaneNav {
 }
 
 impl PaneNav {
-    pub(crate) fn button(test_id: Option<Prop<String>>) -> Option<AnyView> {
+    pub(crate) fn button(test_id: Option<Prop<String>>, toggle: Option<Chord>) -> Option<AnyView> {
         let nav = use_context::<PaneNav>()?;
         let button = move |to: NavTo| {
             let (icon, name) = match to {
@@ -162,10 +167,18 @@ impl PaneNav {
                 NavTo::ShowSidebar => (IconName::PanelLeft, "Show sidebar"),
                 NavTo::HideSidebar => (IconName::PanelLeft, "Hide sidebar"),
             };
-            icon_button(icon, name.to_owned())
-                .color(Ink::Accent)
+            let control = icon_button(icon, name.to_owned())
                 .on_click(nav.action)
                 .when_some(test_id.clone(), IconButton::test_id)
+                .when_some(
+                    toggle.clone().filter(|_| to != NavTo::Back),
+                    IconButton::shortcut,
+                );
+            if to == NavTo::Back {
+                control.color(Ink::Accent)
+            } else {
+                control
+            }
         };
         Some(switch(move || nav.to.get(), move |to| to.map(&button)).into_any())
     }
@@ -491,7 +504,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     let (armed, origin) = (signal(false), signal(0.0));
     let panel = view! {
         <div absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col
-             translate_x=x contain
+             translate_x=x contain occlude_surfaces
              when=(move || settled.get(), Styled::hidden)
              on_key_down={move |event| {
                  if event.key == Key::Escape && place.get_untracked() != PanePlace::Beside && !home {

@@ -36,6 +36,8 @@ pub struct WindowOptions {
     pub(crate) decorations: Decorations,
     pub(crate) path_routing: bool,
     pub(crate) canvas: Option<String>,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) compositor_worker: Option<String>,
 }
 
 impl Default for WindowOptions {
@@ -49,6 +51,8 @@ impl Default for WindowOptions {
             decorations: Decorations::Server,
             path_routing: false,
             canvas: None,
+            #[cfg(target_arch = "wasm32")]
+            compositor_worker: None,
         }
     }
 }
@@ -86,6 +90,12 @@ impl WindowOptions {
 
     pub fn path_routing(mut self, enabled: bool) -> Self {
         self.path_routing = enabled;
+        self
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn compositor_worker(mut self, url: impl Into<String>) -> Self {
+        self.compositor_worker = Some(url.into());
         self
     }
 

@@ -126,7 +126,7 @@ fn emoji_picker_playground(controls: Controls) -> impl View {
     });
     let panel = dynamic(move || {
         let frequent = if with_frequent.get() {
-            FREQUENT.to_vec()
+            FREQUENT.map(|name| (name.to_owned(), 1)).to_vec()
         } else {
             Vec::new()
         };

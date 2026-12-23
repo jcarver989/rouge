@@ -1,3 +1,7 @@
+pub(crate) mod haptics;
+mod locale;
+pub(crate) use locale::system_locale;
+
 cfg_select! {
     target_arch = "wasm32" => {
         pub mod web;
@@ -48,9 +52,13 @@ mod touch;
 use crate::app::{App, AppError, RootFn};
 #[cfg(feature = "notifications")]
 use crate::notification::provide_system_notifier;
+use rouge_core::text::TextSystem;
 use rouge_core::{AnyView, Cursor, Menu, Styled, View, div, safe_area, window_handle};
 #[cfg(feature = "webview")]
-use rouge_webview::{SystemEngine, WebEngine, provide_web_engine};
+use rouge_webview::{
+    SystemEngine, WebEngine, provide_web_engine,
+    video::{VideoEngine, provide_video_engine},
+};
 use rouge_widgets::{menu_bar, window_chrome};
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 use std::env::var_os;
@@ -58,6 +66,7 @@ use std::env::var_os;
 use std::io::Error as IoError;
 #[cfg(all(feature = "persist", not(target_arch = "wasm32")))]
 use std::path::PathBuf;
+use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use touch::PrimaryTouch;
@@ -76,6 +85,12 @@ pub(crate) trait Platform {
     const WINDOW_MENU: bool = false;
 
     fn run(app: App, options: Self::Options) -> Result<(), AppError>;
+
+    fn long_press_timeout() -> Option<Duration> {
+        None
+    }
+
+    fn configure_text(_text: &mut TextSystem) {}
 
     fn log(message: &str) {
         eprintln!("{message}");
@@ -99,6 +114,10 @@ pub(crate) trait Platform {
             .map(|dir| dir.join(name.to_lowercase()))
             .or_else(|| Self::default_config_dir(name))
     }
+}
+
+pub fn long_press_timeout() -> Option<Duration> {
+    Current::long_press_timeout()
 }
 
 pub(crate) fn log(message: &str) {
@@ -143,9 +162,13 @@ pub(crate) fn default_menus(mut menus: Vec<Menu>) -> Vec<Menu> {
 #[cfg(feature = "webview")]
 pub(crate) fn web_engine<T>(host: T) -> impl FnOnce()
 where
-    SystemEngine<T>: WebEngine,
+    SystemEngine<T>: WebEngine + VideoEngine,
+    T: Clone,
 {
-    move || provide_web_engine(SystemEngine(host))
+    move || {
+        provide_video_engine(SystemEngine(host.clone()));
+        provide_web_engine(SystemEngine(host));
+    }
 }
 
 #[cfg(not(feature = "webview"))]

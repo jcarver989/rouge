@@ -11,6 +11,9 @@ fn canonical_markdown_round_trips_unchanged() -> TestResult {
     let rich = RichText::new();
     let cases = [
         "plain text",
+        "- [ ] todo\n- [x] done",
+        "## **Status**\n\nReady\n\n---\n\n###### Next",
+        "| A | B |\n| --- | --- |\n| **one** | two |",
         "**bold** and _italic_ and ~~strike~~ and `code`",
         "first line\nsecond line",
         "one paragraph\n\nanother",
@@ -56,6 +59,30 @@ fn whitespace_at_the_edges_of_a_mark_moves_outside_its_delimiters() -> TestResul
     let mut scene = Peer::builder(rich.document(ReplicaId::new(1), "bold text")?).build()?;
     scene.edit(|tx| tx.add_mark(0..5, Mark::new(rich.bold)))?;
     assert_eq!(rich.markdown(scene.doc()), "**bold** text");
+    Ok(())
+}
+
+#[test]
+fn shortcodes_read_as_atoms_outside_code_and_write_back_unchanged() -> TestResult {
+    let rich = RichText::new().shortcodes(|name| matches!(name, "party_parrot" | "+1" | "code"));
+    let markdown = "ship :party_parrot::+1: at 10:30 and `:code:`";
+    let doc = rich.document(ReplicaId::new(1), markdown)?;
+    assert_eq!(
+        outline(&rich, &doc),
+        [line(
+            "paragraph",
+            0,
+            "ship \u{FFFC}\u{FFFC} at 10:30 and :code:",
+            &[(25..31, "code")],
+        )]
+    );
+    let atoms = doc.atoms(0..doc.text().len_bytes());
+    let labels: Vec<&str> = atoms
+        .iter()
+        .map(|(_, atom)| rich.label(&atom.attrs))
+        .collect();
+    assert_eq!(labels, [":party_parrot:", ":+1:"]);
+    assert_eq!(rich.markdown(&doc), markdown);
     Ok(())
 }
 
@@ -121,6 +148,11 @@ fn closing_a_delimiter_outside_a_word_turns_the_markdown_into_a_mark() -> TestRe
     let rich = RichText::new();
     let cases = [
         (
+            "[docs](https://example.com)",
+            line("paragraph", 0, "docs", &[(0..4, "link")]),
+        ),
+        ("__yes__", line("paragraph", 0, "yes", &[(0..3, "bold")])),
+        (
             "say **hi** now",
             line("paragraph", 0, "say hi now", &[(4..6, "bold")]),
         ),
@@ -147,9 +179,30 @@ fn closing_a_delimiter_outside_a_word_turns_the_markdown_into_a_mark() -> TestRe
 }
 
 #[test]
+fn typed_words_expand_only_at_boundaries_and_undo_restores_the_word() -> TestResult {
+    let rich = RichText::new().word_replacement(|word| (word == ":)").then_some("🙂"));
+    let mut scene = typing(&rich)?;
+    scene.type_text(":) café:) こんにちは\u{3000}:)")?;
+    assert_eq!(scene.text(), "🙂 café:) こんにちは\u{3000}🙂");
+    scene.undo();
+    assert_eq!(scene.text(), "🙂 café:) こんにちは\u{3000}:)");
+    scene.type_text("\n```:)")?;
+    assert!(scene.text().ends_with(":)"));
+
+    for markdown in ["a b", "`a  b`", "[a  b](https://example.com)"] {
+        let doc = rich.document(ReplicaId::new(1), markdown)?;
+        let mut scene = Peer::builder(doc).caret(2).filter(rich.rules()).build()?;
+        scene.type_text(":)")?;
+        assert!(scene.text().contains(":)"), "{markdown}");
+    }
+    Ok(())
+}
+
+#[test]
 fn line_prefixes_start_blocks_and_an_empty_line_leaves_them() -> TestResult {
     let rich = RichText::new();
     let cases = [
+        ("## Title\nafter", [("h2", "Title"), ("paragraph", "after")]),
         ("- a\n\nafter", [("bullet", "a"), ("paragraph", "after")]),
         ("> q\n1. n", [("quote", "q"), ("quote", "1. n")]),
         (

@@ -1,4 +1,5 @@
 pub(crate) mod access;
+mod emoji;
 
 use parley::fontique::{
     Blob, Collection, CollectionOptions, FallbackKey, FamilyId, GenericFamily,
@@ -24,10 +25,10 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 
 pub const SUBPIXEL_BUCKETS: u8 = 4;
-pub const HINTED_BELOW_SCALE: f32 = 2.0;
 const GENERATION_LIMIT: usize = 4096;
 const WIDTHS_PER_TEXT: usize = 4;
 const SPACER: &str = "\u{2007}";
+const FILLER: &str = "x";
 
 type Segment = (Range<usize>, u16);
 type SpaceKey = (Cow<'static, str>, u32, u32, bool, &'static str);
@@ -44,6 +45,44 @@ pub struct BackgroundShape {
     pub outset: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlineImage {
+    pub data: ImageData,
+    pub size: Option<(f32, f32)>,
+    pub scale: f32,
+}
+
+impl InlineImage {
+    pub fn new(data: ImageData) -> Self {
+        Self {
+            data,
+            size: None,
+            scale: 1.0,
+        }
+    }
+
+    #[must_use]
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        self.size = Some((width, height));
+        self
+    }
+
+    fn dimensions(&self, font_size: f32) -> (f32, f32) {
+        if let Some((width, height)) = self.size {
+            return (width, height);
+        }
+        let height = font_size * self.scale;
+        let width = height * self.data.width() as f32 / self.data.height() as f32;
+        (width, height)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpanStyle {
     pub color: Option<Color>,
@@ -55,6 +94,7 @@ pub struct SpanStyle {
     pub strikethrough: Option<bool>,
     pub family: Option<Cow<'static, str>>,
     pub replacement: Option<Arc<str>>,
+    pub image: Option<InlineImage>,
 }
 
 impl SpanStyle {
@@ -68,6 +108,7 @@ impl SpanStyle {
         self.strikethrough = other.strikethrough.or(self.strikethrough);
         self.family = other.family.clone().or(self.family.take());
         self.replacement = other.replacement.clone().or(self.replacement.take());
+        self.image = other.image.clone().or(self.image.take());
     }
 }
 
@@ -132,6 +173,9 @@ pub enum TextAlign {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
+    pub emoji: emoji::Sequence,
+    #[cfg(target_arch = "wasm32")]
+    pub symbol: Option<char>,
     pub font_id: u64,
     pub font_index: u32,
     pub glyph_id: u32,
@@ -142,6 +186,8 @@ pub struct GlyphKey {
 }
 
 pub struct PositionedGlyph<'a> {
+    hinting: bool,
+    emoji: emoji::Glyph,
     pub glyph_id: u32,
     pub x: f32,
     pub y: f32,
@@ -163,12 +209,15 @@ impl PositionedGlyph<'_> {
         let px = snapped.floor();
         let subpixel = ((snapped - px) * buckets).round() as u8 % SUBPIXEL_BUCKETS;
         let key = GlyphKey {
+            emoji: emoji::key(&self.emoji),
+            #[cfg(target_arch = "wasm32")]
+            symbol: self.emoji.symbol,
             font_id: self.font.data.id(),
             font_index: self.font.index,
             glyph_id: self.glyph_id,
             size_bits: (self.font_size * scale).to_bits(),
             subpixel,
-            hinted: scale < HINTED_BELOW_SCALE,
+            hinted: self.hinting && scale <= 1.0,
             variation: self.variation,
         };
         (key, px as i32, y.round() as i32)
@@ -275,6 +324,7 @@ impl From<BoundingBox> for TextRect {
 
 #[derive(Clone)]
 pub struct TextLayout {
+    hinting: bool,
     shaped: Rc<Shaped>,
     paints: Rc<[SpanStyle]>,
     strikethrough: bool,
@@ -282,6 +332,7 @@ pub struct TextLayout {
 
 #[derive(Clone)]
 struct Shaped {
+    emoji: emoji::Ranges,
     layout: Layout<u16>,
     width: Option<f32>,
     fits_from: Option<f32>,
@@ -291,10 +342,19 @@ struct Shaped {
     wrap: TextWrap,
     ellipsis: Option<Rc<Ellipsis>>,
     labels: Rc<[Label]>,
+    images: Rc<[InlineSlot]>,
     cuts: Vec<Option<Cut>>,
 }
 
+struct InlineSlot {
+    range: Range<usize>,
+    class: u16,
+    width: f32,
+    height: f32,
+}
+
 struct Label {
+    emoji: emoji::Ranges,
     index: usize,
     layout: Layout<u16>,
     baseline: f32,
@@ -611,13 +671,13 @@ impl TextLayout {
         for (index, line) in self.shaped.layout.lines().enumerate() {
             let cut = self.cut(index);
             let shown = cut.map_or(usize::MAX, |cut| cut.glyphs);
-            self.for_each_glyph_in(&line, shown, (0.0, 0.0), &mut f);
+            self.for_each_glyph_in(&line, shown, (0.0, 0.0), &self.shaped.emoji, &mut f);
             if let (Some(cut), Some(ellipsis)) = (cut, &self.shaped.ellipsis)
                 && cut.end > cut.x
                 && let Some(mark) = ellipsis.layout.lines().next()
             {
                 let offset = (cut.x, line.metrics().baseline - ellipsis.baseline);
-                self.for_each_glyph_in(&mark, usize::MAX, offset, &mut f);
+                self.for_each_glyph_in(&mark, usize::MAX, offset, &Default::default(), &mut f);
             }
             for label in self.shaped.labels.iter() {
                 let Some((x, baseline)) = cluster_at(&line, label.index) else {
@@ -627,7 +687,45 @@ impl TextLayout {
                     && let Some(shown) = label.layout.lines().next()
                 {
                     let offset = (x, baseline - label.baseline);
-                    self.for_each_glyph_in(&shown, usize::MAX, offset, &mut f);
+                    self.for_each_glyph_in(&shown, usize::MAX, offset, &label.emoji, &mut f);
+                }
+            }
+        }
+    }
+
+    pub fn for_each_image(&self, mut f: impl FnMut(TextRect, &ImageData)) {
+        self.for_each_image_span(|_, rect, data| f(rect, data));
+    }
+
+    pub(crate) fn for_each_image_span(
+        &self,
+        mut f: impl FnMut(Range<usize>, TextRect, &ImageData),
+    ) {
+        if self.shaped.images.is_empty() {
+            return;
+        }
+        for (index, line) in self.shaped.layout.lines().enumerate() {
+            let cut = self.cut(index);
+            let metrics = line.metrics();
+            let center_y = metrics.block_min_coord.midpoint(metrics.block_max_coord);
+            for slot in self.shaped.images.iter() {
+                let Some((x, _)) = cluster_at(&line, slot.range.start) else {
+                    continue;
+                };
+                let Some(image) = &self.paint(slot.class).image else {
+                    continue;
+                };
+                if cut.is_none_or(|cut| x + slot.width <= cut.x) {
+                    f(
+                        slot.range.clone(),
+                        TextRect {
+                            x,
+                            y: center_y - slot.height / 2.0,
+                            width: slot.width,
+                            height: slot.height,
+                        },
+                        &image.data,
+                    );
                 }
             }
         }
@@ -638,8 +736,10 @@ impl TextLayout {
         line: &Line<'_, u16>,
         mut limit: usize,
         offset: (f32, f32),
+        sequences: &emoji::Ranges,
         f: &mut impl FnMut(PositionedGlyph<'_>),
     ) {
+        let mut next_emoji = emoji::glyphs(line, sequences);
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                 continue;
@@ -653,7 +753,9 @@ impl TextLayout {
                     return;
                 }
                 limit -= 1;
-                f(PositionedGlyph {
+                let positioned = PositionedGlyph {
+                    hinting: self.hinting,
+                    emoji: next_emoji(glyph.advance),
                     glyph_id: glyph.id,
                     x: offset.0 + glyph.x,
                     y: offset.1 + glyph.y,
@@ -664,7 +766,10 @@ impl TextLayout {
                     variation,
                     embolden: synthesis.embolden(),
                     skew: synthesis.skew(),
-                });
+                };
+                if style.image.is_none() {
+                    f(positioned);
+                }
             }
         }
     }
@@ -748,6 +853,8 @@ impl From<Cow<'static, [u8]>> for Font {
 }
 
 pub struct TextSystem {
+    hinting: bool,
+    canvas_renderer: emoji::Renderer,
     fonts: FontContext,
     registered: FxHashMap<(u64, usize), Vec<FamilyId>>,
     layouts: LayoutContext<u16>,
@@ -796,6 +903,8 @@ impl TextSystem {
             system_fonts,
         };
         TextSystem {
+            hinting: !cfg!(target_os = "macos"),
+            canvas_renderer: Default::default(),
             fonts: FontContext {
                 collection: Collection::new(options),
                 source_cache: SourceCache::default(),
@@ -808,6 +917,10 @@ impl TextSystem {
             plain: Rc::new([SpanStyle::default()]),
             stats: TextStats::default(),
         }
+    }
+
+    pub fn set_hinting(&mut self, enabled: bool) {
+        self.hinting = enabled;
     }
 
     pub fn stats(&self) -> TextStats {
@@ -872,6 +985,7 @@ impl TextSystem {
                 request.palette
             };
             return TextLayout {
+                hinting: self.hinting,
                 shaped,
                 paints,
                 strikethrough: style.strikethrough,
@@ -884,6 +998,7 @@ impl TextSystem {
         let paints = request.palette.clone();
         self.cache.insert(hash, request.into_entry(shaped.clone()));
         TextLayout {
+            hinting: self.hinting,
             shaped,
             paints,
             strikethrough: style.strikethrough,
@@ -898,20 +1013,8 @@ impl TextSystem {
             palette,
         } = request;
         let tabbed = text.contains('\t');
-        let atoms: Vec<(usize, u16, Arc<str>)> = text
-            .match_indices(ATOM_CHAR)
-            .filter_map(|(index, _)| {
-                let class = segment_at(segments, index);
-                let label = palette[usize::from(class)].replacement.clone()?;
-                Some((index, class, label))
-            })
-            .collect();
-        let source = if tabbed || !atoms.is_empty() {
-            let mut source = text.replace('\t', " ");
-            for (index, ..) in &atoms {
-                source.replace_range(*index..index + SPACER.len(), SPACER);
-            }
-            Cow::Owned(source)
+        let mut source = if tabbed {
+            Cow::Owned(text.replace('\t', " "))
         } else {
             Cow::Borrowed(*text)
         };
@@ -923,19 +1026,52 @@ impl TextSystem {
         } else {
             Vec::new()
         };
-        let mut labels = Vec::with_capacity(atoms.len());
-        for (index, class, label) in atoms {
-            let mut layout = self.build(&label, style, &[(0..label.len(), class)], palette, &[]);
+        let mut labels = Vec::new();
+        for (index, _) in text.match_indices(ATOM_CHAR) {
+            let class = segment_at(segments, index);
+            let span = &palette[usize::from(class)];
+            let Some(label) = span.replacement.as_ref().filter(|_| span.image.is_none()) else {
+                continue;
+            };
+            source
+                .to_mut()
+                .replace_range(index..index + SPACER.len(), SPACER);
+            let (mut layout, emoji) =
+                self.build(label, style, &[(0..label.len(), class)], palette, &[]);
             layout.break_all_lines(None);
-            let spacer = self.measure(SPACER, style, &palette[usize::from(class)]);
+            let spacer = self.measure(SPACER, style, span);
             stops.push((index..index + SPACER.len(), layout.width() - spacer));
             labels.push(Label {
+                emoji,
                 index,
                 baseline: layout.first_baseline().unwrap_or_default(),
                 layout,
             });
         }
-        let mut layout = self.build(&source, style, segments, palette, &stops);
+        let mut images = Vec::new();
+        for (range, class) in segments {
+            let span = &palette[usize::from(*class)];
+            let Some(image) = &span.image else {
+                continue;
+            };
+            let (width, height) = image.dimensions(style.size);
+            source
+                .to_mut()
+                .replace_range(range.clone(), &FILLER.repeat(range.len()));
+            let filler = self.measure(FILLER, style, span);
+            let next = range.start + 1;
+            stops.push((range.start..next, width - filler));
+            if next < range.end {
+                stops.push((next..range.end, -filler));
+            }
+            images.push(InlineSlot {
+                range: range.clone(),
+                class: *class,
+                width,
+                height,
+            });
+        }
+        let (mut layout, emoji) = self.build(&source, style, segments, palette, &stops);
         let indent = match style.wrap_indent {
             WrapIndent::Leading { extra_columns } if style.wrap == TextWrap::Wrap => {
                 layout.break_all_lines(None);
@@ -953,6 +1089,7 @@ impl TextSystem {
         let fits_from = same_at_any_fit.then(|| layout.calculate_content_widths().max);
         let ellipsis = (style.wrap == TextWrap::Truncate).then(|| Rc::new(self.ellipsis(style)));
         Shaped {
+            emoji,
             layout,
             width: None,
             fits_from,
@@ -962,12 +1099,13 @@ impl TextSystem {
             wrap: style.wrap,
             ellipsis,
             labels: labels.into(),
+            images: images.into(),
             cuts: Vec::new(),
         }
     }
 
     fn ellipsis(&mut self, style: &TextStyle) -> Ellipsis {
-        let mut layout = self.build("…", style, &[], &[], &[]);
+        let (mut layout, _) = self.build("…", style, &[], &[], &[]);
         layout.break_all_lines(None);
         Ellipsis {
             baseline: layout.first_baseline().unwrap_or_default(),
@@ -994,7 +1132,7 @@ impl TextSystem {
             align: TextAlign::Start,
             ..*style
         };
-        let mut layout = self.build(text, &plain, &[], &[], &[]);
+        let (mut layout, _) = self.build(text, &plain, &[], &[], &[]);
         layout.break_all_lines(None);
         let width = layout.width();
         self.spaces.insert(key, width);
@@ -1008,6 +1146,33 @@ impl TextSystem {
         segments: &[Segment],
         palette: &[SpanStyle],
         stops: &[(Range<usize>, f32)],
+    ) -> (Layout<u16>, emoji::Ranges) {
+        let emoji = emoji::ranges(self, text);
+        let layout = self.build_layout(text, style, segments, palette, stops, &emoji);
+        let ranges = emoji::retain(&emoji);
+        #[cfg(target_arch = "wasm32")]
+        let (layout, ranges) = {
+            let (mut layout, mut ranges) = (layout, ranges);
+            let mut spacing = self
+                .canvas_renderer
+                .symbol_spacing(text, &mut layout, &mut ranges);
+            if !spacing.is_empty() {
+                spacing.extend_from_slice(stops);
+                layout = self.build_layout(text, style, segments, palette, &spacing, &emoji);
+            }
+            (layout, ranges)
+        };
+        (layout, ranges)
+    }
+
+    fn build_layout(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        segments: &[Segment],
+        palette: &[SpanStyle],
+        stops: &[(Range<usize>, f32)],
+        emoji: &[(Range<usize>, &'static str)],
     ) -> Layout<u16> {
         let mut builder = self
             .layouts
@@ -1050,6 +1215,7 @@ impl TextSystem {
             }
             builder.push(StyleProperty::Brush(*class), range.clone());
         }
+        emoji::apply(&mut builder, emoji);
         for (range, spacing) in stops {
             builder.push(StyleProperty::LetterSpacing(*spacing), range.clone());
         }
@@ -1058,6 +1224,9 @@ impl TextSystem {
 
     pub fn rasterize(&mut self, glyph: &PositionedGlyph<'_>, key: &GlyphKey) -> Option<GlyphImage> {
         self.stats.glyphs_rasterized += 1;
+        if let Some(image) = emoji::rasterize(&self.canvas_renderer, glyph, key) {
+            return Some(image);
+        }
         let font = FontRef::from_index(glyph.font.data.as_ref(), glyph.font.index as usize)?;
         let coords = glyph
             .run
@@ -1234,13 +1403,40 @@ fn shape_of(style: &TextStyle) -> (&str, [u32; 3], bool, TextAlign, TextWrap, Wr
     )
 }
 
-fn font_of(span: &SpanStyle) -> (Option<u32>, Option<bool>, Option<&str>, Option<&str>) {
-    (
-        span.weight.map(f32::to_bits),
-        span.italic,
-        span.family.as_deref(),
-        span.replacement.as_deref(),
-    )
+#[derive(PartialEq, Eq, Hash)]
+struct ImageShape {
+    size: Option<(u32, u32)>,
+    scale: u32,
+    width: u32,
+    height: u32,
+}
+
+fn image_shape(image: &InlineImage) -> ImageShape {
+    ImageShape {
+        size: image.size.map(|(w, h)| (w.to_bits(), h.to_bits())),
+        scale: image.scale.to_bits(),
+        width: image.data.width(),
+        height: image.data.height(),
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct FontShape<'a> {
+    weight: Option<u32>,
+    italic: Option<bool>,
+    family: Option<&'a str>,
+    replacement: Option<&'a str>,
+    image: Option<ImageShape>,
+}
+
+fn font_of(span: &SpanStyle) -> FontShape<'_> {
+    FontShape {
+        weight: span.weight.map(f32::to_bits),
+        italic: span.italic,
+        family: span.family.as_deref(),
+        replacement: span.replacement.as_deref(),
+        image: span.image.as_ref().map(image_shape),
+    }
 }
 
 fn cluster_at(line: &Line<'_, u16>, index: usize) -> Option<(f32, f32)> {
@@ -1303,7 +1499,11 @@ fn classify(text: &str, spans: &[(Range<usize>, SpanStyle)]) -> (Vec<Segment>, V
             palette.len() - 1
         }) as u16;
         match segments.last_mut() {
-            Some((last, previous)) if *previous == class && last.end == range.start => {
+            Some((last, previous))
+                if *previous == class
+                    && last.end == range.start
+                    && palette[usize::from(class)].image.is_none() =>
+            {
                 last.end = range.end;
             }
             _ if class != 0 => segments.push((range, class)),

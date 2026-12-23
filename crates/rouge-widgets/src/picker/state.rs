@@ -19,7 +19,7 @@ impl PickerRow {
 pub(super) struct PickerState {
     options: Vec<PickerItem>,
     groups: Vec<Option<usize>>,
-    filtered: bool,
+    pub(super) filtered: bool,
     limit: Option<usize>,
     query: String,
     matches: Vec<usize>,

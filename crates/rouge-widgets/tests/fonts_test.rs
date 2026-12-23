@@ -5,38 +5,56 @@ use rouge_core::text::{SpanStyle, TextLayout, TextStyle, TextSystem};
 use rouge_core::{Styled, div, text};
 use rouge_theme::UiPalette;
 #[cfg(feature = "emoji-font")]
-use rouge_widgets::CODE_FONT;
-#[cfg(feature = "emoji-font")]
 use rouge_widgets::testing::component_test;
-use rouge_widgets::{UI_FONT, bundled_fonts};
+use rouge_widgets::{CODE_FONT, UI_FONT, bundled_fonts};
 use std::fs::read;
 
-#[test]
-fn bundled_fonts_make_inter_the_default_family() {
-    let mut system = TextSystem::with_system_fonts(false);
+fn text_system(system_fonts: bool) -> TextSystem {
+    let mut system = TextSystem::with_system_fonts(system_fonts);
     for font in bundled_fonts() {
         system.add_font(font);
     }
-    let fallback = system.layout("Rouge", &TextStyle::default(), None);
-    let inter = system.layout("Rouge", &family(UI_FONT), None);
-    assert_eq!(glyphs(&fallback), glyphs(&inter));
-    assert!(glyphs(&inter).iter().all(|(id, _)| *id != 0));
+    system
 }
 
 #[test]
-fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
-    let mut system = TextSystem::with_system_fonts(false);
-    for font in bundled_fonts() {
-        system.add_font(font);
+fn bundled_fonts_make_lato_the_default_family() {
+    let mut system = text_system(false);
+    let lato = system.layout("Rouge", &family("Lato"), None);
+    assert!(glyphs(&lato).iter().all(|(id, _)| *id != 0));
+    for style in [TextStyle::default(), family(UI_FONT)] {
+        assert_eq!(glyphs(&system.layout("Rouge", &style, None)), glyphs(&lato));
+        let shortcuts = glyphs(&system.layout("⌘⌥⇧⌃", &style, None));
+        assert_eq!(shortcuts.len(), 4);
+        assert!(shortcuts.iter().all(|(id, _)| *id != 0));
     }
+}
+
+#[test]
+fn code_arrowheads_render_with_and_without_system_fonts() {
+    for system_fonts in [false, true] {
+        let mut system = text_system(system_fonts);
+        let arrows = glyphs(&system.layout("▲▶▼◀", &family(CODE_FONT), None));
+        assert_eq!(arrows.len(), 4);
+        assert!(arrows.iter().all(|(id, _)| *id != 0));
+    }
+}
+
+#[test]
+fn spans_use_the_lato_face_for_their_weight_and_style() -> TestResult {
+    let mut system = text_system(false);
     for (weight, face) in [
+        (400.0, "Regular"),
+        (500.0, "Medium"),
+        (600.0, "SemiBold"),
+        (700.0, "Bold"),
         (400.0, "Italic"),
         (500.0, "MediumItalic"),
         (600.0, "SemiBoldItalic"),
         (700.0, "BoldItalic"),
     ] {
         let bytes = read(format!(
-            "{}/assets/fonts/inter/Inter-{face}.ttf",
+            "{}/assets/fonts/lato/Lato-{face}.ttf",
             env!("CARGO_MANIFEST_DIR")
         ))?;
         let style = TextStyle {
@@ -44,7 +62,7 @@ fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
                 0..5,
                 SpanStyle {
                     weight: Some(weight),
-                    italic: Some(true),
+                    italic: Some(face.ends_with("Italic")),
                     ..SpanStyle::default()
                 },
             )],
@@ -55,6 +73,23 @@ fn italic_spans_use_the_inter_italic_face_for_their_weight() -> TestResult {
         layout.for_each_glyph(|glyph| fonts.push(glyph.font.data.as_ref() == bytes));
         assert_eq!(fonts, [true; 5], "{face}");
     }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[rouge_core::test]
+fn emoji_presentation_prefers_apple_colour_over_a_text_glyph() -> TestResult {
+    let mut ui = TestUiBuilder::default()
+        .system_fonts(true)
+        .fonts(bundled_fonts())
+        .palette(UiPalette::default())
+        .build(|| {
+            div()
+                .child(text("☀").text_size(32.0).test_id("symbol"))
+                .child(text("☀️").text_size(32.0).test_id("emoji"))
+        });
+    assert!(!colourful(&ui.render_of("symbol")?.pixels));
+    assert!(colourful(&ui.render_of("emoji")?.pixels));
     Ok(())
 }
 

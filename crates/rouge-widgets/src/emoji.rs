@@ -1,70 +1,175 @@
+pub(crate) mod search;
+
+use self::search::EmojiSearch;
+
 use crate::components::{ControlSize, icon_button, muted_text};
 use crate::icon::IconName;
-use crate::picker::fuzzy_filter;
+use crate::picker::PickerItem;
 use crate::progress::separator;
 use crate::search_field::search_field;
 use crate::tokens::{CARD_WIDTH, GROUP_HEIGHT, ICON_SIZE_LARGE, Radius, Space, UNIT};
 use crate::typography::UiStyles;
 use crate::util::TestId;
-use emojis::{Emoji, Group};
+use emojis::{Emoji, EmojiVersion, Group};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, Color, Div, Fill, FocusPolicy, Ground, Ink, Key, KeyEvent, Point, Prop, Styled, View,
-    VirtualListHandle, VirtualSource, component, div, dynamic, px, show, text, view, virtual_list,
-    virtual_list_handle,
+    AnyView, Apply, Color, Div, Fill, FocusPolicy, Ground, ImageSource, Ink, Key, KeyEvent, Point,
+    Prop, Styled, View, VirtualListHandle, VirtualSource, component, div, dynamic, px, show, text,
+    view, virtual_list, virtual_list_handle,
 };
-use rouge_reactive::{
-    Callback, Memo, ReadSignal, Selector, Signal, effect, memo, selector, signal, untrack,
-};
+use rouge_reactive::{Callback, Memo, Selector, Signal, effect, memo, selector, signal, untrack};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::rc::Rc;
+
+pub(crate) fn supported(emoji: &Emoji) -> bool {
+    emoji.emoji_version() <= EmojiVersion::new(17, 0)
+}
+
+/// An emoji that an application adds to the standard ones. Picking it gives `:name:`. A cell reads `image` when it
+/// shows, so an application can load the image then.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct CustomEmoji {
+    pub id: String,
+    pub name: String,
+    pub image: Memo<Option<ImageSource>>,
+}
+
+#[derive(Clone, PartialEq, Hash)]
+pub(crate) enum Entry {
+    Standard(&'static Emoji),
+    Custom(CustomEmoji),
+}
+
+impl Entry {
+    fn value(&self) -> String {
+        match self {
+            Self::Standard(emoji) => emoji.as_str().to_owned(),
+            Self::Custom(emoji) => format!(":{}:", emoji.name),
+        }
+    }
+
+    fn code(&self) -> &str {
+        match self {
+            Self::Standard(emoji) => emoji.shortcode().unwrap_or_else(|| emoji.name()),
+            Self::Custom(emoji) => &emoji.name,
+        }
+    }
+
+    pub(crate) fn completion(self) -> PickerItem {
+        let item = PickerItem::new(self.value(), format!(":{}:", self.code()));
+        match self {
+            Self::Standard(emoji) => item.prefix(emoji.as_str()),
+            Self::Custom(emoji) => item.picture(emoji.image),
+        }
+    }
+
+    fn face(&self, size: f32) -> AnyView {
+        match self {
+            Self::Standard(emoji) => glyph(emoji.as_str(), size),
+            Self::Custom(emoji) => {
+                let CustomEmoji { name, image, .. } = emoji.clone();
+                dynamic(move || custom_emoji_face(&name, image.get(), size)).into_any()
+            }
+        }
+    }
+}
+
+fn glyph(emoji: &str, size: f32) -> AnyView {
+    text(emoji.to_owned())
+        .text_size(size)
+        .line_height(1.0)
+        .no_wrap()
+        .into_any()
+}
+
+/// The image of a custom emoji, or `:name:` while it has none.
+pub fn custom_emoji_face(name: &str, image: Option<ImageSource>, size: f32) -> AnyView {
+    match image {
+        Some(source) => rouge_core::image(source).size(size).into_any(),
+        None => text(format!(":{name}:"))
+            .small()
+            .no_wrap()
+            .max_w(px(size * 6.0))
+            .overflow_hidden()
+            .into_any(),
+    }
+}
 
 #[component]
 pub fn emoji_picker(
     #[prop(into)] on_pick: Callback<(String,)>,
-    #[prop(default)] frequent: Vec<&'static str>,
+    #[prop(default)] frequent: Vec<(String, u32)>,
+    custom: Option<Memo<Vec<CustomEmoji>>>,
+    #[prop(default)] shortcodes_only: bool,
+    footer: Option<AnyView>,
     #[prop(into)] test_id: Option<String>,
 ) -> Div {
     let id = test_id.map(Prop::Static);
-    let frequent: Vec<_> = frequent
-        .into_iter()
-        .filter_map(emojis::get_by_shortcode)
-        .collect();
-    let sections: Rc<[_]> = (!frequent.is_empty())
-        .then_some(("Frequently used", IconName::Timer, frequent))
-        .into_iter()
-        .chain(Group::iter().map(|group| {
-            let (name, icon) = heading(group);
-            (name, icon, group.emojis().collect())
-        }))
-        .collect();
-    let everything: Rc<[_]> = emojis::iter()
-        .map(|emoji| {
-            let codes: Vec<_> = emoji.shortcodes().collect();
-            (emoji, format!("{} {}", codes.join(" "), emoji.name()))
-        })
-        .collect();
-    let (query, category, highlighted) = (signal(String::new()), signal(0usize), signal(0usize));
-    let searching = move || !query.with(|query| query.trim().is_empty());
-    let shown = {
-        let sections = sections.clone();
-        memo(move || {
-            if !searching() {
-                let (name, _, emoji) = &sections[category.get().min(sections.len() - 1)];
-                return (*name, emoji.clone());
-            }
-            let mut matches = Vec::new();
-            let keys = everything.iter().map(|(_, key)| key);
-            query.with(|query| fuzzy_filter(query, keys, &mut matches));
-            let found = matches.into_iter().take(MAX_RESULTS);
-            ("Results", found.map(|index| everything[index].0).collect())
-        })
+    let width = if custom.is_some() {
+        CARD_WIDTH + Space::X2.px()
+    } else {
+        CARD_WIDTH
     };
+    let available =
+        move |emoji: &&Emoji| supported(emoji) && (!shortcodes_only || emoji.shortcode().is_some());
+    let added = custom.unwrap_or_else(|| memo(Vec::new));
+    let history = frequent.clone();
+    let favorites = memo(move || {
+        added.with(|custom| {
+            let resolve = |(id, _): &(String, u32)| {
+                if let Some(emoji) = emojis::get(id).filter(available) {
+                    return Some(Entry::Standard(emoji));
+                }
+                custom
+                    .iter()
+                    .find(|e| &e.id == id)
+                    .cloned()
+                    .map(Entry::Custom)
+            };
+            history
+                .iter()
+                .filter_map(resolve)
+                .take(COLUMNS * 3)
+                .collect::<Vec<_>>()
+        })
+    });
+    let mut sections = Vec::new();
+    if !favorites.with_untracked(Vec::is_empty) {
+        sections.push((("Frequently used", IconName::Timer), favorites));
+    }
+    for group in Group::iter() {
+        let entries = move || {
+            group
+                .emojis()
+                .filter(available)
+                .map(Entry::Standard)
+                .collect()
+        };
+        sections.push((heading(group), memo(entries)));
+    }
+    if custom.is_some() {
+        let entries = move || added.get().into_iter().map(Entry::Custom).collect();
+        sections.push(((CUSTOM, IconName::Image), memo(entries)));
+    }
+    let query = signal(String::new());
+    let category = signal(sections[0]);
+    let highlighted = signal(0usize);
+    let term = memo(move || query.with(|query| search::normalize(query)));
+    let searching = move || !term.with(String::is_empty);
+    let search = EmojiSearch::new(emojis::iter().filter(available));
+    let shown = memo(move || {
+        let term = term.get();
+        if term.is_empty() {
+            let ((name, _), entries) = category.get();
+            return (name, entries.get());
+        }
+        let matches = added.with(|custom| search.find(&term, custom, &frequent));
+        ("Results", matches)
+    });
     effect(move || {
         query.with(|_| ());
         highlighted.set(0);
     });
-    let current = memo(move || shown.with(|(_, emoji)| emoji.get(highlighted.get()).copied()));
+    let current = memo(move || shown.with(|(_, emoji)| emoji.get(highlighted.get()).cloned()));
     let grid = Grid {
         shown,
         highlighted,
@@ -72,58 +177,53 @@ pub fn emoji_picker(
         scroll: virtual_list_handle(),
         on_pick,
     };
-    let keys = move |key: &Key| grid.step(key, searching());
-    let active = selector(move || (!searching()).then(|| category.get()));
-    let tabs = sections.iter().enumerate().map(|(index, (name, icon, _))| {
-        icon_button(*icon, (*name).to_owned())
+    let keys = move |event: &KeyEvent| grid.step(event, searching());
+    let active = selector(move || (!searching()).then(|| category.get().1));
+    let tabs = sections.into_iter().map(|section| {
+        let ((name, icon), _) = section;
+        icon_button(icon, name.to_owned())
             .control_size(ControlSize::Small)
-            .selected(active.is(Some(index)))
+            .selected(active.is(Some(section.1)))
             .focus_policy(FocusPolicy::None)
             .on_click(move || {
                 query.set(String::new());
-                category.set(index);
-                grid.reset();
+                category.set(section);
+                highlighted.set(0);
+                grid.scroll.scroll_to(Point::ZERO);
             })
     });
     let preview = dynamic(move || {
         current.get().map(|emoji| {
             view! {
-                <div flex items_center gap=Space::X2 h=GROUP_HEIGHT>
-                    <text text_size=PREVIEW_EMOJI line_height=1.0 no_wrap>{emoji.as_str()}</text>
-                    <text small secondary no_wrap>{format!(":{}:", code(emoji))}</text>
+                <div flex items_center gap=Space::X2 h=GROUP_HEIGHT min_w=0.0 overflow_hidden>
+                    {emoji.face(PREVIEW_EMOJI)}
+                    <text small secondary no_wrap>{format!(":{}:", emoji.code())}</text>
                 </div>
             }
         })
     });
     view! {
-        <div flex col gap=Space::X2 w=CARD_WIDTH p=Space::X3 test_id?=id.clone()
-             on_key_down={move |event| {
-                 if keys(&event.key) {
-                     event.stop_propagation();
-                 }
-             }}>
-            <search_field value=query placeholder="Search emoji" test_id?={id.part("search")}
-                 on_key_down={move |event: &KeyEvent| {
-                     if keys(&event.key) {
-                         event.stop_propagation();
-                     }
-                 }}
-                 on_submit={move |_: String| {
+        <div flex col gap=Space::X2 w=width p=Space::X3 test_id?=id.clone() on_key_down=keys>
+            <search_field value=query autofocus placeholder="Search emoji" test_id?={id.part("search")}
+                 on_key_down=keys on_submit={move |_: String| {
                      if let Some(emoji) = current.get_untracked() {
-                         grid.pick(emoji);
+                         grid.on_pick.call(emoji.value());
                      }
                  }}/>
-            <div flex justify_between w=GRID_WIDTH>{..tabs}</div>
+            <div flex justify_between>{..tabs}</div>
             {emoji_grid(grid, id)}
             {separator().border_color(Ink::BorderSubtle)}
-            {preview}
+            <div flex items_center justify_between gap=Space::X1>
+                {preview}
+                {footer}
+            </div>
         </div>
     }
 }
 
 #[derive(Clone, Copy)]
 struct Grid {
-    shown: Memo<(&'static str, Vec<&'static Emoji>)>,
+    shown: Memo<(&'static str, Vec<Entry>)>,
     highlighted: Signal<usize>,
     selected: Selector<usize>,
     scroll: VirtualListHandle,
@@ -131,68 +231,44 @@ struct Grid {
 }
 
 impl Grid {
-    fn rows(self) -> usize {
-        self.shown.with(|(_, emoji)| emoji.len().div_ceil(COLUMNS))
-    }
-
-    fn row(self, row: usize) -> Vec<&'static Emoji> {
-        self.shown.with(|(_, emoji)| row_of(emoji, row).to_vec())
+    fn with_row<T>(self, row: usize, f: impl FnOnce(&[Entry]) -> T) -> T {
+        self.shown
+            .with(|(_, items)| f(items.chunks(COLUMNS).nth(row).unwrap_or_default()))
     }
 
     fn row_revision(self, row: usize) -> u64 {
         let mut hasher = DefaultHasher::new();
-        for emoji in self.row(row) {
-            emoji.as_str().hash(&mut hasher);
-        }
+        self.with_row(row, |items| items.hash(&mut hasher));
         hasher.finish()
     }
 
-    fn step(self, key: &Key, searching: bool) -> bool {
+    fn step(self, event: &KeyEvent, searching: bool) {
         let Some(last) = self.shown.with(|(_, emoji)| emoji.len().checked_sub(1)) else {
-            return false;
+            return;
         };
         let at = self.highlighted.get_untracked().min(last);
-        let Some(next) = next_highlight(key, at, last, searching) else {
-            return false;
+        let next = match event.key {
+            Key::ArrowDown => (at + COLUMNS).min(last),
+            Key::ArrowUp => at.saturating_sub(COLUMNS),
+            Key::ArrowRight if !searching => (at + 1).min(last),
+            Key::ArrowLeft if !searching => at.saturating_sub(1),
+            _ => return,
         };
         self.highlighted.set(next);
         self.scroll.reveal_row(next / COLUMNS, 0.0);
-        true
+        event.stop_propagation();
     }
-
-    fn reset(self) {
-        self.highlighted.set(0);
-        self.scroll.scroll_to(Point::ZERO);
-    }
-
-    fn pick(self, emoji: &Emoji) {
-        self.on_pick.call(emoji.as_str().to_owned());
-    }
-}
-
-fn next_highlight(key: &Key, at: usize, last: usize, searching: bool) -> Option<usize> {
-    match key {
-        Key::ArrowDown => Some((at + COLUMNS).min(last)),
-        Key::ArrowUp => Some(at.saturating_sub(COLUMNS)),
-        Key::ArrowRight if !searching => Some((at + 1).min(last)),
-        Key::ArrowLeft if !searching => Some(at.saturating_sub(1)),
-        _ => None,
-    }
-}
-
-fn row_of<'a>(emoji: &'a [&'static Emoji], row: usize) -> &'a [&'static Emoji] {
-    let start = (row * COLUMNS).min(emoji.len());
-    &emoji[start..(start + COLUMNS).min(emoji.len())]
 }
 
 fn emoji_grid(grid: Grid, test_id: Option<Prop<String>>) -> impl View {
+    let rows = move || grid.shown.with(|(_, items)| items.len().div_ceil(COLUMNS));
     let name = move || grid.shown.with(|(name, _)| *name);
     view! {
         <div flex col gap=Space::X1>
-            <show when={move || grid.rows() > 0} otherwise=no_results>
+            <show when={move || rows() > 0} otherwise={move || no_results(name())}>
                 <text caption muted>{name}</text>
             </show>
-            <virtual_list rows={(move || grid.rows()).revised(move |row| grid.row_revision(row))}
+            <virtual_list rows={rows.revised(move |row| grid.row_revision(row))}
                  row_height=CELL let:row handle=grid.scroll overscan=OVERSCAN
                  w=GRID_WIDTH max_h=px(GRID_HEIGHT)>
                 {grid_row(grid, row, test_id.clone())}
@@ -201,44 +277,42 @@ fn emoji_grid(grid: Grid, test_id: Option<Prop<String>>) -> impl View {
     }
 }
 
-fn no_results() -> Div {
-    view! { <div p=Space::X2><muted_text>"No emoji found"</muted_text></div> }
+fn no_results(category: &str) -> Div {
+    let message = if category == CUSTOM {
+        "No custom emoji yet"
+    } else {
+        "No emoji found"
+    };
+    view! { <div p=Space::X2><muted_text>{message}</muted_text></div> }
 }
 
 fn grid_row(grid: Grid, row: usize, test_id: Option<Prop<String>>) -> Div {
-    let cells = untrack(|| grid.row(row))
+    let cells = untrack(|| grid.with_row(row, <[Entry]>::to_vec))
         .into_iter()
         .enumerate()
         .map(|(column, emoji)| {
-            grid_cell(grid, row * COLUMNS + column, emoji)
-                .when_some(test_id.part(code(emoji)), Div::test_id)
+            let id = test_id.part(emoji.code());
+            grid_cell(grid, row * COLUMNS + column, emoji).when_some(id, Div::test_id)
         });
     view! { <div flex w=GRID_WIDTH h=CELL>{..cells}</div> }
 }
 
-fn grid_cell(grid: Grid, position: usize, emoji: &'static Emoji) -> Div {
-    cell(emoji, grid.selected.is(position))
-        .on_hover(move |inside| {
-            if inside {
-                grid.highlighted.set(position);
-            }
-        })
-        .on_activate(move || grid.pick(emoji))
-}
-
-pub(crate) fn code(emoji: &Emoji) -> &str {
-    emoji.shortcode().unwrap_or(emoji.name())
-}
-
-fn cell(emoji: &'static Emoji, highlighted: ReadSignal<bool>) -> Div {
+fn grid_cell(grid: Grid, position: usize, emoji: Entry) -> Div {
+    let highlighted = grid.selected.is(position);
     view! {
         <div flex flex_none items_center justify_center size=CELL rounded=Radius::Inner
              border=1.0 border_color=Color::TRANSPARENT role=AccessRole::Button
-             access_label={format!(":{}:", code(emoji))}
+             access_label={format!(":{}:", emoji.code())}
              bg={move || if highlighted.get() { Fill::Ground(Ground::Accent) } else { Fill::default() }}>
-            <text text_size=EMOJI_SIZE no_wrap>{emoji.as_str()}</text>
+            {emoji.face(EMOJI_SIZE)}
         </div>
     }
+    .on_hover(move |inside| {
+        if inside {
+            grid.highlighted.set(position);
+        }
+    })
+    .on_activate(move || grid.on_pick.call(emoji.value()))
 }
 
 const fn heading(group: Group) -> (&'static str, IconName) {
@@ -255,6 +329,7 @@ const fn heading(group: Group) -> (&'static str, IconName) {
     }
 }
 
+const CUSTOM: &str = "Custom emoji";
 const COLUMNS: usize = 8;
 const CELL: f32 = GROUP_HEIGHT;
 const GRID_WIDTH: f32 = CELL * COLUMNS as f32;

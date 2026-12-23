@@ -22,3 +22,6 @@ cfg_select! {
         mod unsupported;
     }
 }
+
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+impl<T: 'static> crate::video::VideoEngine for SystemEngine<T> {}

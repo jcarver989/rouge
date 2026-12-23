@@ -1,7 +1,9 @@
 use crate::AppError;
 #[cfg(devtools)]
 use crate::devtools::Overlay;
-use crate::platform::warn;
+#[cfg(target_arch = "wasm32")]
+use crate::platform::web::Worker;
+use crate::platform::{Current, Platform, haptics, warn};
 use crate::profile::{Profile, ProfileSettings};
 use crate::proof::with_proof_mark;
 #[cfg(devtools)]
@@ -10,8 +12,8 @@ use rouge_core::access::TreeUpdate;
 use rouge_core::text::TextSystem;
 use rouge_core::{
     AnyView, Appearance, Clipboard, Commit, CompositorActor, CompositorEvent, Credit, Events, Font,
-    InputKind, KeyConvention, Mailbox, Menu, Message, Pacing, Ui, Wake, WindowCommand,
-    WindowConfig, WindowId, mailbox,
+    InputKind, KeyConvention, Locale, Mailbox, Menu, Message, Pacing, Ui, Wake, WindowCommand,
+    WindowConfig, WindowId, mailbox, window_handle,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use rouge_core::{ThreadError, spawn};
@@ -63,6 +65,7 @@ pub(crate) struct Setup<'a> {
     pub(crate) pacing: Pacing,
     pub(crate) epoch: Instant,
     pub(crate) appearance: Appearance,
+    pub(crate) locale: Locale,
     pub(crate) input: InputKind,
     pub(crate) convention: KeyConvention,
     pub(crate) menus: &'a [Menu],
@@ -114,6 +117,8 @@ impl Inline {
 
 enum CompositorHost {
     Inline(Box<Inline>),
+    #[cfg(target_arch = "wasm32")]
+    Worker(Box<Worker>),
     #[cfg(not(target_arch = "wasm32"))]
     Thread(JoinHandle<Vec<Target>>),
 }
@@ -127,9 +132,27 @@ pub(crate) struct Compositing {
 
 impl Compositing {
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn inline(gpu: &Gpu, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    pub(crate) fn worker(
+        worker: Worker,
+        epoch: Instant,
+        messages: Sender<Message>,
+        events: Events,
+    ) -> Self {
+        Self {
+            messages,
+            events,
+            epoch,
+            host: CompositorHost::Worker(Box::new(worker)),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn inline(
+        gpu: &Gpu,
+        epoch: Instant,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let (messages, mailbox, events) = mailbox();
-        let epoch = Instant::now();
         Compositing {
             messages,
             events,
@@ -166,6 +189,11 @@ impl Compositing {
     pub(crate) fn turn_at(&mut self, at: Instant) -> Option<Instant> {
         match &mut self.host {
             CompositorHost::Inline(inline) => inline.turn_at(at),
+            #[cfg(target_arch = "wasm32")]
+            CompositorHost::Worker(worker) => {
+                worker.flush();
+                None
+            }
             #[cfg(not(target_arch = "wasm32"))]
             CompositorHost::Thread(_) => None,
         }
@@ -180,15 +208,15 @@ impl Compositing {
     pub(crate) fn next_wake(&mut self) -> Option<Instant> {
         match &mut self.host {
             CompositorHost::Inline(inline) => inline.next_wake(),
-            #[cfg(not(target_arch = "wasm32"))]
-            CompositorHost::Thread(_) => None,
+            CompositorHost::Worker(_) => None,
         }
     }
 
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn finish_warmup(&mut self) {
-        let CompositorHost::Inline(inline) = &mut self.host;
-        inline.finish_warmup();
+        if let CompositorHost::Inline(inline) = &mut self.host {
+            inline.finish_warmup();
+        }
     }
 
     pub(crate) fn drain(&self, mut handle: impl FnMut(WindowId, CompositorEvent)) {
@@ -220,8 +248,10 @@ pub(crate) struct Driver {
     exit_after_frames: Option<u64>,
     finished: bool,
     profile: Option<Profile>,
+    #[cfg(target_os = "android")]
+    format: Option<TextureFormat>,
     #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-    swapchain: (Option<PresentMode>, TextureFormat),
+    present_mode: Option<PresentMode>,
     #[cfg(devtools)]
     overlay: Option<Overlay>,
 }
@@ -236,13 +266,53 @@ impl Driver {
         clipboard: impl Clipboard + 'static,
         root: impl FnOnce() -> AnyView + 'static,
     ) -> Result<(Driver, Target), AppError> {
+        let config = swapchain(
+            gpu,
+            &surface,
+            setup.pixels,
+            setup.profile.present_mode,
+            None,
+        )?;
+        let environment = format!("{:?}\n{:?}", gpu.adapter.get_info(), config.present_mode);
+        let limit = gpu.device.limits().max_texture_dimension_2d;
+        let setup = Setup {
+            pixels: (config.width, config.height),
+            ..setup
+        };
+        let driver = Self::new(
+            window,
+            setup,
+            messages,
+            clipboard,
+            root,
+            limit,
+            &environment,
+        );
+        #[cfg(target_os = "android")]
+        let driver = Driver {
+            format: Some(config.format),
+            ..driver
+        };
+        Ok((driver, Target::swapchain(gpu, surface, config)))
+    }
+
+    pub(crate) fn new(
+        window: WindowId,
+        setup: Setup<'_>,
+        messages: Sender<Message>,
+        clipboard: impl Clipboard + 'static,
+        root: impl FnOnce() -> AnyView + 'static,
+        max_texture: u32,
+        environment: &str,
+    ) -> Self {
         let Setup {
-            pixels: (width, height),
+            pixels,
             scale,
             interval,
             pacing,
             epoch,
             appearance,
+            locale,
             input,
             convention,
             menus,
@@ -258,6 +328,7 @@ impl Driver {
         #[cfg(devtools)]
         let shown = overlay.clone();
         let root = move || {
+            window_handle().set_locale(locale);
             let root = if proof {
                 with_proof_mark(root())
             } else {
@@ -273,36 +344,28 @@ impl Driver {
             };
             root
         };
+        #[cfg(any(target_arch = "wasm32", target_os = "android"))]
         let present_mode = profile.present_mode;
-        let config = swapchain(gpu, &surface, (width, height), present_mode, None)?;
-        let pixels = (config.width, config.height);
         let logical = Size::new(pixels.0 as f32 / scale, pixels.1 as f32 / scale);
         let mut text = TextSystem::with_system_fonts(system_fonts);
         for font in fonts {
             text.add_font(font.clone());
         }
+        Current::configure_text(&mut text);
         let mut ui = Ui::with_input(logical, input, convention, appearance, text, root);
         ui.set_epoch(epoch);
         ui.resize(pixels, scale);
         ui.set_clipboard(clipboard);
         ui.bind_menus(menus);
-        let environment = || {
-            format!(
-                "{:?}\n{:?} {}x{} at scale {}",
-                gpu.adapter.get_info(),
-                config.present_mode,
-                config.width,
-                config.height,
-                ui.scale(),
-            )
-        };
+        let (width, height) = pixels;
+        let environment = || format!("{environment} {width}x{height} at scale {}", ui.scale());
         let exit_after_frames = profile.exit_after_frames;
         let stats = ui.stats();
         let profile = Profile::new(stats, profile, environment).unwrap_or_else(|error| {
             warn(&error);
             None
         });
-        let driver = Driver {
+        Driver {
             window,
             messages,
             config: WindowConfig {
@@ -314,17 +377,18 @@ impl Driver {
             credit: Credit::default(),
             pixels,
             scale,
-            max_texture: gpu.device.limits().max_texture_dimension_2d,
+            max_texture,
             frames: 0,
             exit_after_frames,
             finished: false,
             profile,
             #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-            swapchain: (present_mode, config.format),
+            present_mode,
+            #[cfg(target_os = "android")]
+            format: None,
             #[cfg(devtools)]
             overlay: overlay.take(),
-        };
-        Ok((driver, Target::swapchain(gpu, surface, config)))
+        }
     }
 
     pub(crate) fn attach(&self, target: Target) {
@@ -477,6 +541,11 @@ impl Driver {
                     WindowCommand::Menu(item) => {
                         item.dispatch(&mut self.ui);
                     }
+                    WindowCommand::ImpactHaptic => haptics::impact(),
+                    WindowCommand::SelectionHaptic => haptics::selection(),
+                    WindowCommand::ThresholdHaptic => haptics::threshold(),
+                    WindowCommand::LongPressHaptic => haptics::long_press(),
+                    WindowCommand::ToggleHaptic(checked) => haptics::toggle(checked),
                     command => pending.push(command),
                 }
             }
@@ -533,8 +602,7 @@ impl Driver {
     }
 
     pub(crate) fn reattach(&self, gpu: &Gpu, surface: Surface<'static>) -> Result<(), AppError> {
-        let (pixels, (present_mode, format)) = (self.pixels, self.swapchain);
-        let config = swapchain(gpu, &surface, pixels, present_mode, Some(format))?;
+        let config = swapchain(gpu, &surface, self.pixels, self.present_mode, self.format)?;
         let target = Target::swapchain(gpu, surface, config);
         self.send(Message::Attach(self.window, target));
         Ok(())
@@ -557,19 +625,28 @@ impl Driver {
 
     pub(crate) fn reconnect(
         &mut self,
+        compositor: &mut Compositing,
         gpu: &Gpu,
         surface: Surface<'static>,
+        wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), AppError> {
-        let (pixels, (present_mode, _)) = (self.pixels, self.swapchain);
-        let config = swapchain(gpu, &surface, pixels, present_mode, None)?;
-        self.swapchain = (present_mode, config.format);
-        self.send(Message::Reconnect(gpu.clone()));
-        self.send(Message::Attach(
-            self.window,
-            Target::swapchain(gpu, surface, config),
-        ));
+        let config = swapchain(gpu, &surface, self.pixels, self.present_mode, None)?;
+        let target = Target::swapchain(gpu, surface, config);
+        if let CompositorHost::Worker(worker) = &mut compositor.host {
+            let surfaces = worker.surfaces.take();
+            *compositor = Compositing::inline(gpu, compositor.epoch, wake);
+            self.messages = compositor.messages.clone();
+            self.attach(target);
+            if let Some(surfaces) = surfaces {
+                self.send(surfaces);
+            }
+            self.ui.reset_compositor();
+        } else {
+            self.send(Message::Reconnect(gpu.clone()));
+            self.send(Message::Attach(self.window, target));
+            self.ui.repaint_all();
+        }
         self.max_texture = gpu.device.limits().max_texture_dimension_2d;
-        self.ui.repaint_all();
         self.credit.require();
         Ok(())
     }
@@ -578,20 +655,20 @@ impl Driver {
 fn swapchain(
     gpu: &Gpu,
     surface: &Surface<'static>,
-    (width, height): (u32, u32),
+    pixels: (u32, u32),
     present_mode: Option<PresentMode>,
     format: Option<TextureFormat>,
 ) -> Result<SurfaceConfiguration, AppError> {
     let capabilities = surface.get_capabilities(&gpu.adapter);
-    let mut config = surface
-        .get_default_config(&gpu.adapter, width.max(1), height.max(1))
+    let mut config = gpu
+        .surface_config(surface, pixels)
         .ok_or(AppError::UnsupportedSurface)?;
-    let mut formats = capabilities.formats.iter().copied();
-    config.format = match format {
-        Some(format) if formats.any(|supported| supported == format) => format,
-        Some(_) => return Err(AppError::UnsupportedSurface),
-        None => (formats.find(|format| !format.is_srgb())).unwrap_or(config.format),
-    };
+    if let Some(format) = format {
+        if !capabilities.formats.contains(&format) {
+            return Err(AppError::UnsupportedSurface);
+        }
+        config.format = format;
+    }
     config.present_mode = PresentMode::AutoVsync;
     if let Some(mode) = present_mode {
         if capabilities.present_modes.contains(&mode)

@@ -2,7 +2,10 @@ use super::{AndroidClipboard, Insets, appearance, insets, leave, refresh_rate};
 use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::driver::{Compositing, Driver, Setup, connect};
 use crate::platform::editing::{Editing, Previous, selected};
-use crate::platform::{PrimaryTouch, default_menus, warn, web_engine, window_root};
+use crate::platform::{
+    PrimaryTouch, default_menus, locale::refresh_on_focus, system_locale, warn, web_engine,
+    window_root,
+};
 use crate::profile::{ProfileSettings, trace};
 use accesskit_android::InjectingAdapter;
 use accesskit_android::jni::JavaVM;
@@ -426,6 +429,9 @@ impl Host {
             | MainEvent::ContentRectChanged { .. }
             | MainEvent::ConfigChanged { .. } => {
                 if let Some(window) = &mut self.window {
+                    if matches!(event, MainEvent::ConfigChanged { .. }) {
+                        window.driver.ui().set_locale(system_locale());
+                    }
                     window.resize(&self.android);
                 }
             }
@@ -460,6 +466,9 @@ impl Host {
 
     fn focused(&mut self, focused: bool) {
         if let Some(window) = &mut self.window {
+            if focused {
+                refresh_on_focus(window.driver.ui());
+            }
             window.driver.ui().set_focused(focused);
         }
     }
@@ -501,6 +510,7 @@ impl Host {
             pacing: Pacing::Compositor,
             epoch: compositor.epoch,
             appearance: appearance(),
+            locale: system_locale(),
             input: InputKind::Touch,
             convention: KeyConvention::default(),
             menus: &self.menus,

@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 mod action_bar;
 mod alert;
 mod attachment;
@@ -80,7 +82,9 @@ mod window_chrome;
 
 pub use action_bar::{ActionBar, action_bar};
 pub use alert::{Alert, alert};
-pub use attachment::{AttachmentState, file_card, file_chip, lightbox, thumbnail};
+pub use attachment::{
+    AttachmentState, build_media_lightbox, file_card, file_chip, lightbox, thumbnail,
+};
 pub use avatar::{Avatar, AvatarGroup, AvatarSize, Presence, avatar, avatar_group, identity_color};
 pub use badge::{CountBadge, badge, count_badge, unread_dot};
 #[cfg(feature = "webview")]
@@ -97,14 +101,14 @@ pub use components::{
     Backdrop, Button, CheckModel, CheckState, Checkbox, ControlSize, Disclosure, IconButton,
     ListRow, Modal, RowAction, SectionHeader, Segment, SegmentedControl, activate, backdrop,
     button, checkbox, disclosure, empty_state, icon_button, list_row, modal, muted_text,
-    notification, rippling, row_action, section_header, segment, segmented_control,
+    notification, quick_list, rippling, row_action, section_header, segment, segmented_control,
 };
 pub use composer::{Composer, ComposerDraft, ComposerMessage, composer};
 pub use data_table::{Column, DataTable, Sort, column, data_table};
 pub use date_picker::{Date, DatePicker, date_picker};
 pub use effects::{Aurora, Stream, afloat, bundled_effects, drained, poured, shimmering};
 pub use elevation::{Elevation, ElevationExt};
-pub use emoji::emoji_picker;
+pub use emoji::{CustomEmoji, custom_emoji_face, emoji_picker};
 pub use fab::{Fab, fab};
 pub use field::{Field, field};
 #[cfg(feature = "emoji-font")]
@@ -124,7 +128,7 @@ pub use list_group::{ListGroup, icon_tile, list_group};
 #[cfg(feature = "markdown")]
 pub use markdown::{Markdown, MarkdownPaint, MarkdownRow, MarkdownRows, MarkdownSource, markdown};
 pub use material::{Material, MaterialExt, Materials};
-pub use menu::{ContextMenu, MenuFocus, MenuItem, context_menu, select};
+pub use menu::{ContextMenu, MenuFocus, MenuItem, context_menu, lazy_context_menu, select};
 pub use menu_bar::menu_bar;
 pub use nav_bar::{NavBar, nav_bar};
 pub use nav_stack::{NavParams, NavStack, nav_stack};
@@ -136,7 +140,9 @@ pub use picker::{
     PickerItem, PickerList, PickerMarker, Preview, SearchPicker, SearchPickerEvent,
     SearchPickerHandle, fuzzy_filter, picker_list, search_picker,
 };
-pub use popover::{Hint, HoverCard, Popover, Tooltip, hover_card, popover, tooltip};
+pub use popover::{
+    Hint, HoverCard, Popover, Tooltip, display_options, hover_card, popover, tooltip,
+};
 pub use profile_card::profile_card;
 pub use progress::{Separator, progress, progress_ring, rail, separator, spinner};
 pub use resizable_panel::{ResizablePanel, Side, panel_toggle, resizable_panel};
@@ -152,7 +158,8 @@ pub use skeleton::skeleton;
 pub use slider::{Slider, slider};
 pub use sortable::{Reorder, SortHandle, Sortable, sortable, sortable_by};
 pub use split_view::{
-    Pane, PanePlace, SplitView, pane, pane_for, pane_nav, pane_place, split_view,
+    Pane, PanePlace, SplitView, pane, pane_for, pane_nav, pane_nav_with_shortcut, pane_place,
+    split_view,
 };
 pub use style::UiStyle;
 #[cfg(feature = "syntax")]
@@ -164,9 +171,9 @@ pub use tokens::Radii;
 #[cfg(feature = "markdown")]
 pub use transcript::{Earlier, Message, Transcript, transcript};
 pub use transient::{Transient, transient};
-pub use tree::{TreeRow, indent, tree_row};
+pub use tree::{TreeRow, tree_branch, tree_row};
 pub use typography::{TypeScale, UiStyles};
-pub use util::{Slotted, TestId, focus_ring};
+pub use util::{Slotted, TestId, focus_ring, long_press};
 #[cfg(feature = "webview")]
 pub use web_card::{WebCard, web_card};
 pub use wheel::{Wheel, wheel};

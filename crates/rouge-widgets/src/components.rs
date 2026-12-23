@@ -16,16 +16,17 @@ use crate::{
 use rouge_core::access::{Role as AccessRole, Toggled};
 use rouge_core::{
     Anchor, AnyView, Apply, BuildCx, Chord, Color, Container, Corners, Cursor, DelegateStyle, Div,
-    DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, Length,
-    MotionProp, Path, Point, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled, Text,
-    Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, motion, pct, px, show,
-    summon, text, view,
+    DragAxis, DragPhase, Fill, FocusPolicy, InputKind, IntoChord, IntoProp, Key, LayoutTransition,
+    Length, MotionProp, Path, Point, PointerButton, PointerEvent, Pose, Prop, StyleDelta, Styled,
+    Text, Theme, Timing, View, anchor, auto, canvas, component, div, dynamic, haptic, motion, pct,
+    px, show, summon, text, view,
 };
 use rouge_core::{Ground, Ink};
-use rouge_reactive::{Callback, Signal, signal, spawn, use_context};
+use rouge_reactive::{Callback, Signal, signal, spawn, untrack, use_context};
 use rouge_theme::{
     ButtonVariant, ControlState, InteractionState, ModalSize, NoticeTone, SelectionState,
 };
+use std::cell::Cell;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -356,8 +357,9 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
     if MotionScale::current() == MotionScale::None {
         return root;
     }
+    let pace = use_context::<Spot>().map_or(Pace::Ripple, |_| Pace::QuickRipple);
     let wave = summon(move |center: Point, wave| {
-        let spent = motion(0.0).animate_to(1.0, Pace::Ripple);
+        let spent = motion(0.0).animate_to(1.0, pace);
         spawn(async move {
             if spent.await {
                 wave.clear();
@@ -370,10 +372,7 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
             .bg(Color::TRANSPARENT)
             .rounded(corners.clone())
             .when_some(test_id.clone(), Div::test_id)
-            .backdrop(Ripple {
-                center,
-                glint: Color::WHITE.with_alpha(RIPPLE_GLINT),
-            })
+            .backdrop(Ripple { pace, center })
     });
     let press = wave.clone();
     root.relative()
@@ -384,8 +383,6 @@ pub(crate) fn rippled(root: Div, corners: Prop<Corners>, test_id: Option<Prop<St
         })
         .child(wave)
 }
-
-const RIPPLE_GLINT: f32 = 0.7;
 
 pub struct IconContent {
     icon: IconName,
@@ -489,6 +486,15 @@ impl View for IconButton {
 pub trait CheckModel: Copy + 'static {
     fn state(self) -> CheckState;
     fn toggle(self);
+}
+
+pub(crate) fn activate_check(model: impl CheckModel) {
+    let before = untrack(|| model.state());
+    model.toggle();
+    let after = untrack(|| model.state());
+    if before != after && after != CheckState::Indeterminate {
+        haptic::toggle(after == CheckState::Checked);
+    }
 }
 
 impl CheckModel for Signal<bool> {
@@ -622,7 +628,7 @@ impl<T: CheckModel> View for Checkbox<T> {
                 CheckState::Checked => Toggled::True,
                 CheckState::Indeterminate => Toggled::Mixed,
             })
-            .on_activate(move || model.toggle());
+            .on_activate(move || activate_check(model));
         let root = root.when_some(self.tooltip.clone(), Div::access_label);
         self.style.apply(root).hint(self.tooltip).build(cx);
     }
@@ -718,7 +724,7 @@ impl View for SegmentedControl {
 pub struct Segment {
     label: String,
     icon: Option<IconName>,
-    detail: Option<String>,
+    detail: Option<Prop<String>>,
     labelled: bool,
     badge: Option<AnyView>,
     selected: Prop<bool>,
@@ -748,8 +754,8 @@ impl Segment {
         self
     }
 
-    pub fn detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
+    pub fn detail<T>(mut self, detail: impl IntoProp<String, T>) -> Self {
+        self.detail = Some(detail.into_prop());
         self
     }
 
@@ -805,7 +811,14 @@ impl View for Segment {
         };
         let detail = detail.filter(|_| icon.is_some()).map(|detail| {
             let detail_id = style.test_id.part("detail");
-            view! { <div test_id?=detail_id><text small>{detail}</text></div> }
+            let shown = detail.clone();
+            show(
+                move || !shown.get().is_empty(),
+                move || {
+                    let (detail, detail_id) = (detail.clone(), detail_id.clone());
+                    view! { <div test_id?=detail_id><text small>{detail}</text></div> }
+                },
+            )
         });
         let name = label.clone();
         let (caption, hint) = if icon.is_some() && !labelled {
@@ -824,7 +837,7 @@ impl View for Segment {
             <div relative h=24.0 flex items_center justify_center gap=Space::X1 px=padding rounded=tokens::Radius::Inner
                  text_color=Ink::Secondary>
                 {icon}
-                {caption.map(|caption| view! { <text small>{caption}</text> })}
+                {caption.map(|caption| view! { <text small truncate>{caption}</text> })}
                 {detail}
                 {badge}
             </div>
@@ -954,11 +967,12 @@ impl View for Disclosure {
 const DISCLOSURE_INDENT: f32 = tokens::ICON_SIZE_SMALL + 8.0;
 
 pub(crate) fn chevron<T>(expanded: impl IntoProp<bool, T>) -> Div {
+    let pace = use_context::<Spot>().map_or(Pace::Move, |_| Pace::QuickMove);
     let rotate = expanded
         .into_prop()
         .map(|open| MotionProp::Value(if open { 90.0 } else { 0.0 }));
     view! {
-        <div flex_none rotate=rotate transition=Pace::Move>
+        <div flex_none rotate=rotate transition=pace>
             {Icon::new(IconName::ChevronRight, Ink::Muted).size(tokens::ICON_SIZE_SMALL)}
         </div>
     }
@@ -1190,6 +1204,21 @@ impl RowAction {
     }
 }
 
+#[component]
+pub fn quick_list() -> Div {
+    let spot = Spot::new();
+    let glide = LayoutTransition::new(Pace::QuickMove)
+        .size()
+        .trailing(Pace::QuickLayout);
+    let indicator = spot.follower(|| false).layout_transition(glide);
+    view! {
+        <div relative flex col>
+            {indicator.rounded(tokens::Radius::Control).bg(Ground::AccentTint).pass_through()}
+        </div>
+    }
+    .provide(spot)
+}
+
 pub struct ListRow {
     depth: usize,
     selection: Prop<SelectionState>,
@@ -1272,8 +1301,16 @@ impl ListRow {
         self
     }
 
-    pub fn leading(mut self, leading: impl View) -> Self {
-        self.leading = Some(leading.into_any());
+    pub fn leading(self, leading: impl View) -> Self {
+        self.media(view! {
+            <div flex flex_none justify_end w=tokens::ICON_SIZE>
+                <div flex flex_none justify_center min_w=tokens::ICON_SIZE>{leading}</div>
+            </div>
+        })
+    }
+
+    pub fn media(mut self, media: impl View) -> Self {
+        self.leading = Some(media.into_any());
         self
     }
 }
@@ -1293,15 +1330,19 @@ impl DelegateStyle for ListRow {
 impl View for ListRow {
     fn build(mut self, cx: &mut BuildCx<'_>) {
         let selection = self.selection.memo();
+        let spot = use_context::<Spot>();
         let shown = selection
             .clone()
             .map(|state| !matches!(state, SelectionState::None | SelectionState::Disabled));
-        let background = selection
-            .clone()
-            .map(|state| Theme::selection_style(state).background.unwrap_or_default());
+        let follows = move |state| spot.is_some() && state == SelectionState::Ancestor;
+        let background = selection.clone().map(move |state| match state {
+            state if follows(state) => Fill::default(),
+            state => Theme::selection_style(state).background.unwrap_or_default(),
+        });
         let foreground = selection
             .clone()
             .map(|state| Theme::selection_style(state).foreground);
+        let tracked = selection.clone().map(follows);
         let enabled = selection.map(|state| state != SelectionState::Disabled);
         let grouped = use_context::<Grouped>().is_some();
         let extra = if self.detail.is_some() {
@@ -1314,7 +1355,7 @@ impl View for ListRow {
         let (inset, gap) = if grouped {
             (Space::X3.px(), Space::X3)
         } else {
-            (8.0, Space::X2)
+            (tokens::ROW_INSET, Space::X2)
         };
         let body = match self.detail {
             Some(detail) => vec![
@@ -1351,7 +1392,8 @@ impl View for ListRow {
         .selected(|style| style.bg(background.clone()))
         .is_selected(shown.clone())
         .enabled(enabled)
-        .when_some(self.role, Div::role);
+        .when_some(self.role, Div::role)
+        .when_some(spot, |root, spot| spot.track(root, move || tracked.get()));
         let root = rippled_on(root, &self.style, tokens::Radius::Control)
             .when_some(self.style.test_id.take(), Div::test_id)
             .when_some(self.style.access_label.take(), Div::access_label);
@@ -1411,7 +1453,8 @@ fn hovered(
 }
 
 fn swiped(root: Div, actions: Vec<RowAction>, on_click: Callback) -> Div {
-    let (x, origin, tray) = (motion(0.0), signal(0.0), anchor());
+    let (x, origin, tray) = (motion(0.0), Cell::new(0.0), anchor());
+    let revealed = Cell::new(false);
     let rest = move |open: bool| {
         let to = if open { -tray.size().width } else { 0.0 };
         x.animate_to(to, Pace::Gesture);
@@ -1428,21 +1471,28 @@ fn swiped(root: Div, actions: Vec<RowAction>, on_click: Callback) -> Div {
         .drag_axis(DragAxis::Horizontal)
         .on_drag(move |event| {
             let width = tray.size().width;
+            let threshold = -width / 2.0;
+            let reveal = |offset| {
+                if offset < threshold && !revealed.replace(true) {
+                    haptic::threshold();
+                }
+            };
             match event.phase {
-                DragPhase::Start => origin.set(x.get()),
+                DragPhase::Start => {
+                    origin.set(x.get());
+                    revealed.set(origin.get() < threshold);
+                }
                 DragPhase::Move => {
-                    let to = origin.get_untracked() + event.translation.x;
+                    let to = origin.get() + event.translation.x;
+                    reveal(to);
                     let past = (-width - to).max(0.0);
                     x.set(to.clamp(-width, 0.0) - past * SWIPE_RESISTANCE);
                 }
-                DragPhase::Cancel => x.set(origin.get_untracked()),
+                DragPhase::Cancel => x.set(origin.get()),
                 DragPhase::End => {
                     let projected = x.get() + event.velocity.x * SWIPE_PROJECTION;
-                    let to = if projected < -width / 2.0 {
-                        -width
-                    } else {
-                        0.0
-                    };
+                    reveal(projected);
+                    let to = if projected < threshold { -width } else { 0.0 };
                     x.fling_to(to, event.velocity.x, Timing::from(Pace::Gesture));
                 }
             }

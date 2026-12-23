@@ -28,7 +28,9 @@ pub struct PageChrome {
     pub(crate) tag: Option<Prop<String>>,
     pub(crate) open: Callback,
     pub(crate) actions: Vec<Action>,
+    toolbar: Option<Rc<dyn Fn(AnyView, bool) -> Div>>,
     pub(crate) footer: Option<Action>,
+    footer_visible: Prop<bool>,
     pub(crate) dock: Option<Anchor>,
 }
 
@@ -41,13 +43,18 @@ impl PageChrome {
             tag: None,
             open: Callback::default(),
             actions: Vec::new(),
+            toolbar: None,
             footer: None,
+            footer_visible: Prop::Static(true),
             dock: None,
         }
     }
 
-    pub(crate) fn foot(&self, id: Option<Prop<String>>) -> Option<Div> {
-        self.footer.as_ref().map(|build| foot(build(), id))
+    pub(crate) fn foot(&self, id: Option<Prop<String>>) -> Option<impl View + use<>> {
+        let visible = self.footer_visible.clone();
+        self.footer
+            .clone()
+            .map(move |build| show(move || visible.get(), move || foot(build(), id.clone())))
     }
 
     pub(crate) fn status<T: Fn() -> String + Clone + 'static>(
@@ -72,7 +79,19 @@ impl PageChrome {
         }
     }
 
-    pub(crate) fn bar(&self, status: impl View, toggle: impl View, id: &impl TestId) -> Div {
+    pub(crate) fn bar(
+        &self,
+        status: impl View,
+        toggle: impl View,
+        id: &impl TestId,
+        screen: bool,
+    ) -> Div {
+        if let Some(toolbar) = &self.toolbar {
+            return toolbar(toggle.into_any(), screen)
+                .flex_none()
+                .border_b(HAIRLINE)
+                .border_color(Ink::BorderSubtle);
+        }
         let (pages, open) = (self.pages.clone(), self.open);
         let (busy, reload) = (pages.clone(), pages.clone());
         let unavailable = move || pages.get().iter().all(|page| page.error().is_some());
@@ -111,9 +130,19 @@ pub trait Chromed: Sized {
         self
     }
 
+    fn toolbar(mut self, toolbar: impl Fn(AnyView, bool) -> Div + 'static) -> Self {
+        self.chrome().toolbar = Some(Rc::new(toolbar));
+        self
+    }
+
     fn action<T: View>(mut self, action: impl Fn() -> T + 'static) -> Self {
         let action: Action = Rc::new(move || action().into_any());
         self.chrome().actions.push(action);
+        self
+    }
+
+    fn footer_visible<T>(mut self, visible: impl IntoProp<bool, T>) -> Self {
+        self.chrome().footer_visible = visible.into_prop();
         self
     }
 
@@ -338,7 +367,7 @@ pub(crate) fn full_screen<T: View>(
             </div>
         };
         let content = body(Screen { area, morph });
-        let bar = header.bar(status, swap, &id.part("screen"));
+        let bar = header.bar(status, swap, &id.part("screen"), true);
         view! {
                 <div absolute inset=0.0 pass_through focus_scope focus_scope_with?=dock autofocus tab_index=-1 anchor=window
                      role=AccessRole::Dialog access_label={header.name.clone()}

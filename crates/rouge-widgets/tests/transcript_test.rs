@@ -102,6 +102,31 @@ fn prepending_history_keeps_the_visible_message_in_place() -> TestResult {
 }
 
 #[rouge_core::test]
+fn a_short_transcript_is_read_without_enabling_following_as_it_grows() -> TestResult {
+    let thread = keyed_list(|(id, _): &(usize, String)| *id);
+    thread.push((0, "First".to_owned()));
+    let following = signal(false);
+    let (reads, read) = counter();
+    let mut ui = component_test().size(400.0, 200.0).build(move || {
+        view! {
+            <div size_full flex col>
+                <transcript messages=thread message={|(_, said): &(usize, String)| text(said.clone())}
+                    following=following on_read=read test_id="thread" flex_1/>
+            </div>
+        }
+    });
+    ui.run_until_idle()?;
+    assert!(reads.get() > 0);
+    assert!(ui.bounds_of("thread-jump").is_none());
+    thread.extend((1..50).map(|id| (id, format!("message {id}"))));
+    ui.run_until_idle()?;
+    assert!(!following.get());
+    assert!(ui.text_bounds("First").is_some());
+    assert!(ui.bounds_of("thread-jump").is_some());
+    Ok(())
+}
+
+#[rouge_core::test]
 fn scrolling_away_offers_a_jump_back_that_names_what_arrived() -> TestResult {
     let thread = keyed_list(|(id, _): &(usize, String)| *id);
     thread.extend((0..200).map(|id| (id, format!("message {id}"))));

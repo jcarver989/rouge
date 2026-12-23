@@ -262,21 +262,26 @@ impl Tree {
             return;
         }
         let path = point.map_or_default(|p| self.hit_test(p));
-        let text_hover = |id: &ElementId| {
-            let extras = self.elements[*id].extras();
-            extras.and_then(|extras| extras.text_hover.as_ref())
+        let hover = |id: ElementId, point: Option<Point>| {
+            let Some(extras) = self.elements[id].extras() else {
+                return;
+            };
+            if let Some(callback) = &extras.text_hover {
+                callback(point.and_then(|point| self.text_hit(id, point)));
+            }
+            if let Some(image) = extras.image_hover
+                && image.is_alive()
+            {
+                image.set_if_changed(point.and_then(|point| self.image_hit(id, point)));
+            }
         };
         batch(|| {
             for id in self.hover_path.iter().filter(|id| !path.contains(id)) {
-                if let Some(callback) = text_hover(id) {
-                    callback(None);
-                }
+                hover(*id, None);
             }
             if let Some(point) = point {
                 for id in &path {
-                    if let Some(callback) = text_hover(id) {
-                        callback(self.text_hit(*id, point));
-                    }
+                    hover(*id, Some(point));
                 }
             }
         });

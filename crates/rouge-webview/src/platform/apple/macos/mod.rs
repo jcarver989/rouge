@@ -1,9 +1,10 @@
+mod video;
+
 use super::round;
-use super::wk_web_view::WebKitView;
 use crate::engine::Layout;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSResponder, NSView};
+use objc2_app_kit::{NSCursor, NSResponder, NSView};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use raw_window_handle::RawWindowHandle;
 use std::cell::Cell;
@@ -24,7 +25,7 @@ define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "RougeWebContainer"]
-    #[ivars = Cell<bool>]
+    #[ivars = (Cell<bool>, Cell<bool>)]
     struct Container;
 
     impl Container {
@@ -33,9 +34,18 @@ define_class!(
             true
         }
 
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            let (_, crosshair) = self.ivars();
+            if crosshair.get() {
+                self.addCursorRect_cursor(self.bounds(), &NSCursor::crosshairCursor());
+            }
+        }
+
         #[unsafe(method(hitTest:))]
         fn hit_test(&self, point: CGPoint) -> *mut NSView {
-            if !self.ivars().get() {
+            let (interactive, _) = self.ivars();
+            if !interactive.get() {
                 return null_mut();
             }
             // SAFETY: forwards AppKit's own hit test to the superclass unchanged.
@@ -46,7 +56,7 @@ define_class!(
 
 impl Container {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Cell::new(true));
+        let this = Self::alloc(mtm).set_ivars((Cell::new(true), Cell::new(false)));
         // SAFETY: NSView's designated initializer, on the main thread.
         unsafe { msg_send![super(this), initWithFrame: CGRect::ZERO] }
     }
@@ -59,11 +69,11 @@ pub(super) struct Clip {
 }
 
 impl Clip {
-    pub(super) fn new(mtm: MainThreadMarker, parent: Retained<View>, web: &WebKitView) -> Self {
+    pub(super) fn new(mtm: MainThreadMarker, parent: Retained<View>, child: &NSView) -> Self {
         let (container, scaled) = (Container::new(mtm), Container::new(mtm));
         container.setWantsLayer(true);
         container.setHidden(true);
-        scaled.addSubview(web);
+        scaled.addSubview(child);
         container.addSubview(&scaled);
         parent.addSubview(&container);
         Clip {
@@ -73,19 +83,36 @@ impl Clip {
         }
     }
 
+    pub(super) fn focus(&self, child: &NSView) {
+        if let Some(window) = self.parent.window() {
+            window.makeFirstResponder(Some(child));
+        }
+    }
+
+    pub(super) fn set_crosshair(&self, enabled: bool) {
+        let (_, crosshair) = self.container.ivars();
+        if crosshair.replace(enabled) != enabled
+            && let Some(window) = self.container.window()
+        {
+            window.invalidateCursorRectsForView(&self.container);
+        }
+    }
+
     pub(super) fn hide(&self) {
         self.container.setHidden(true);
     }
 
-    pub(super) fn set_interactive(&self, _web: &WebKitView, interactive: bool) {
-        self.container.ivars().set(interactive);
-        self.scaled.ivars().set(interactive);
+    pub(super) fn set_interactive(&self, _child: &NSView, interactive: bool) {
+        for view in [&self.container, &self.scaled] {
+            let (enabled, _) = view.ivars();
+            enabled.set(interactive);
+        }
         if !interactive && let Some(window) = self.parent.window() {
             window.makeFirstResponder(Some(&self.parent));
         }
     }
 
-    pub(super) fn place(&self, web: &WebKitView, layout: &Layout, opacity: f32) {
+    pub(super) fn place(&self, child: &NSView, layout: &Layout, opacity: f32) {
         let (clip, page) = (layout.clip, layout.page);
         let top = if self.parent.isFlipped() {
             f64::from(clip.origin.y)
@@ -113,10 +140,10 @@ impl Clip {
             f64::from(page.origin.x) / zoom,
             f64::from(page.origin.y) / zoom,
         );
-        if web.frame().size != unzoomed {
-            web.setFrameSize(unzoomed);
+        if child.frame().size != unzoomed {
+            child.setFrameSize(unzoomed);
         }
-        web.setFrameOrigin(origin);
+        child.setFrameOrigin(origin);
         if let Some(layer) = self.container.layer() {
             round(&layer, layout.corners);
         }

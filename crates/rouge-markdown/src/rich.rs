@@ -1,19 +1,26 @@
-use crate::text::{MENTION_SCHEME, openable};
-use crate::{MarkdownBlock, MarkdownBlockKind, MarkdownDocument, MarkdownMarks, MarkdownOptions};
+use crate::text::{MENTION_SCHEME, openable, shortcodes};
+use crate::{
+    MarkdownBlock, MarkdownBlockKind, MarkdownCodeBlock, MarkdownDocument, MarkdownMarks,
+    MarkdownOptions,
+};
 use crate::{MarkdownLinkRange, MarkdownText};
 use rouge_editor::{
-    ATOM_CHAR, Allowed, Atom, AtomKindId, AtomSpec, AttrKind, AttrSpec, Attrs, BlockRef, Document,
-    EditError, Filter, Fragment, KindId, KindSpec, Mark, MarkId, MarkSpec, Node, Ranged, ReplicaId,
-    Schema, Selection, TextModel, Transaction,
+    ATOM_CHAR, Allowed, Atom, AtomKindId, AtomSpec, AttrKind, AttrSpec, Attrs, BlockId, BlockRef,
+    Document, EditError, Filter, Fragment, KindId, KindSpec, Mark, MarkId, MarkSpec, Node, Ranged,
+    ReplicaId, Schema, Selection, TextModel, Transaction,
 };
+use rouge_syntax::resolve_language;
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 const HREF: &str = "href";
 const ID: &str = "id";
 const LABEL: &str = "label";
 const LANGUAGE: &str = "language";
+const OPENING: &str = "opening";
 
 pub trait MentionSyntax: Debug + Send + Sync {
     fn write(&self, id: &str, label: &str) -> String;
@@ -36,21 +43,37 @@ impl MentionSyntax for MentionLinks {
     }
 }
 
-#[derive(Clone, Debug)]
+type ShortcodeLookup = Rc<dyn Fn(&str) -> bool>;
+
+#[derive(Clone)]
 pub struct RichText {
     schema: Arc<Schema>,
     mentions: Arc<dyn MentionSyntax>,
+    shortcode_lookup: Option<ShortcodeLookup>,
+    word_replacement: Option<fn(&str) -> Option<&'static str>>,
     pub bold: MarkId,
     pub italic: MarkId,
     pub strike: MarkId,
     pub code: MarkId,
     pub link: MarkId,
     pub mention: AtomKindId,
+    pub shortcode: AtomKindId,
     pub paragraph: KindId,
+    pub headings: [KindId; 6],
+    pub table: KindId,
+    pub rule: KindId,
     pub bullet: KindId,
     pub ordered: KindId,
     pub quote: KindId,
     pub code_block: KindId,
+}
+
+impl Debug for RichText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RichText")
+            .field("schema", &self.schema)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for RichText {
@@ -80,25 +103,38 @@ impl RichText {
                 .attr(AttrSpec::new(ID, AttrKind::Text))
                 .attr(AttrSpec::new(LABEL, AttrKind::Text)),
         );
+        let shortcode =
+            builder.atom(AtomSpec::new("shortcode").attr(AttrSpec::new(LABEL, AttrKind::Text)));
         let paragraph = builder.kind(KindSpec::new("paragraph", TextModel::Text));
+        let headings = ["h1", "h2", "h3", "h4", "h5", "h6"]
+            .map(|name| builder.kind(KindSpec::new(name, TextModel::Text)));
+        let table = builder.kind(KindSpec::new("table", TextModel::Text));
+        let rule = builder.kind(KindSpec::new("rule", TextModel::Text));
         let bullet = builder.kind(KindSpec::new("bullet", TextModel::Text));
         let ordered = builder.kind(KindSpec::new("ordered", TextModel::Text));
         let quote = builder.kind(KindSpec::new("quote", TextModel::Text));
         let code_block = builder.kind(
             KindSpec::new("code_block", TextModel::Text)
                 .marks(Allowed::None)
-                .attr(AttrSpec::new(LANGUAGE, AttrKind::Text)),
+                .attr(AttrSpec::new(LANGUAGE, AttrKind::Text))
+                .attr(AttrSpec::new(OPENING, AttrKind::Bool)),
         );
         Self {
             schema: builder.build().expect("the rich text schema is valid"),
             mentions: Arc::new(MentionLinks),
+            shortcode_lookup: None,
+            word_replacement: None,
             bold,
             italic,
             strike,
             code,
             link,
             mention,
+            shortcode,
             paragraph,
+            headings,
+            table,
+            rule,
             bullet,
             ordered,
             quote,
@@ -108,6 +144,16 @@ impl RichText {
 
     pub fn mentions(mut self, mentions: impl MentionSyntax + 'static) -> Self {
         self.mentions = Arc::new(mentions);
+        self
+    }
+
+    pub fn shortcodes(mut self, known: impl Fn(&str) -> bool + 'static) -> Self {
+        self.shortcode_lookup = Some(Rc::new(known));
+        self
+    }
+
+    pub fn word_replacement(mut self, lookup: fn(&str) -> Option<&'static str>) -> Self {
+        self.word_replacement = Some(lookup);
         self
     }
 
@@ -121,6 +167,20 @@ impl RichText {
 
     pub fn mention_atom(&self, id: &str, label: &str) -> Atom {
         Atom::new(self.mention).with_attrs(Attrs::new().with(ID, id).with(LABEL, label))
+    }
+
+    pub fn allows_shortcode(&self, doc: &Document, range: Range<usize>, prefix: &str) -> bool {
+        prefix.matches('`').count().is_multiple_of(2)
+            && !doc
+                .marks(range)
+                .iter()
+                .any(|mark| [self.code, self.link].contains(&mark.value.kind))
+    }
+
+    pub fn shortcode_atom(&self, value: &str) -> Option<Atom> {
+        let name = value.strip_prefix(':')?.strip_suffix(':')?;
+        self.shortcode_lookup.as_ref()?(name)
+            .then(|| Atom::new(self.shortcode).with_attrs(Attrs::new().with(LABEL, value)))
     }
 
     pub fn label<'a>(&self, mention: &'a Attrs) -> &'a str {
@@ -157,7 +217,7 @@ impl RichText {
                 nodes.push(Node::new(self.paragraph));
             }
             prose = next;
-            self.read(block, self.paragraph, 0, &mut nodes);
+            self.read(block, markdown, self.paragraph, 0, &mut nodes);
         }
         Fragment::from_nodes(nodes)
     }
@@ -167,6 +227,71 @@ impl RichText {
         let groups = blocks.chunk_by(|a, b| self.group(a) == self.group(b));
         let written: Vec<String> = groups.map(|group| self.write_group(doc, group)).collect();
         written.join("\n\n")
+    }
+
+    pub fn code_blocks(&self, doc: &Document) -> BTreeMap<usize, MarkdownCodeBlock> {
+        let blocks: Vec<_> = doc.blocks().collect();
+        blocks
+            .chunk_by(|a, b| self.group(a) == self.group(b))
+            .filter_map(|group| {
+                let first = group.first()?;
+                let Group::Code(language) = self.group(first) else {
+                    return None;
+                };
+                let range = first.range().start..group.last()?.range().end;
+                let source: String = doc.text_for_range(range).collect();
+                let label = (!language.is_empty()).then_some(language.as_str());
+                Some((first.index(), MarkdownCodeBlock::new(label, &source)))
+            })
+            .collect()
+    }
+
+    pub fn set_code_language(
+        &self,
+        tx: &mut Transaction,
+        first: BlockId,
+        language: &str,
+    ) -> Result<(), EditError> {
+        let block = tx.doc().block(first)?;
+        let group = self.group(&block);
+        if !matches!(group, Group::Code(_)) {
+            return Ok(());
+        }
+        let ids: Vec<_> = tx
+            .doc()
+            .blocks()
+            .skip(block.index())
+            .take_while(|line| self.group(line) == group)
+            .map(|line| line.id())
+            .collect();
+        for id in ids {
+            tx.retype(id, self.code_block, code_attrs(language))?;
+        }
+        Ok(())
+    }
+
+    pub fn fence_opener(&self, block: &BlockRef<'_>) -> Option<String> {
+        if block.kind() != self.code_block || block.attrs().get(OPENING).is_none() {
+            return None;
+        }
+        let hint = block.text().to_string();
+        if !hint.is_empty() {
+            if !hint
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '#'))
+            {
+                return None;
+            }
+            resolve_language(&hint, "")?;
+        }
+        Some(hint)
+    }
+
+    pub fn heading_level(&self, kind: KindId) -> Option<usize> {
+        self.headings
+            .iter()
+            .position(|heading| *heading == kind)
+            .map(|index| index + 1)
     }
 
     pub fn ordinal(&self, doc: &Document, block: &BlockRef<'_>) -> usize {
@@ -186,17 +311,31 @@ impl RichText {
         number
     }
 
-    fn read(&self, block: &MarkdownBlock, kind: KindId, depth: usize, nodes: &mut Vec<Node>) {
+    fn read(
+        &self,
+        block: &MarkdownBlock,
+        source: &str,
+        kind: KindId,
+        depth: usize,
+        nodes: &mut Vec<Node>,
+    ) {
         match &block.kind {
+            MarkdownBlockKind::Heading { level, content } => {
+                self.lines(
+                    content,
+                    self.headings[usize::from(*level) - 1],
+                    depth,
+                    nodes,
+                );
+            }
             MarkdownBlockKind::Paragraph { content }
-            | MarkdownBlockKind::Heading { content, .. }
             | MarkdownBlockKind::HtmlFallback { content } => {
                 self.lines(content, kind, depth, nodes);
             }
-            MarkdownBlockKind::Rule => nodes.push(Node::new(kind).text("---").at_depth(depth)),
+            MarkdownBlockKind::Rule => nodes.push(Node::new(self.rule).text("---").at_depth(depth)),
             MarkdownBlockKind::BlockQuote { blocks } => {
                 for block in blocks {
-                    self.read(block, self.quote, 0, nodes);
+                    self.read(block, source, self.quote, 0, nodes);
                 }
             }
             MarkdownBlockKind::List { ordered, items, .. } => {
@@ -204,7 +343,7 @@ impl RichText {
                 for item in items {
                     self.lines(&item.content, kind, item.depth, nodes);
                     for block in &item.blocks {
-                        self.read(block, kind, item.depth, nodes);
+                        self.read(block, source, kind, item.depth, nodes);
                     }
                 }
             }
@@ -221,12 +360,12 @@ impl RichText {
                     });
                 }
             }
-            MarkdownBlockKind::Table(table) => {
-                for row in &table.rows {
-                    let cells: Vec<&str> =
-                        row.cells.iter().map(|cell| cell.content.text()).collect();
-                    nodes.push(Node::new(kind).text(cells.join(" | ")).at_depth(depth));
-                }
+            MarkdownBlockKind::Table(_) => {
+                nodes.extend(
+                    source[block.source.bytes.clone()]
+                        .lines()
+                        .map(|line| Node::new(self.table).text(line)),
+                );
             }
         }
     }
@@ -316,7 +455,7 @@ impl RichText {
             .find(rest)
             .filter(|(range, _)| !range.is_empty() && rest.get(range.clone()).is_some())
         {
-            text.push_str(&rest[..range.start]);
+            self.find_shortcodes(&rest[..range.start], text, atoms);
             atoms.push((
                 text.len(),
                 self.mention_atom(&id, &self.mentions.label(&id)),
@@ -324,13 +463,32 @@ impl RichText {
             text.push(ATOM_CHAR);
             rest = &rest[range.end..];
         }
-        text.push_str(rest);
+        self.find_shortcodes(rest, text, atoms);
+    }
+
+    fn find_shortcodes(&self, piece: &str, text: &mut String, atoms: &mut Vec<(usize, Atom)>) {
+        if self.shortcode_lookup.is_none() {
+            text.push_str(piece);
+            return;
+        }
+        let mut plain = 0;
+        for range in shortcodes(piece) {
+            let Some(atom) = self.shortcode_atom(&piece[range.clone()]) else {
+                continue;
+            };
+            text.push_str(&piece[plain..range.start]);
+            atoms.push((text.len(), atom));
+            text.push(ATOM_CHAR);
+            plain = range.end;
+        }
+        text.push_str(&piece[plain..]);
     }
 
     fn group(&self, block: &BlockRef<'_>) -> Group {
         match block.kind() {
             kind if kind == self.bullet || kind == self.ordered => Group::List,
             kind if kind == self.quote => Group::Quote,
+            kind if kind == self.table => Group::Table,
             kind if kind == self.code_block => {
                 Group::Code(text_attr(&block.attrs(), LANGUAGE).to_owned())
             }
@@ -352,7 +510,15 @@ impl RichText {
         let lines: Vec<String> = blocks
             .iter()
             .map(|block| {
+                if block.kind() == self.table
+                    || (block.kind() == self.rule && block.text() == "---")
+                {
+                    return block.text().to_string();
+                }
                 let line = self.inline(block);
+                if let Some(level) = self.heading_level(block.kind()) {
+                    return format!("{} {line}", "#".repeat(level));
+                }
                 match self.group(block) {
                     Group::Quote if line.is_empty() => ">".to_owned(),
                     Group::Quote => format!("> {line}"),
@@ -366,6 +532,13 @@ impl RichText {
                             "- ".to_owned()
                         };
                         indents.push(indent + marker.len());
+                        let line = if let Some(task) = line.strip_prefix('☑') {
+                            format!("[x] {}", task.trim_start())
+                        } else if let Some(task) = line.strip_prefix('☐') {
+                            format!("[ ] {}", task.trim_start())
+                        } else {
+                            line
+                        };
                         format!("{}{marker}{line}", " ".repeat(indent))
                     }
                     _ => line,
@@ -442,7 +615,9 @@ impl RichText {
             }
             let code = stack.iter().any(|open| open.mark.kind == self.code);
             match atoms.iter().find(|(at, _)| *at == range.start) {
-                Some((_, atom)) if code => out.push_str(text_attr(&atom.attrs, LABEL)),
+                Some((_, atom)) if code || atom.kind == self.shortcode => {
+                    out.push_str(text_attr(&atom.attrs, LABEL));
+                }
                 Some((_, atom)) => out.push_str(
                     &self
                         .mentions
@@ -536,6 +711,7 @@ enum Group {
     List,
     Quote,
     Code(String),
+    Table,
 }
 
 struct Open {
@@ -543,6 +719,14 @@ struct Open {
     before: String,
     after: String,
     whole: bool,
+}
+
+fn code_attrs(language: &str) -> Attrs {
+    if language.is_empty() {
+        Attrs::new()
+    } else {
+        Attrs::new().with(LANGUAGE, language)
+    }
 }
 
 fn text_attr<'a>(attrs: &'a Attrs, name: &str) -> &'a str {
@@ -671,13 +855,50 @@ impl Filter for MarkdownRules {
         match typed_char {
             '\n' => self.leave_block(tx, typed.start),
             ' ' | '`' if self.start_block(tx, &typed)? => Ok(()),
-            '*' | '_' | '~' | '`' => self.close_inline(tx, &typed, typed_char),
+            ':' if self.rich.shortcode_lookup.is_some() => {
+                self.close_inline(tx, &typed, typed_char)
+            }
+            '*' | '_' | '~' | '`' | ')' => self.close_inline(tx, &typed, typed_char),
+            _ if !typed_char.is_whitespace() => self.replace_word(tx, typed.end),
             _ => Ok(()),
         }
     }
 }
 
 impl MarkdownRules {
+    fn replace_word(&self, tx: &mut Transaction, end: usize) -> Result<(), EditError> {
+        const MAX_WORD_BYTES: usize = 8;
+        let Some(lookup) = self.rich.word_replacement else {
+            return Ok(());
+        };
+        let doc = tx.doc();
+        let start = end.saturating_sub(MAX_WORD_BYTES + 1);
+        let prefix: String = doc.text_for_range(start..end).collect();
+        let Some(word) = prefix.split_whitespace().next_back() else {
+            return Ok(());
+        };
+        let Some(replacement) = lookup(word) else {
+            return Ok(());
+        };
+        let start = end - word.len();
+        let protected = [self.rich.code, self.rich.link];
+        let after = doc.text_for_range(end..end + 1).next().unwrap_or_default();
+        if word.len() > MAX_WORD_BYTES
+            || !after.trim().is_empty()
+            || doc.block_containing(start)?.kind() == self.rich.code_block
+            || doc
+                .marks(start..end)
+                .iter()
+                .any(|mark| protected.contains(&mark.value.kind))
+        {
+            return Ok(());
+        }
+        tx.checkpoint();
+        tx.replace(start..end, replacement)?;
+        tx.select(Selection::caret(start + replacement.len()));
+        Ok(())
+    }
+
     fn start_block(&self, tx: &mut Transaction, typed: &Range<usize>) -> Result<bool, EditError> {
         let block = tx.doc().block_containing(typed.start)?;
         let (id, kind, start) = (block.id(), block.kind(), block.range().start);
@@ -687,7 +908,10 @@ impl MarkdownRules {
             .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()));
         let kind = match prefix.as_str() {
             _ if kind != self.rich.paragraph => return Ok(false),
-            "- " | "* " => self.rich.bullet,
+            "- " | "* " | "+ " => self.rich.bullet,
+            "# " | "## " | "### " | "#### " | "##### " | "###### " => {
+                self.rich.headings[prefix.len() - 2]
+            }
             "> " => self.rich.quote,
             "```" => self.rich.code_block,
             _ if numbered => self.rich.ordered,
@@ -695,7 +919,12 @@ impl MarkdownRules {
         };
         tx.checkpoint();
         tx.replace(start..typed.end, "")?;
-        tx.retype(id, kind, Attrs::new())?;
+        let attrs = if kind == self.rich.code_block {
+            Attrs::new().with(OPENING, true)
+        } else {
+            Attrs::new()
+        };
+        tx.retype(id, kind, attrs)?;
         tx.select(Selection::caret(start));
         Ok(true)
     }
@@ -703,6 +932,24 @@ impl MarkdownRules {
     fn leave_block(&self, tx: &mut Transaction, newline: usize) -> Result<(), EditError> {
         let doc = tx.doc();
         let upper = doc.block_containing(newline)?;
+        if upper.attrs().get(OPENING).is_some() {
+            let id = upper.id();
+            if let Some(language) = self.rich.fence_opener(&upper) {
+                let start = upper.range().start;
+                tx.replace(start..newline + 1, "")?;
+                tx.retype(id, self.rich.code_block, code_attrs(&language))?;
+                tx.select(Selection::caret(start));
+            } else {
+                let next = doc.block_containing(newline + 1)?.id();
+                tx.set_attr(id, OPENING, None)?;
+                tx.set_attr(next, OPENING, None)?;
+            }
+            return Ok(());
+        }
+        if self.rich.headings.contains(&upper.kind()) || upper.kind() == self.rich.rule {
+            let next = doc.block_containing(newline + 1)?.id();
+            return tx.retype(next, self.rich.paragraph, Attrs::new());
+        }
         if !upper.range().is_empty() {
             return Ok(());
         }
@@ -742,7 +989,7 @@ impl MarkdownRules {
     ) -> Result<(), EditError> {
         let doc = tx.doc();
         let block = doc.block_containing(typed.start)?;
-        if block.kind() == self.rich.code_block {
+        if block.kind() == self.rich.code_block || block.kind() == self.rich.table {
             return Ok(());
         }
         let start = block.range().start;
@@ -756,9 +1003,52 @@ impl MarkdownRules {
         }
         let line: String = doc.text_for_range(start..typed.end).collect();
         let before = &line[..line.len() - typed_char.len_utf8()];
+        if typed_char == ':' {
+            let Some((prefix, name)) = before.rsplit_once(':') else {
+                return Ok(());
+            };
+            let at = start + prefix.len();
+            if name.is_empty()
+                || name.contains(char::is_whitespace)
+                || !self.rich.allows_shortcode(doc, at..typed.end, prefix)
+            {
+                return Ok(());
+            }
+            let value = &line[prefix.len()..];
+            if let Some(atom) = self.rich.shortcode_atom(value) {
+                tx.checkpoint();
+                tx.replace(at..typed.end, "")?;
+                tx.insert_atom(at, atom)?;
+                tx.select(Selection::caret(at + ATOM_CHAR.len_utf8()));
+            } else if let Some(glyph) = self.rich.word_replacement.and_then(|lookup| lookup(value))
+            {
+                tx.checkpoint();
+                tx.replace(at..typed.end, glyph)?;
+                tx.select(Selection::caret(at + glyph.len()));
+            }
+            return Ok(());
+        }
+        if typed_char == ')'
+            && let Some((prefix, href)) = before.rsplit_once("](")
+            && let Some((left, label)) = prefix.rsplit_once('[')
+            && !label.is_empty()
+            && !left.ends_with('!')
+            && is_url(href)
+            && !href.contains(['(', ')'])
+        {
+            let at = start + left.len();
+            tx.checkpoint();
+            tx.replace(start + prefix.len()..typed.end, "")?;
+            tx.replace(at..at + 1, "")?;
+            tx.add_mark(at..at + label.len(), self.rich.link_mark(href))?;
+            tx.select(Selection::caret(at + label.len()));
+            return Ok(());
+        }
         let (delimiter, kind) = match typed_char {
+            ')' => return self.replace_word(tx, typed.end),
             '~' if before.ends_with('~') => ("~~", self.rich.strike),
             '*' if before.ends_with('*') => ("**", self.rich.bold),
+            '_' if before.ends_with('_') => ("__", self.rich.bold),
             '*' => ("*", self.rich.italic),
             '_' => ("_", self.rich.italic),
             '`' => ("`", self.rich.code),
@@ -777,7 +1067,7 @@ impl MarkdownRules {
                     || content.ends_with(char::is_whitespace)))
             || content.ends_with(typed_char)
             || content.starts_with(typed_char)
-            || (delimiter.starts_with('*') && opener_before == Some('*'))
+            || (matches!(typed_char, '*' | '_') && opener_before == Some(typed_char))
             || opener_before.is_some_and(char::is_alphanumeric)
         {
             return Ok(());

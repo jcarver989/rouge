@@ -2,10 +2,12 @@ use crate::engine::{PageScale, Placement};
 use crate::error::WebViewError;
 use crate::page::WebPage;
 use rouge_core::access::Role;
+
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, FocusHandle, IntoProp, Prop, Rect, Size, Styled, View,
-    anchor, component, device_scale, div, zoom,
+    Anchor, AnyView, BuildCx, DelegateStyle, Div, FocusHandle, IntoProp, Prop, Rect, Size, Styled,
+    View, anchor, component, device_scale, div, zoom,
 };
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 type Fallback = Box<dyn FnOnce(WebViewError) -> AnyView>;
@@ -18,6 +20,7 @@ pub struct WebView {
     page_size: Option<Prop<Size>>,
     page_opacity: Prop<f32>,
     exclusive: Option<ExclusiveGroup>,
+    floating: bool,
     fallback: Option<Fallback>,
 }
 
@@ -31,6 +34,7 @@ pub fn web_view(page: WebPage) -> WebView {
         page_size: None,
         page_opacity: Prop::Static(1.0),
         exclusive: None,
+        floating: false,
         fallback: None,
     }
 }
@@ -69,6 +73,11 @@ impl WebView {
         self
     }
 
+    pub fn floating(mut self) -> Self {
+        self.floating = true;
+        self
+    }
+
     pub fn fallback<T: View>(mut self, view: impl FnOnce(WebViewError) -> T + 'static) -> Self {
         self.fallback = Some(Box::new(move |error| view(error).into_any()));
         self
@@ -101,28 +110,46 @@ impl View for WebView {
             return;
         }
         let region = anchor();
-        let (window_zoom, device_scale) = (zoom(), device_scale());
-        page.attach(self.exclusive.map(|group| group.0), move || {
-            let opacity = self.page_opacity.get().clamp(0.0, 1.0);
-            let region = region.paint_region();
-            let mut placement = Placement::from_region(
-                &region,
-                window_zoom.get(),
-                device_scale.get(),
-                match &self.page_size {
-                    Some(size) => PageScale::Fit(size.get()),
-                    None => PageScale::Zoom(self.page_zoom.get()),
-                },
-                self.interactive.get() && opacity == 1.0,
-            );
-            placement.opacity = opacity;
-            let bounds = if placement.visible() {
-                region.bounds
-            } else {
-                Rect::ZERO
-            };
-            (placement, bounds)
-        });
+        let group = self.exclusive.map(|group| group.0);
+        let scale = move || match &self.page_size {
+            Some(size) => PageScale::Fit(size.get()),
+            None => PageScale::Zoom(self.page_zoom.get()),
+        };
+        page.attach(
+            group,
+            self.floating,
+            track_placement(region, scale, self.interactive, self.page_opacity),
+        );
         self.div.anchor(region).build(cx);
+    }
+}
+
+pub(crate) fn track_placement(
+    region: Anchor,
+    scale: impl Fn() -> PageScale + 'static,
+    interactive: Prop<bool>,
+    opacity: Prop<f32>,
+) -> impl Fn() -> (Placement, Rect) {
+    let (window_zoom, device_scale) = (zoom(), device_scale());
+    move || {
+        let paint = region.paint_region();
+        if paint.behind_overlay() {
+            return (Placement::default(), Rect::ZERO);
+        }
+        let opacity = opacity.get().clamp(0.0, 1.0);
+        let mut placement = Placement::from_region(
+            &paint,
+            window_zoom.get(),
+            device_scale.get(),
+            scale(),
+            interactive.get() && opacity == 1.0,
+        );
+        placement.opacity = opacity;
+        let bounds = if placement.visible() {
+            paint.bounds
+        } else {
+            Rect::ZERO
+        };
+        (placement, bounds)
     }
 }

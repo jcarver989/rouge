@@ -1,4 +1,5 @@
-//! Renderer-neutral Markdown documents and append streams.
+#![doc = include_str!("../README.md")]
+
 mod document;
 #[cfg(feature = "editor")]
 mod rich;
@@ -12,4 +13,4 @@ pub use stream::{
     MarkdownParseStats, MarkdownStream, MarkdownStreamChanges, MarkdownStreamIdentity,
     MarkdownStreamUpdate,
 };
-pub use text::{MarkdownLinkRange, MarkdownMarkRange, MarkdownMarks, MarkdownText};
+pub use text::{MarkdownLinkRange, MarkdownMarkRange, MarkdownMarks, MarkdownText, shortcodes};

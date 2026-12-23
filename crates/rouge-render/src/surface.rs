@@ -3,6 +3,7 @@ use crate::gpu::create_texture;
 use crate::interop::{IoSurface, import_io_surface};
 use crate::{Gpu, Rect};
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 #[cfg(not(target_arch = "wasm32"))]
 use std::mem::take;
@@ -25,7 +26,7 @@ static NEXT_SURFACE: AtomicU64 = AtomicU64::new(1);
 type Waker = Arc<dyn Fn() + Send + Sync>;
 type StatusSink = Box<dyn Fn(SurfaceStatus)>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SurfaceId(u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

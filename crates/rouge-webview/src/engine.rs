@@ -9,9 +9,15 @@ use std::sync::Arc;
 pub struct WebViewOptions {
     pub inspectable: bool,
     pub content_script: Option<String>,
+    pub allow_sandbox_fallback: bool,
 }
 
 impl WebViewOptions {
+    pub fn allow_sandbox_fallback(mut self) -> Self {
+        self.allow_sandbox_fallback = true;
+        self
+    }
+
     pub fn content_script(mut self, source: impl Into<String>) -> Self {
         self.content_script = Some(source.into());
         self
@@ -27,6 +33,7 @@ pub struct Placement {
     pub page_zoom: f32,
     pub opacity: f32,
     pub interactive: bool,
+    pub crosshair: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +62,7 @@ impl Default for Placement {
             page_zoom: 1.0,
             opacity: 1.0,
             interactive: false,
+            crosshair: false,
         }
     }
 }
@@ -91,6 +99,7 @@ impl Placement {
             page_zoom,
             opacity: 1.0,
             interactive,
+            crosshair: false,
         }
     }
 
@@ -141,6 +150,7 @@ pub enum PageCommand {
     Forward,
     Post(String),
     PostToScript(String),
+    Focus,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -153,6 +163,7 @@ pub enum WebViewEvent {
     Failed(String),
     Message(String),
     ScriptMessage(String),
+    SandboxConnected(bool),
 }
 
 #[derive(Clone)]

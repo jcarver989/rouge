@@ -7,11 +7,11 @@ autotests = false
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-readme.workspace = true
 keywords = ["gui", "ui", "layout", "compositor", "text"]
 categories = ["gui", "rendering"]
 
 [dependencies]
+jiff.workspace = true
 rouge-editor.workspace = true
 rouge-macros.workspace = true
 rouge-reactive.workspace = true
@@ -19,7 +19,7 @@ rouge-render.workspace = true
 rouge-theme.workspace = true
 tracing.workspace = true
 taffy.workspace = true
-slotmap.workspace = true
+slotmap = { workspace = true, features = ["serde"] }
 rustc-hash.workspace = true
 thiserror.workspace = true
 serde.workspace = true
@@ -30,6 +30,10 @@ image.workspace = true
 swash = "0.2"
 accesskit = "0.25"
 
+[target.'cfg(any(target_os = "macos", target_arch = "wasm32"))'.dependencies]
+emojis.workspace = true
+unicode-segmentation = "1"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 accesskit_consumer = "0.39"
 parley = "0.14"
@@ -39,6 +43,7 @@ parley = { version = "0.14", default-features = false, features = ["std"] }
 web-time.workspace = true
 
 [dev-dependencies]
+postcard.workspace = true
 wgpu.workspace = true
 tempfile.workspace = true
 

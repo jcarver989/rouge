@@ -1,13 +1,12 @@
 [package]
 name = "rouge-markdown"
 description = "Renderer-neutral Markdown documents, append streams and syntax-highlighted code blocks for Rouge"
-version = "0.11.9"
+version = "0.12.0"
 edition.workspace = true
 autotests = false
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-readme.workspace = true
 keywords = ["markdown", "commonmark", "gfm", "parser", "streaming"]
 categories = ["text-processing", "parser-implementations"]
 

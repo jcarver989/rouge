@@ -381,7 +381,10 @@ impl Document {
         for node in &mut nodes {
             node.depth -= base;
         }
-        Ok(Fragment { nodes })
+        Ok(Fragment {
+            nodes,
+            whole_blocks: false,
+        })
     }
 
     pub fn edits_since<T: TextDimension>(&self, since: &Document) -> Patch<T> {

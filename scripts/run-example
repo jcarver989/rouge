@@ -5,6 +5,7 @@ set -euo pipefail
 catalog() {
     cat <<'CATALOG'
 todomvc  todomvc            todomvc            todomvc            -
+daybreak daybreak           -                  -                  -
 collab   collab             -                  -                  -
 counter  demo               -                  -                  -                counter
 glass    demo               -                  -                  -                glass

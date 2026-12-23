@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 mod content;
 mod engine;
 mod error;
@@ -6,6 +8,7 @@ mod page;
 mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing;
+pub mod video;
 mod view;
 
 pub use content::WebContent;

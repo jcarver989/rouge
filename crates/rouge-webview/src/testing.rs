@@ -4,8 +4,12 @@ use crate::engine::{
     provide_web_engine,
 };
 use crate::error::WebViewError;
+use crate::video::{VideoEngine, VideoFormat, provide_video_engine};
+use rouge_core::SurfaceStatus;
+use rouge_reactive::{ReadSignal, SignalSender, effect, on_cleanup};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 struct Opened {
     options: WebViewOptions,
@@ -19,6 +23,10 @@ struct State {
     failure: Option<WebViewError>,
     without_scripts: bool,
     pages: Vec<Rc<Opened>>,
+    video: Option<(VideoFormat, bool)>,
+    video_placement: Option<Placement>,
+    video_status: Vec<SignalSender<SurfaceStatus>>,
+    video_drops: usize,
 }
 
 #[derive(Clone, Default)]
@@ -31,7 +39,10 @@ impl FakeEngine {
 
     pub fn install(&self) -> impl FnOnce() + 'static {
         let engine = self.clone();
-        move || provide_web_engine(engine)
+        move || {
+            provide_video_engine(engine.clone());
+            provide_web_engine(engine);
+        }
     }
 
     pub fn failing(self, error: WebViewError) -> Self {
@@ -42,6 +53,22 @@ impl FakeEngine {
     pub fn without_content_scripts(self) -> Self {
         self.0.borrow_mut().without_scripts = true;
         self
+    }
+
+    pub fn get_video(&self) -> Option<(VideoFormat, bool)> {
+        self.0.borrow().video
+    }
+
+    pub fn get_video_placement(&self) -> Option<Placement> {
+        self.0.borrow().video_placement
+    }
+
+    pub fn count_video_drops(&self) -> usize {
+        self.0.borrow().video_drops
+    }
+
+    pub fn emit_video_status(&self, index: usize, status: SurfaceStatus) {
+        self.0.borrow().video_status[index].set(status);
     }
 
     pub fn opened(&self) -> usize {
@@ -97,6 +124,32 @@ impl FakeEngine {
         if let Some(page) = self.page(page) {
             page.events.send(event);
         }
+    }
+}
+
+impl VideoEngine for FakeEngine {
+    fn mount_video(
+        &self,
+        _: Arc<[u8]>,
+        format: VideoFormat,
+        autoplay: bool,
+        placement: ReadSignal<Placement>,
+        status: SignalSender<SurfaceStatus>,
+        _: SignalSender<bool>,
+    ) {
+        let mut state = self.0.borrow_mut();
+        state.video = Some((format, autoplay));
+        state.video_status.push(status);
+        drop(state);
+        let active = self.0.clone();
+        effect(move || active.borrow_mut().video_placement = Some(placement.get()));
+        let inner = self.0.clone();
+        on_cleanup(move || {
+            let mut state = inner.borrow_mut();
+            state.video_drops += 1;
+            state.video = None;
+            state.video_placement = None;
+        });
     }
 }
 

@@ -30,6 +30,7 @@ tokio-rt = ["rouge-reactive/tokio-rt", "tokio/macros", "tokio/rt", "tokio/time"]
 updater = ["dep:rouge-update", "dep:isocountry", "dep:objc2-store-kit", "open-url", "persist"]
 
 [dependencies]
+jiff.workspace = true
 rouge-inspect = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
@@ -65,6 +66,8 @@ image.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-lite = "2"
+icu_datetime.workspace = true
+icu_locale_core.workspace = true
 notify-rust = { workspace = true, optional = true }
 zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }
 
@@ -84,11 +87,13 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSBundle", "NSData", "NSDictionary", "NSObjCRuntime", "NSRange", "NSString", "NSURL"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "UIApplication", "objc2-core-foundation", "NSLayoutAnchor", "NSLayoutConstraint", "NSText", "UIGeometry", "UIImage", "UIInterface",
+    "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UISelectionFeedbackGenerator",
     "UIKeyboardLayoutGuide", "UILayoutGuide", "UIPasteboard", "UIResponder", "UITextInput", "UITextInputTraits",
     "UITrackingLayoutGuide", "UITraitCollection", "UIView",
 ] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+postcard.workspace = true
 wgpu = { workspace = true, features = ["webgl"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
@@ -100,7 +105,7 @@ web-sys = { version = "0.3", features = [
     "InputEvent", "KeyboardEvent", "Location", "MediaQueryList", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d",
     "MediaQueryListEvent", "Navigator", "Notification", "NotificationOptions", "NotificationPermission", "Performance", "PointerEvent", "ResizeObserver",
     "ResizeObserverBoxOptions", "ResizeObserverEntry", "ResizeObserverOptions", "ResizeObserverSize",
-    "Storage", "UrlSearchParams", "WebGl2RenderingContext", "WheelEvent", "Window", "console",
+    "Storage", "TextMetrics", "UrlSearchParams", "WebGl2RenderingContext", "WheelEvent", "Window", "console",
 ] }
 
 [lints]
@@ -115,7 +120,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSNull", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSDictionary", "NSFormatter", "NSNull", "NSString", "NSTimeZone"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "CALayer", "CAMetalLayer", "CATransaction"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

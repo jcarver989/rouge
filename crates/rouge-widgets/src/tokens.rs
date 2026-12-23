@@ -17,6 +17,7 @@ pub const ICON_SIZE_LARGE: f32 = 5.0 * UNIT;
 pub const CHECKBOX_SIZE: f32 = 4.0 * UNIT;
 pub const CHECKBOX_SIZE_LARGE: f32 = 6.0 * UNIT;
 pub const TREE_INDENT: f32 = Space::X3.px();
+pub const ROW_INSET: f32 = Space::X2.px();
 pub const SCROLLBAR_WIDTH: f32 = 3.0 * UNIT;
 pub const SCROLLBAR_MIN_THUMB_HEIGHT: f32 = 8.0 * UNIT;
 
@@ -212,6 +213,10 @@ impl PropFrom<Radius> for Corners {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pace {
+    Quick,
+    QuickMove,
+    QuickLayout,
+    QuickRipple,
     Press,
     Move,
     Enter,
@@ -233,7 +238,11 @@ pub enum Pace {
 }
 
 impl Pace {
-    pub const ALL: [Pace; 18] = [
+    pub const ALL: [Pace; 22] = [
+        Pace::Quick,
+        Pace::QuickMove,
+        Pace::QuickLayout,
+        Pace::QuickRipple,
         Pace::Press,
         Pace::Move,
         Pace::Enter,
@@ -256,6 +265,10 @@ impl Pace {
 
     pub const fn timing(self) -> Timing {
         match self {
+            Pace::Quick => tween(0.1, Ease::Out),
+            Pace::QuickMove => tween(0.14, Ease::Out),
+            Pace::QuickLayout => tween(0.18, Ease::Out),
+            Pace::QuickRipple => tween(0.25, Ease::Linear),
             Pace::Press | Pace::Move | Pace::Enter => spring(600.0, 40.0),
             Pace::Exit => spring(900.0, 60.0),
             Pace::Layout => spring(260.0, 32.0),

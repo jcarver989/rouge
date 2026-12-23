@@ -4,6 +4,7 @@ use crate::image::{ImageData, ImageFormat};
 use crate::surface::SurfaceId;
 use crate::{Affine, Color, Corners, Edges, Point, Rect, Size};
 use bytemuck::{Pod, Zeroable, cast_slice};
+use serde::{Deserialize, Serialize};
 use slotmap::{SlotMap, new_key_type};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -162,13 +163,13 @@ impl ImageQuad {
     }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) enum BatchTexture {
     Atlas(ImageFormat),
     Image(ImageData),
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Batch {
     pub texture: Option<BatchTexture>,
     pub instances: Range<u32>,
@@ -303,12 +304,14 @@ fn unorm(color: Color) -> [u16; 4] {
         .map(|channel| (channel.clamp(0.0, 1.0) * f32::from(u16::MAX)).round() as u16)
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Geometry {
+    #[serde(with = "instances")]
     instances: Vec<Instance>,
     batches: Vec<Batch>,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct DrawList {
     id: u64,
     geometry: Arc<Geometry>,
@@ -653,5 +656,24 @@ impl<'a> Scene<'a> {
         };
         self.node(group.node)
             .is_none_or(|node| node.offset.is_none())
+    }
+}
+
+mod instances {
+    use super::Instance;
+    use bytemuck::{cast_slice, pod_collect_to_vec};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        values: &[Instance],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(cast_slice(values))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Instance>, D::Error> {
+        <&[u8]>::deserialize(deserializer).map(pod_collect_to_vec)
     }
 }

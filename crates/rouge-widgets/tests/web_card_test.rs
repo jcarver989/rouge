@@ -8,9 +8,36 @@ use rouge_webview::testing::FakeEngine;
 use rouge_webview::{PageCommand, WebContent, WebPage, WebViewError, WebViewEvent, web_page};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::MotionScale;
-use rouge_widgets::{Chromed, web_card};
+use rouge_widgets::{Chromed, backdrop, web_card};
 
 const PRICING_HTML: &str = "<h1>Pricing</h1>";
+
+#[rouge_core::test]
+fn a_modal_hides_only_the_pages_below_it_until_dismissed() -> TestResult {
+    let engine = FakeEngine::new();
+    let open = signal(false);
+    let mut ui = stage(&engine, move || {
+        let dialog = backdrop(
+            move || open.get(),
+            || web_card(pricing(), "preview.html".into()).w(320.0),
+        );
+        div()
+            .size_full()
+            .child(web_card(pricing(), "pricing.html".into()).w(480.0))
+            .child(dialog)
+    })?;
+    let original = engine.placement(0).ok_or("original placement")?;
+    assert!(original.visible());
+    open.set(true);
+    ui.run_until_idle()?;
+    assert!(!engine.placement(0).ok_or("background page")?.visible());
+    assert!(engine.placement(1).ok_or("dialog page")?.visible());
+    open.set(false);
+    ui.run_until_idle()?;
+    assert_eq!(engine.placement(0), Some(original));
+    assert_eq!(engine.opened(), 2);
+    Ok(())
+}
 
 #[rouge_core::test]
 fn the_page_fills_the_card_below_its_header_scaled_to_the_card_width() -> TestResult {

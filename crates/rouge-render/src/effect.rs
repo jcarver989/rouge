@@ -1,4 +1,5 @@
 use crate::{Color, Corners, Point, Rect};
+use serde::{Deserialize, Serialize};
 use std::ptr;
 
 const SHADOW_REACH: f32 = 28.0;
@@ -6,7 +7,7 @@ const HEADER: usize = 4;
 /// From the upper left, so the top and left edges catch the light.
 const DIAGONAL_RIM_ANGLE: f32 = -0.643_501_1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Inputs(u8);
 
 impl Inputs {
@@ -47,9 +48,18 @@ pub trait ShaderEffect: 'static {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+type Wgsl = &'static str;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Shader {
+    Registered(usize),
+    #[serde(skip)]
+    Source(Wgsl),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EffectInstance {
-    wgsl: &'static str,
+    shader: Shader,
     inputs: Inputs,
     clock: Option<usize>,
     values: [f32; EffectInstance::VALUES],
@@ -74,7 +84,7 @@ impl EffectInstance {
         values[3] = effect.backdrop_reach().map_or(-1.0, |reach| reach.max(0.0));
         values[HEADER..].copy_from_slice(&uniforms);
         EffectInstance {
-            wgsl: T::WGSL,
+            shader: Shader::Source(T::WGSL),
             inputs: T::INPUTS,
             clock: T::CLOCK,
             values,
@@ -93,13 +103,16 @@ impl EffectInstance {
     }
 
     pub fn wgsl(&self) -> &'static str {
-        self.wgsl
+        match self.shader {
+            Shader::Source(wgsl) => wgsl,
+            Shader::Registered(index) => panic!("rouge: shader {index} is not resolved"),
+        }
     }
 
     pub fn same_shader(&self, other: &EffectInstance) -> bool {
         self.inputs == other.inputs
             && self.clock == other.clock
-            && same_source(self.wgsl, other.wgsl)
+            && same_source(self.wgsl(), other.wgsl())
     }
 
     pub fn inputs(&self) -> Inputs {
@@ -137,14 +150,16 @@ impl EffectInstance {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Warmup {
+    #[serde(borrow)]
     pub(crate) shaders: Vec<&'static str>,
 }
 
 impl Warmup {
     pub fn builtin() -> Self {
         Warmup::default()
+            .effect::<Blur>()
             .effect::<Glass>()
             .effect::<BackdropBlur>()
             .effect::<ColorMatrix>()
@@ -155,6 +170,19 @@ impl Warmup {
     pub fn effect<T: ShaderEffect>(mut self) -> Self {
         self.shaders.push(T::WGSL);
         self
+    }
+
+    pub fn index_shader(&self, effect: &mut EffectInstance) {
+        let mut shaders = self.shaders.iter();
+        if let Some(index) = shaders.position(|wgsl| same_source(wgsl, effect.wgsl())) {
+            effect.shader = Shader::Registered(index);
+        }
+    }
+
+    pub fn resolve_shader(&self, effect: &mut EffectInstance) {
+        if let Shader::Registered(index) = effect.shader {
+            effect.shader = Shader::Source(self.shaders[index]);
+        }
     }
 }
 

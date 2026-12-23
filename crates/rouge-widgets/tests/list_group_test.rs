@@ -16,7 +16,7 @@ fn a_group_is_a_titled_card_of_touch_rows_that_stays_on_the_grid() -> TestResult
             view! {
                 <div flex col p=16.0 size_full>
                     <list_group title="Device" test_id="device">
-                        <list_row test_id="wifi" leading={icon_tile(IconName::Cloud)} chevron
+                        <list_row test_id="wifi" media={icon_tile(IconName::Cloud)} chevron
                              trailing={muted_text("Studio 5G".to_owned())}
                              on_click={move || opened.update(|count| *count += 1)}>
                             <text>"Wi-Fi"</text>

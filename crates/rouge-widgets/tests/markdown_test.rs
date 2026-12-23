@@ -1,7 +1,9 @@
 #![cfg(feature = "markdown")]
 
 use rouge_core::testing::{TestResult, TestUi, recorder};
-use rouge_core::{Color, Cursor, FrameStats, MemoryClipboard, Rect, Styled, div};
+use rouge_core::{
+    Color, Cursor, FrameStats, ImageData, InlineImage, MemoryClipboard, Rect, Styled, View, div,
+};
 use rouge_markdown::{MarkdownDocument, MarkdownStream};
 use rouge_reactive::{Runtime, Signal, signal};
 use rouge_theme::{MarkdownPalette, Rgba};
@@ -27,7 +29,7 @@ fn mentions_are_tinted_pills_the_readers_own_in_the_warning_colour_and_clicks_na
         ui.text_bounds("@Sana Haddad").ok_or("@Sana")?,
         ui.text_bounds("ok").ok_or("plain")?,
     );
-    let tint = |ui: &mut TestUi, at: Rect| ui.pixel(at.origin.x as u32 + 1, at.origin.y as u32 + 1);
+    let tint = |ui: &mut TestUi, at: Rect| ui.pixel(at.center().x as u32, at.origin.y as u32 + 1);
     let [red, green, blue, _] = tint(&mut ui, you)?;
     assert!(
         red > blue && green > blue && red > 230,
@@ -45,6 +47,42 @@ fn mentions_are_tinted_pills_the_readers_own_in_the_warning_colour_and_clicks_na
 }
 
 #[rouge_core::test]
+fn messages_and_previews_replace_only_known_shortcodes_outside_code() -> TestResult {
+    for preview in [false, true] {
+        let document = MarkdownDocument::parse("**go** :dot: `:dot:` :none:\n\n```\n:dot:\n```");
+        let red = ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?;
+        let image =
+            move |name: &str| (name == "dot").then(|| InlineImage::new(red.clone()).scale(1.25));
+        let mut ui = component_test().size(480.0, 140.0).build(move || {
+            if preview {
+                let (_, line) = MarkdownRows::new(document.blocks()).preview_with(image);
+                div().child(line.truncate()).into_any()
+            } else {
+                markdown(document).inline_image(image).into_any()
+            }
+        });
+        ui.run_until_idle()?;
+        let dot = ui.text_bounds(":dot:").ok_or("image")?;
+        let unknown = ui.text_bounds(":none:").ok_or("unknown")?;
+        let frame = ui.render()?;
+        let mut pixels = (0..480)
+            .filter(|&x| frame.pixel(x, dot.center().y as u32) == [255, 0, 0, 255])
+            .peekable();
+        assert!((*pixels.peek().ok_or("no image")? as f32 - dot.origin.x).abs() <= 1.0);
+        assert!((pixels.count() as f32 - dot.size.width).abs() <= 1.0);
+        assert!(dot.size.width < unknown.size.width / 2.0);
+
+        ui.pointer_moved(dot.center());
+        ui.run_until_idle()?;
+        assert_eq!(ui.text_of("shortcode-tooltip").as_deref(), Some(":dot:"));
+        ui.pointer_moved(unknown.center());
+        ui.run_until_idle()?;
+        assert!(ui.text_of("shortcode-tooltip").is_none());
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
 fn clicking_explicit_and_bare_links_opens_them() -> TestResult {
     let (mut ui, actions) = rendered("See [the docs](https://docs.rs) or https://example.com/a.");
     ui.click_text("the docs")?;
@@ -55,6 +93,21 @@ fn clicking_explicit_and_bare_links_opens_them() -> TestResult {
         ["https://docs.rs", "https://example.com/a"],
         "clicking plain text opens nothing"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn the_link_menu_copies_only_the_target_under_the_pointer() -> TestResult {
+    let (mut ui, actions) = rendered("[one](https://one.test) then [two](https://two.test)");
+    let clipboard = MemoryClipboard::new();
+    ui.set_clipboard(clipboard.clone());
+    ui.play(r#"hover "one""#)?;
+    ui.play(r#"right-click "then""#)?;
+    assert!(ui.text_bounds("Copy link").is_none());
+    ui.play(r#"right-click "two""#)?;
+    ui.click_text("Copy link")?;
+    assert_eq!(clipboard.text().as_deref(), Some("https://two.test"));
+    assert!(actions.borrow().is_empty());
     Ok(())
 }
 
@@ -92,16 +145,12 @@ fn compact_code_blocks_are_highlighted_without_the_copy_header() -> TestResult {
 }
 
 #[rouge_core::test]
-fn compact_prose_is_set_in_reading_type_like_the_full_document() -> TestResult {
-    let source = "Body text\n\n# Big heading\n\n#### Small heading\n";
-    let full = set_in(source, false)?;
+fn compact_messages_keep_the_document_heading_hierarchy() -> TestResult {
+    let source = "Body text\n\n# Title\n\n## Section\n\n### Detail\n";
     let compact = set_in(source, true)?;
-    assert_eq!(compact[0], full[0], "body text keeps its size");
-    assert_eq!(
-        compact[1], full[2],
-        "headings all take the smallest heading's size"
-    );
-    assert_eq!(compact[2], full[2]);
+    assert_eq!(compact, set_in(source, false)?);
+    let [_, title, section, detail] = compact;
+    assert!(title > section && section > detail);
     Ok(())
 }
 
@@ -220,7 +269,7 @@ fn every_kind_of_block_and_the_gap_before_it_is_a_whole_number_of_units_tall() -
     Ok(())
 }
 
-fn set_in(source: &str, compact: bool) -> Result<[f32; 3], String> {
+fn set_in(source: &str, compact: bool) -> Result<[f32; 4], String> {
     let document = MarkdownDocument::parse(source);
     let ui = component_test().size(600.0, 400.0).build(move || {
         let view = markdown(document).palette(palette());
@@ -233,17 +282,21 @@ fn set_in(source: &str, compact: bool) -> Result<[f32; 3], String> {
     };
     Ok([
         height("Body text")?,
-        height("Big heading")?,
-        height("Small heading")?,
+        height("Title")?,
+        height("Section")?,
+        height("Detail")?,
     ])
 }
 
 fn rendered(source: &str) -> (TestUi, Rc<RefCell<Vec<String>>>) {
     let (links, link) = recorder();
     let document = MarkdownDocument::parse(source);
-    let ui = component_test()
-        .size(600.0, 200.0)
-        .build(move || markdown(document).palette(palette()).on_link(link));
+    let ui = component_test().size(600.0, 200.0).build(move || {
+        markdown(document)
+            .palette(palette())
+            .link_menu()
+            .on_link(link)
+    });
     (ui, links)
 }
 

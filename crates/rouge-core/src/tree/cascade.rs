@@ -267,6 +267,11 @@ impl Tree {
             self.refresh_text_subtree(id);
         }
         if reshown {
+            if !self.elements[id].unseen()
+                && let Some(target) = self.autofocus_target(id)
+            {
+                self.pending_autofocus = Some(target);
+            }
             self.mark_access_subtree(id);
             if let Some(parent) = self.elements[id].parent {
                 self.mark_layer(parent, true);

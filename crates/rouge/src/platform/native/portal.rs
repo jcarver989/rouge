@@ -1,6 +1,6 @@
 use super::UserEvent;
 use futures_lite::StreamExt;
-use rouge_core::Appearance;
+use rouge_core::{Appearance, TimeFormat};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::Builder as ThreadBuilder;
 use std::time::Duration;
@@ -12,6 +12,7 @@ const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
 const INTERFACE: &str = "org.gnome.desktop.interface";
+const CLOCK_FORMAT: &str = "clock-format";
 const TEXT_SCALE: &str = "text-scaling-factor";
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const COLOR_SCHEME: &str = "color-scheme";
@@ -23,6 +24,7 @@ const MAX_TEXT_SCALE: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SystemSettings {
+    pub(crate) time_format: Option<TimeFormat>,
     pub(crate) text_scale: f64,
     pub(crate) appearance: Option<Appearance>,
 }
@@ -30,6 +32,7 @@ pub(crate) struct SystemSettings {
 impl Default for SystemSettings {
     fn default() -> Self {
         Self {
+            time_format: None,
             text_scale: 1.0,
             appearance: None,
         }
@@ -50,6 +53,8 @@ impl Portal {
             };
         };
         let settings = SystemSettings {
+            time_format: block_on(read(&connection, INTERFACE, CLOCK_FORMAT))
+                .and_then(clock_format),
             text_scale: block_on(read(&connection, INTERFACE, TEXT_SCALE))
                 .and_then(text_scale)
                 .unwrap_or(1.0),
@@ -114,6 +119,7 @@ async fn watch(
         let (namespace, key, value): (String, String, OwnedVariant) =
             message.body().deserialize()?;
         match (namespace.as_str(), key.as_str()) {
+            (INTERFACE, CLOCK_FORMAT) => settings.time_format = clock_format(value),
             (INTERFACE, TEXT_SCALE) => settings.text_scale = text_scale(value).unwrap_or(1.0),
             (APPEARANCE, COLOR_SCHEME) => settings.appearance = color_scheme(value),
             _ => continue,
@@ -124,6 +130,14 @@ async fn watch(
         let _ = waker.send_event(None);
     }
     Ok(())
+}
+
+fn clock_format(value: OwnedVariant) -> Option<TimeFormat> {
+    match <&str>::try_from(&value).ok()? {
+        "12h" => Some(TimeFormat::TwelveHour),
+        "24h" => Some(TimeFormat::TwentyFourHour),
+        _ => None,
+    }
 }
 
 fn text_scale(value: OwnedVariant) -> Option<f64> {

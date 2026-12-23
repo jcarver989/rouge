@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.12.4](https://github.com/jcarver989/rouge/compare/rouge-render-v0.12.3...rouge-render-v0.12.4) - 2026-12-15
+## [0.12.4](https://github.com/jcarver989/rouge/compare/rouge-render-v0.12.3...rouge-render-v0.12.4) - 2026-12-23
+
+### Fixed
+
+- *(render)* reset the scissor before the final WebGL blit
 
 ### Other
 
-- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+- *(web)* animate scenes in an optional compositor worker
+- Update repo docs
+- *(render)* adapt texture creation and Metal interop to wgpu 31
 
 ## [0.12.3](https://github.com/jcarver989/rouge/compare/rouge-render-v0.12.2...rouge-render-v0.12.3) - 2026-12-12
 

@@ -176,11 +176,52 @@ pub fn lightbox(
     #[prop(into, default)] on_next: Callback,
     #[prop(into)] test_id: Option<String>,
 ) -> impl View {
+    let id = test_id.clone().map(Prop::Static);
+    build_media_lightbox(
+        move || shown.with(Option::is_some),
+        move || shown.set(None),
+        on_previous,
+        on_next,
+        Callback::default(),
+        test_id,
+        move || {
+            let last = RefCell::new(None);
+            let picture = dynamic(move || {
+                if let Some(source) = shown.get() {
+                    last.replace(Some(source));
+                }
+                let source = last.borrow().clone()?;
+                Some(
+                    image(source)
+                        .fit(Fit::Contain)
+                        .max_w(pct(100.0))
+                        .max_h(pct(100.0)),
+                )
+            });
+            view! {
+                <div flex max_w=pct(100.0) min_h=0.0 rounded=Radius::Panel overflow_hidden test_id?={id.part("image")}>
+                    {picture}
+                </div>
+            }
+        },
+    )
+}
+
+pub fn build_media_lightbox<T: View>(
+    open: impl Fn() -> bool + 'static,
+    on_close: impl Into<Callback>,
+    on_previous: Callback,
+    on_next: Callback,
+    on_download: Callback,
+    test_id: Option<String>,
+    children: impl Fn() -> T + 'static,
+) -> impl View {
+    let on_close = on_close.into();
     let test_id = test_id.map(Prop::Static);
     let id = test_id.clone();
     let content = move || {
         let close = icon_button(IconName::X, "Close".to_owned())
-            .on_click(move || shown.set(None))
+            .on_click(on_close)
             .when_some(id.part("close"), IconButton::test_id);
         let step = |icon, label: &str, on_step: Callback, part| {
             on_step.is_set().then(|| {
@@ -202,31 +243,17 @@ pub fn lightbox(
                 event.stop_propagation();
             }
         };
-        let last = RefCell::new(None);
-        let picture = dynamic(move || {
-            if let Some(source) = shown.get() {
-                last.replace(Some(source));
-            }
-            let source = last.borrow().clone()?;
-            Some(
-                image(source)
-                    .fit(Fit::Contain)
-                    .max_w(pct(100.0))
-                    .max_h(pct(100.0)),
-            )
-        });
+        let download = step(IconName::Download, "Download", on_download, "download");
         view! {
             <div relative flex col items_end gap=Space::X2 max_w=pct(100.0) max_h=pct(100.0)
                  on_key_down=on_key>
-                <div flex material=Material::Mist>{previous}{next}{close}</div>
-                <div flex min_h=0.0 rounded=Radius::Panel overflow_hidden test_id?={id.part("image")}>
-                    {picture}
-                </div>
+                <div flex material=Material::Mist>{download}{previous}{next}{close}</div>
+                {children()}
             </div>
         }
     };
-    backdrop(move || shown.with(Option::is_some), content)
-        .on_dismiss(move || shown.set(None))
+    backdrop(open, content)
+        .on_dismiss(on_close)
         .when_some(test_id, Backdrop::test_id)
 }
 

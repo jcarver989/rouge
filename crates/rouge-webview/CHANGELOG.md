@@ -7,11 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.12.3](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.12.2...rouge-webview-v0.12.3) - 2026-12-15
+## [0.13.0](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.12.2...rouge-webview-v0.13.0) - 2026-12-23
+
+### Added
+
+- *(webview)* add video playback on macOS and the web
+- *(webview)* expose page geometry, focus and crosshair controls
+- *(webview)* support sandbox messaging and expose connection state
+
+### Fixed
+
+- *(webview)* hide embedded surfaces behind split view overlays
+- *(webview)* hide embedded pages behind modal dialogs
 
 ### Other
 
-- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+- Update repo docs
+- address Clippy warnings in text, widgets and webview
 
 ## [0.12.2](https://github.com/jcarver989/rouge/compare/rouge-webview-v0.12.1...rouge-webview-v0.12.2) - 2026-12-12
 

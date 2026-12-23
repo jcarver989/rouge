@@ -69,6 +69,8 @@ impl Page {
             self.clip
                 .set_interactive(self.web.view(), placement.interactive);
         }
+        #[cfg(target_os = "macos")]
+        self.clip.set_crosshair(placement.crosshair);
         match placement.layout(1.0) {
             Some(layout) => self.clip.place(self.web.view(), &layout, placement.opacity),
             None => self.clip.hide(),
@@ -81,6 +83,8 @@ impl EnginePage for Page {
         match command {
             PageCommand::Load(content) => self.load(&content),
             PageCommand::Place(placement) => self.place(&placement),
+            #[cfg(target_os = "macos")]
+            PageCommand::Focus => self.clip.focus(self.web.view()),
             command => self.web.run(command),
         }
     }

@@ -5,8 +5,8 @@ use crate::canvas::{PaintOp, TextHit};
 use crate::compositor::{LayerId, LayerModel, Lead};
 use crate::event::DragAxis;
 use crate::scroll::ScrollHandle;
-use rouge_reactive::{Signal, batch};
-use rouge_render::{Affine, Corners, Point, Rect, Size};
+use rouge_reactive::{ReadSignal, Signal, batch};
+use rouge_render::{Affine, Corners, ImageData, Point, Rect, Size};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::iter::successors;
@@ -248,6 +248,31 @@ impl Tree {
         })
     }
 
+    pub(super) fn image_hit(
+        &self,
+        id: ElementId,
+        point: Point,
+    ) -> Option<(Rect, String, ImageData)> {
+        let element = &self.elements[id];
+        let text = element.kind.text()?;
+        let local = self.to_local(id, point) - text.inset;
+        let mut hit = None;
+        text.layout
+            .as_ref()?
+            .for_each_image_span(|range, slot, data| {
+                let rect = Rect::new(slot.x, slot.y, slot.width, slot.height);
+                if rect.contains(local) {
+                    let bounds = rect.translate(element.bounds.origin + text.inset);
+                    hit = Some((
+                        self.to_window(id, bounds),
+                        text.content[range].to_owned(),
+                        data.clone(),
+                    ));
+                }
+            });
+        hit
+    }
+
     pub(crate) fn text_hit(&self, id: ElementId, point: Point) -> Option<TextHit> {
         let kind = &self.elements.get(id)?.kind;
         let local = self.to_local(id, point);
@@ -266,6 +291,10 @@ impl Tree {
         self.with_geometry(id, |geometry, layers, at| {
             geometry.to_local(point, layers, at)
         })
+    }
+
+    pub(crate) fn touch_drag_when(&self, id: ElementId) -> Option<ReadSignal<bool>> {
+        self.elements.get(id)?.extras()?.touch_drag_when
     }
 
     pub(crate) fn drag_axis(&self, id: ElementId) -> Option<DragAxis> {

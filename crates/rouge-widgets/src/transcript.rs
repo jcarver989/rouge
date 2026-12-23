@@ -9,8 +9,8 @@ use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, Ink, IntoProp, Prop,
-    ScrollAxis, StyleDelta, Styled, View, VirtualItems, component, div, dynamic, pct, show, text,
-    view, virtual_list, virtual_list_handle, window_focused,
+    ScrollAxis, StyleDelta, Styled, View, VirtualItems, VirtualListHandle, component, div, dynamic,
+    pct, show, text, view, virtual_list, virtual_list_handle, window_focused,
 };
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{Callback, KeyedList, ReadSignal, Signal, effect, memo, signal, untrack};
@@ -71,6 +71,7 @@ type Row<U> = Rc<dyn Fn(&U) -> AnyView>;
 pub struct Transcript<T: 'static, U: 'static> {
     messages: KeyedList<T, U>,
     message: Row<U>,
+    handle: Option<VirtualListHandle>,
     following: Option<Signal<bool>>,
     unread: Prop<usize>,
     earlier: Prop<Earlier>,
@@ -90,6 +91,7 @@ pub fn transcript<T: Eq + Hash + Clone + 'static, U: 'static, V: View>(
     Transcript {
         messages,
         message: Rc::new(move |row| message(row).into_any()),
+        handle: None,
         following: None,
         unread: Prop::Static(0),
         earlier: Prop::Static(Earlier::None),
@@ -103,6 +105,11 @@ pub fn transcript<T: Eq + Hash + Clone + 'static, U: 'static, V: View>(
 }
 
 impl<T, U> Transcript<T, U> {
+    pub fn handle(mut self, handle: VirtualListHandle) -> Self {
+        self.handle = Some(handle);
+        self
+    }
+
     pub fn following(mut self, following: Signal<bool>) -> Self {
         self.following = Some(following);
         self
@@ -154,7 +161,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (messages, read, id) = (self.messages, self.message, self.style.test_id.clone());
         let following = self.following.unwrap_or_else(|| signal(true));
-        let handle = virtual_list_handle();
+        let handle = self.handle.unwrap_or_else(virtual_list_handle);
         let scroll = handle.scroll_handle();
         let keys = messages.order();
         let count = memo(move || keys.with(|keys| keys.len()));
@@ -182,12 +189,19 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
                 });
             });
         }
+        let at_end = memo(move || {
+            if following.get() {
+                return true;
+            }
+            let extent = scroll.extent();
+            extent.viewport.height > 0.0 && extent.max_offset().y == 0.0
+        });
         let on_read = self.on_read;
         if on_read.is_set() {
             let focused = window_focused();
             effect(move || {
                 count.get();
-                if following.get() && focused.get() {
+                if at_end.get() && focused.get() {
                     untrack(|| on_read.call());
                 }
             });
@@ -220,7 +234,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         };
         let jump = view! {
             <div absolute right=Space::X4 bottom=Space::X4 flex>
-                <show when={move || !following.get() && count.get() > 0} children=jump
+                <show when={move || !at_end.get() && count.get() > 0} children=jump
                      enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)/>
             </div>
         };

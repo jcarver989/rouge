@@ -5,8 +5,8 @@ use crate::typography::TITLE;
 use crate::typography::UiStyles;
 use crate::util::{focus_ring, hit_box};
 use rouge_core::{
-    BuildCx, Color, DelegateStyle, Div, Ground, Ink, IntoProp, Prop, StyleDelta, Styled, View,
-    component, div, scroll, show, text, view,
+    AnyView, BuildCx, Color, DelegateStyle, Div, Ground, Ink, IntoProp, Prop, StyleDelta, Styled,
+    View, component, div, scroll, show, text, view,
 };
 use rouge_reactive::Callback;
 
@@ -14,6 +14,7 @@ pub struct Chip {
     label: String,
     icon: Option<IconName>,
     glyph: Option<String>,
+    leading: Option<AnyView>,
     count: Prop<usize>,
     size: ControlSize,
     selected: Prop<bool>,
@@ -29,6 +30,7 @@ pub fn chip(#[prop(into)] label: String) -> Chip {
         label,
         icon: None,
         glyph: None,
+        leading: None,
         count: Prop::Static(0),
         size: ControlSize::Medium,
         selected: Prop::Static(false),
@@ -42,6 +44,11 @@ pub fn chip(#[prop(into)] label: String) -> Chip {
 impl Chip {
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn leading(mut self, view: impl View) -> Self {
+        self.leading = Some(view.into_any());
         self
     }
 
@@ -101,6 +108,7 @@ impl View for Chip {
             ControlSize::Small => ControlSize::Small.metrics(),
             ControlSize::Medium | ControlSize::Large => ControlSize::Medium.metrics(),
         };
+        let has_glyph = self.glyph.is_some();
         let glyph = self.glyph.map(|glyph| {
             text(glyph)
                 .no_wrap()
@@ -113,6 +121,7 @@ impl View for Chip {
             <div flex flex_none items_center gap=Space::X1 h=height px=inset rounded=Radius::Control border=1.0
                  border_color=Ink::Border text_color=Ink::Secondary>
                 {self.icon.map(Icon::inherit)}
+                {self.leading}
                 {glyph}
                 {label}
                 {count}
@@ -124,10 +133,17 @@ impl View for Chip {
             face
         } else {
             face.selected(move |style| {
-                style
-                    .bg(Ground::Accent)
-                    .border_color(Color::TRANSPARENT)
-                    .text_color(Ink::Text)
+                if has_glyph {
+                    style
+                        .bg(Ground::AccentTint)
+                        .border_color(Ink::Accent)
+                        .text_color(Ink::Accent)
+                } else {
+                    style
+                        .bg(Ground::Accent)
+                        .border_color(Color::TRANSPARENT)
+                        .text_color(Ink::Text)
+                }
             })
             .is_selected(self.selected)
         }

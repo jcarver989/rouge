@@ -12,6 +12,7 @@ use crate::explain::{Explanation, PatchEvent};
 use crate::file::IncomingFile;
 use crate::inspect::{Input, Journal, Session, Snapshot, Target};
 use crate::keymap::Keymap;
+use crate::locale::Locale;
 use crate::motion::{Clock, UiContext};
 use crate::occlusion::Occlusions;
 use crate::outline::Outline;
@@ -29,8 +30,8 @@ use crate::window::{
     Appearance, AppearanceMode, EditAction, Menu, MenuItem, Sent, WindowCommand, WindowHandle,
 };
 use rouge_reactive::{
-    Scope, Signal, batch, poll_tasks, provide_context, run_once, signal, start_trace, stats,
-    take_stale_reads, take_trace, untrack,
+    ReadSignal, Scope, Signal, batch, poll_tasks, provide_context, run_once, signal, start_trace,
+    stats, take_stale_reads, take_trace, untrack,
 };
 use rouge_render::{Color, Edges, Point, Rect, Size};
 use rouge_theme::Scheme;
@@ -49,6 +50,7 @@ use web_time::Instant;
 const MAX_RELAYOUTS: usize = 4;
 const DRAG_SLOP: f32 = 3.0;
 const DRAG_SCROLL_FRAME: f64 = 1.0 / 60.0;
+const HELD_DRAG_SLOP: f32 = 5.0;
 const TOUCH_SLOP: f32 = 8.0;
 const BUSY_SHOWN: usize = 4;
 const VELOCITY_WINDOW: f64 = 0.1;
@@ -89,12 +91,33 @@ impl Samples {
 struct Drag {
     element: ElementId,
     axis: Option<DragAxis>,
+    ready: Option<ReadSignal<bool>>,
     start: Point,
     local_start: Point,
     last: Point,
     started: bool,
     ticked: f64,
     samples: Samples,
+}
+
+impl Drag {
+    fn armed(&self) -> bool {
+        self.ready
+            .is_some_and(|ready| ready.try_get() == Some(true))
+    }
+
+    fn crosses_slop(&mut self, position: Point) -> bool {
+        let slop = if self.ready.is_none() {
+            DRAG_SLOP
+        } else if self.armed() {
+            HELD_DRAG_SLOP
+        } else {
+            self.last = position;
+            return false;
+        };
+        let delta = position - self.last;
+        delta.x.hypot(delta.y) >= slop
+    }
 }
 
 struct Touch {
@@ -224,6 +247,7 @@ impl Ui {
                     appearance: signal(appearance),
                     appearance_mode: signal(AppearanceMode::System),
                     scheme: signal(Scheme::default()),
+                    locale: signal(Locale::default()),
                     focused: signal(true),
                     size: size.read_only(),
                     scope,
@@ -538,6 +562,14 @@ impl Ui {
         scope.run(|| batch(|| tree.paint(cache, text_system)))
     }
 
+    pub fn reset_compositor(&mut self) {
+        self.committed_size = None;
+        self.committed_scale = None;
+        self.committed_clear = None;
+        self.tree.layers.write().invalidate();
+        self.repaint_all();
+    }
+
     pub fn repaint_all(&mut self) {
         self.cache.restart();
         self.tree.invalidate_paint();
@@ -579,11 +611,20 @@ impl Ui {
         self.window_handle.route.set_if_changed(route.into());
     }
 
+    pub fn set_locale(&mut self, locale: impl Into<Locale>) {
+        self.window_handle.set_locale(locale);
+    }
+
     pub fn set_focused(&mut self, focused: bool) {
         if !focused {
             self.pointer_cancel();
         }
-        self.window_handle.focused.set_if_changed(focused);
+        if self.window_handle.focused.set_if_changed(focused)
+            && focused
+            && self.tree.focused().is_none()
+        {
+            self.mutate(Tree::activate_view);
+        }
     }
 
     pub fn take_window_commands(&mut self) -> Vec<WindowCommand> {
@@ -1348,6 +1389,11 @@ impl Ui {
             self.drag = targets.first().map(|(element, _)| Drag {
                 element: *element,
                 axis: tree.drag_axis(*element),
+                ready: if touch {
+                    tree.touch_drag_when(*element)
+                } else {
+                    None
+                },
                 start: position,
                 local_start: tree.to_local(*element, position),
                 last: position,
@@ -1364,7 +1410,9 @@ impl Ui {
         self.lift(Input::Up);
         self.held = None;
         let primary = button == PointerButton::Primary;
-        let dragged = self.drag.take_if(|_| primary).filter(|drag| drag.started);
+        let pending = self.drag.take_if(|_| primary);
+        let held = pending.as_ref().is_some_and(Drag::armed);
+        let dragged = pending.filter(|drag| drag.started);
         if let Some(drag) = &dragged {
             self.drag_event(
                 drag,
@@ -1390,7 +1438,7 @@ impl Ui {
         } else {
             Vec::new()
         };
-        if dragged.is_none() && !selected {
+        if dragged.is_none() && !held && !selected {
             self.dispatch(&clicked, On::Click, position, button);
         }
         if self.outside {
@@ -1442,6 +1490,9 @@ impl Ui {
                 let travel = position - touch.start;
                 let distance = travel.x.hypot(travel.y);
                 let yields = self.drag.as_ref().is_some_and(|drag| {
+                    if drag.ready.is_some() && !drag.started {
+                        return distance >= TOUCH_SLOP && !drag.armed();
+                    }
                     !drag.started
                         && distance >= DRAG_SLOP
                         && drag.axis.is_some_and(|axis| {
@@ -1605,7 +1656,7 @@ impl Ui {
         let Some(drag) = &mut self.drag else { return };
         drag.samples.push(now, position);
         let travel = position - drag.start;
-        if !drag.started && travel.x.hypot(travel.y) < DRAG_SLOP {
+        if !drag.started && !drag.crosses_slop(position) {
             return;
         }
         let Some(mut drag) = self.drag.take() else {
@@ -1616,6 +1667,9 @@ impl Ui {
         }
         if !drag.started {
             drag.started = true;
+            if drag.ready.is_some() {
+                self.mutate(Tree::release);
+            }
             let path = self.tree.hover_path().to_vec();
             self.mutate(|tree| tree.capture(&path, drag.element));
             self.drag_event(&drag, DragPhase::Start, drag.start);

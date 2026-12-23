@@ -1,8 +1,9 @@
 use crate::image::{ImageData, ImageFormat};
+use serde::{Deserialize, Serialize};
 use std::mem::take;
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AtlasRect {
     pub x: u32,
     pub y: u32,
@@ -19,7 +20,7 @@ pub enum AtlasError {
     Full(ImageFormat),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PerFormat<T> {
     alpha: T,
     color: T,
@@ -45,13 +46,13 @@ impl<T> PerFormat<T> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AtlasWrite {
     pub rect: AtlasRect,
     pub image: ImageData,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AtlasUploads {
     pub cleared: bool,
     pub writes: Vec<AtlasWrite>,

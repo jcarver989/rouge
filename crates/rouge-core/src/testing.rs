@@ -11,12 +11,13 @@ use crate::inspect::{
     Actor, DRAG_STEPS, Gesture, Journal, Missing, Stage, Step, Target as On, drag_pointer,
     immediate, locate, perform, press_chords, settle_pointer, steps,
 };
+use crate::locale::Locale;
 use crate::outline::OutlineNode;
 use crate::text::{Font, TextSystem};
 use crate::theme::{Palette, Theme};
 use crate::ui::{Ui, Wake};
 use crate::view::View;
-use crate::window::{Appearance, Menu, WindowCommand};
+use crate::window::{Appearance, Menu, WindowCommand, window_handle};
 use accesskit_consumer::{NodeRef, Tree as AccessTree, TreeChangeHandler, common_filter};
 use rouge_reactive::take_stale_reads;
 use rouge_render::headless::{Image, ImageDiff, headless_gpu};
@@ -158,6 +159,11 @@ impl TestUiBuilder {
     pub fn convention(mut self, convention: KeyConvention) -> Self {
         self.convention = convention;
         self
+    }
+
+    pub fn locale(self, locale: impl Into<Locale>) -> Self {
+        let locale = locale.into();
+        self.setup(move || window_handle().set_locale(locale))
     }
 
     pub fn appearance(mut self, appearance: Appearance) -> Self {

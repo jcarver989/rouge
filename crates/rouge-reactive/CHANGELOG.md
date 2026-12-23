@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.11.2](https://github.com/jcarver989/rouge/compare/rouge-reactive-v0.11.1...rouge-reactive-v0.11.2) - 2026-12-15
+## [0.11.2](https://github.com/jcarver989/rouge/compare/rouge-reactive-v0.11.1...rouge-reactive-v0.11.2) - 2026-12-23
 
 ### Added
 
-- make sleep follow the TestUi clock by default ([#340](https://github.com/jcarver989/rouge/pull/340))
+- make sleep follow the TestUi clock by default
 
 ### Fixed
 
@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
-- make widget stories optional and keep checks for existing stories ([#78](https://github.com/jcarver989/rouge/pull/78))
+- Update repo docs
 
 ## [0.11.1](https://github.com/jcarver989/rouge/compare/rouge-reactive-v0.11.0...rouge-reactive-v0.11.1) - 2026-12-09
 

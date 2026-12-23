@@ -1,12 +1,19 @@
 use rouge_core::access::Role as AccessRole;
 use rouge_core::testing::{TestResult, counter};
 use rouge_core::view;
-use rouge_core::{ClipboardMedia, MemoryClipboard, Point, Styled, View, div, show};
+use rouge_core::{
+    ClipboardMedia, Color, ImageData, ImageSource, InlineImage, MemoryClipboard, Point, Styled,
+    View, div, show,
+};
 use rouge_markdown::{MentionSyntax, RichText};
-use rouge_reactive::{Signal, signal};
+use rouge_reactive::{Signal, memo, signal};
+#[cfg(all(feature = "syntax", feature = "all-languages"))]
+use rouge_theme::{Rgba, UiPalette};
 use rouge_widgets::testing::component_test;
 use rouge_widgets::tokens::MotionScale;
-use rouge_widgets::{ComposerDraft, ComposerMessage, Material, PickerItem, Trigger, composer};
+use rouge_widgets::{
+    ComposerDraft, ComposerMessage, CustomEmoji, Material, PickerItem, Trigger, composer,
+};
 use std::ops::Range;
 
 #[rouge_core::test]
@@ -94,6 +101,32 @@ fn a_composer_sends_attachments_without_text_waits_while_blocked_and_hands_over_
 }
 
 #[rouge_core::test]
+fn newer_emoji_can_be_pasted_but_are_not_suggested() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let sent = signal(Vec::new());
+    let mut ui = component_test().size(480.0, 400.0).build(move || {
+        view! {
+            <div pt=300.0>
+                <composer draft=draft test_id="composer" completions=[Trigger::emoji()]
+                     on_send={recorder(sent)} w=440.0/>
+            </div>
+        }
+    });
+    ui.click_on("composer-input")?;
+    ui.type_text(":cracking");
+    ui.run_until_idle()?;
+    assert!(ui.text_bounds("No emoji found").is_some());
+    let clipboard = MemoryClipboard::new();
+    clipboard.set_text("🫫");
+    ui.set_clipboard(clipboard);
+    ui.press("escape cmd-a cmd-v");
+    ui.run_until_idle()?;
+    ui.press("enter");
+    assert_eq!(sent.get(), ["🫫"]);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from() -> TestResult {
     let (draft, sent) = (
         ComposerDraft::new(RichText::new()),
@@ -166,14 +199,13 @@ fn typing_a_trigger_opens_matching_completions_that_arrows_and_enter_choose_from
         ui.bounds_of("composer-completions").is_none(),
         "and it stays away for that word"
     );
-    ui.type_text(" :tad");
+    ui.type_text(" :ta");
     ui.run_until_idle()?;
     ui.press("enter");
-    assert!(
-        draft.markdown().ends_with("🎉 "),
-        "emoji complete to the glyph: {}",
-        draft.markdown()
-    );
+    ui.type_text("@ma");
+    ui.run_until_idle()?;
+    ui.press("enter");
+    assert!(draft.markdown().ends_with("🎉 @Maya Okafor "));
     ui.press("enter");
     assert_eq!(sent.get().len(), 1);
     Ok(())
@@ -218,6 +250,76 @@ fn the_formatting_toolbar_opens_on_demand_and_formats_the_selection() -> TestRes
 }
 
 #[rouge_core::test]
+fn pasted_headings_step_down_in_size_in_the_composer() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test()
+        .size(480.0, 320.0)
+        .build(move || bare_composer(draft));
+    let clipboard = MemoryClipboard::new();
+    clipboard.set_text("# Title\n## Section\n### Detail");
+    ui.set_clipboard(clipboard);
+    ui.click_on("composer-input")?;
+    ui.press("cmd-v");
+    ui.run_until_idle()?;
+    let title = ui.text_bounds("Title").ok_or("title")?.size.height;
+    let section = ui.text_bounds("Section").ok_or("section")?.size.height;
+    let detail = ui.text_bounds("Detail").ok_or("detail")?.size.height;
+    assert!(
+        title > section && section > detail,
+        "{title} {section} {detail}"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn pasted_markdown_is_editable_and_sends_as_markdown() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let sent = signal(Vec::<String>::new());
+    let mut ui = component_test().size(480.0, 400.0).build(move || {
+        view! { <composer draft=draft test_id="composer" w=440.0 on_send={recorder(sent)}/> }
+    });
+    let clipboard = MemoryClipboard::new();
+    let source = "## Release\n\n- **Ready** and _tested_\n- ~~later~~ `now`\n\n> [notes](https://example.com)\n\n```rust\nlet n = 1;\n```";
+    clipboard.set_text(source);
+    ui.set_clipboard(clipboard);
+    ui.click_on("composer-input")?;
+    ui.press("cmd-v");
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), source);
+    assert!(ui.text_bounds("Release").is_some());
+    assert!(ui.text_bounds("**Ready**").is_none());
+    ui.press("enter");
+    assert_eq!(sent.get(), [source]);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn paste_replaces_the_selection_in_one_undo_and_leaves_code_literal() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test()
+        .size(480.0, 300.0)
+        .build(move || bare_composer(draft));
+    let clipboard = MemoryClipboard::new();
+    clipboard.set_text("**new**");
+    ui.set_clipboard(clipboard.clone());
+    ui.click_on("composer-input")?;
+    ui.type_text("the old");
+    ui.press("shift-left shift-left shift-left cmd-v");
+    assert_eq!(draft.markdown(), "the **new**");
+    ui.press("cmd-z");
+    assert_eq!(draft.markdown(), "the old");
+    clipboard.set_text("- first\n- second");
+    ui.press("cmd-a cmd-v");
+    assert_eq!(draft.markdown(), "- first\n- second");
+    clipboard.set_text("**new**");
+    draft.set_markdown("```\nx\n```")?;
+    ui.run_until_idle()?;
+    ui.press("cmd-v");
+    assert_eq!(draft.markdown(), "```\nx**new**\n```");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn typed_markdown_and_shortcuts_become_formatting_that_sends_as_markdown() -> TestResult {
     let (draft, sent) = (
         ComposerDraft::new(RichText::new()),
@@ -257,6 +359,143 @@ fn typed_markdown_and_shortcuts_become_formatting_that_sends_as_markdown() -> Te
 }
 
 #[rouge_core::test]
+fn deleting_an_empty_formatted_block_returns_to_plain_text() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    for prefix in ["```", "- ", "1. ", "> "] {
+        ui.type_text(prefix);
+        assert_ne!(draft.markdown(), "");
+        ui.press("backspace");
+        ui.type_text("plain");
+        assert_eq!(draft.markdown(), "plain", "after {prefix:?}");
+        ui.press("cmd-a backspace");
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "syntax", feature = "all-languages"))]
+#[rouge_core::test]
+fn typed_fence_openers_consume_the_language_instead_of_sending_it() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test()
+        .size(460.0, 360.0)
+        .build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    for (tag, key) in [
+        ("rust", "enter"),
+        ("js", "shift-enter"),
+        ("", "shift-enter"),
+    ] {
+        ui.type_text(&format!("```{tag}"));
+        ui.press(key);
+        ui.type_text("let n = 1;");
+        ui.press("shift-enter");
+        ui.type_text("run(n);");
+        ui.run_until_idle()?;
+        assert_eq!(
+            draft.markdown(),
+            format!("```{tag}\nlet n = 1;\nrun(n);\n```")
+        );
+        assert_eq!(ui.bounds_of_all("code-language").len(), 1);
+        ui.press("cmd-a delete");
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "syntax", feature = "all-languages"))]
+#[rouge_core::test]
+fn the_language_picker_changes_one_whole_fence_and_restores_editing() -> TestResult {
+    let original = "```rust\nfirst\nsecond\n```\n\nnext";
+    let draft = ComposerDraft::from_markdown(RichText::new(), original)?;
+    let mut ui = component_test()
+        .size(480.0, 580.0)
+        .build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    ui.press("cmd-end");
+    ui.click_on("code-language")?;
+    ui.run_until_idle()?;
+    ui.type_text("python");
+    ui.press("enter");
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), original.replace("rust", "python"));
+    ui.press("cmd-z");
+    assert_eq!(draft.markdown(), original);
+    ui.run_until_idle()?;
+    ui.click_on("code-language")?;
+    ui.run_until_idle()?;
+    ui.type_text("plain text");
+    ui.press("enter");
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), original.replace("rust", ""));
+    Ok(())
+}
+
+#[cfg(all(feature = "syntax", feature = "all-languages"))]
+#[rouge_core::test]
+fn pasted_fences_highlight_multiline_syntax_and_recolor_while_editing() -> TestResult {
+    let palette = UiPalette {
+        accent_ink: Rgba::new(255, 0, 0, 255),
+        ..UiPalette::default()
+    };
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test()
+        .palette(palette)
+        .size(480.0, 400.0)
+        .build(move || bare_composer(draft));
+    let clipboard = MemoryClipboard::new();
+    clipboard.set_text("```rust\n/*\nlet n = 1;\n```");
+    ui.set_clipboard(clipboard);
+    ui.click_on("composer-input")?;
+    ui.press("cmd-v");
+    ui.run_until_idle()?;
+    let red = |[r, g, b, _]: [u8; 4]| r > 160 && g < 90 && b < 90;
+    let line = ui.text_bounds("let n").ok_or("second line")?;
+    assert!(!ui.render()?.any(line, red));
+    ui.press("up end");
+    ui.type_text(" */");
+    ui.run_until_idle()?;
+    assert!(ui.render()?.any(line, red), "let is now a keyword");
+    assert_eq!(draft.markdown(), "```rust\n/* */\nlet n = 1;\n```");
+    draft.set_markdown("```\n#!/usr/bin/env python\nreturn False\n```")?;
+    ui.run_until_idle()?;
+    let plain = ui.text_bounds("return False").ok_or("plain code")?;
+    assert!(
+        !ui.render()?.any(plain, red),
+        "no language inference from a shebang"
+    );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn deleting_a_fenced_draft_is_undoable_and_leaves_no_fence() -> TestResult {
+    let draft = ComposerDraft::from_markdown(RichText::new(), "```rust\none\ntwo\n```")?;
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    ui.press("cmd-a delete");
+    assert_eq!(draft.markdown(), "");
+    ui.press("cmd-z");
+    assert_eq!(draft.markdown(), "```rust\none\ntwo\n```");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn backspace_leaves_an_empty_final_code_line_without_erasing_the_previous_line() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.click_on("composer-input")?;
+    ui.type_text("```code");
+    ui.press("shift-enter");
+    ui.type_text("x");
+    ui.press("backspace");
+    assert_eq!(draft.markdown(), "```\ncode\n\n```");
+    ui.press("backspace");
+    ui.type_text("plain");
+    assert_eq!(draft.markdown(), "```\ncode\n```\n\nplain");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_chosen_mention_is_one_styled_token_that_sends_as_the_hosts_syntax() -> TestResult {
     let rich = RichText::new().mentions(Tokens);
     let (draft, sent) = (ComposerDraft::new(rich), signal(Vec::<String>::new()));
@@ -291,6 +530,60 @@ fn a_chosen_mention_is_one_styled_token_that_sends_as_the_hosts_syntax() -> Test
     ui.run_until_idle()?;
     ui.press("enter");
     assert_eq!(sent.get(), ["hi <@U1>"]);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_chosen_custom_emoji_is_one_token_that_shows_its_image_and_sends_as_its_shortcode() -> TestResult
+{
+    let red = ImageData::rgba8(1, 1, vec![255, 0, 0, 255])?;
+    let picture = signal(None::<ImageData>);
+    let draft = ComposerDraft::new(RichText::new().shortcodes(|name| name == "party-parrot"))
+        .inline_image(move |_| picture.get().map(|data| InlineImage::new(data).scale(1.25)));
+    let mut ui = component_test().size(480.0, 400.0).clear(Color::WHITE).build(move || {
+        let custom = memo(move || {
+            vec![CustomEmoji {
+                id: "parrot".into(),
+                name: "party-parrot".to_owned(),
+                image: memo(move || picture.get().map(ImageSource::Data)),
+            }]
+        });
+        view! {
+            <div p=10.0 pt=300.0>
+                <composer draft=draft test_id="composer" completions={[Trigger::emoji_with(custom, signal(Vec::new()), |_| {})]}
+                     w=440.0/>
+            </div>
+        }
+    });
+    ui.click_on("composer-input")?;
+    ui.type_text("hi :party-p");
+    ui.run_until_idle()?;
+    picture.set(Some(red));
+    ui.run_until_idle()?;
+    let row = ui.rect_of(":party-parrot:")?.center().y as u32;
+    assert!(ui.first_x([255, 0, 0, 255], row)? < 480);
+    ui.click_on(":party-parrot:")?;
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), "hi :party-parrot: ");
+    let row = ui.rect_of("composer-input")?.center().y as u32;
+    assert!(ui.first_x([255, 0, 0, 255], row)? < 480);
+    ui.press("backspace backspace");
+    assert_eq!(draft.markdown(), "hi ");
+    ui.type_text(":party-parrot:");
+    ui.run_until_idle()?;
+    assert_eq!(draft.markdown(), "hi :party-parrot:");
+    ui.press("backspace");
+    assert_eq!(draft.markdown(), "hi ");
+    ui.type_text(":unknown:");
+    ui.press("backspace");
+    assert_eq!(draft.markdown(), "hi :unknown");
+    draft.clear();
+    ui.type_text("`try :party-parrot:`");
+    assert_eq!(draft.markdown(), "`try :party-parrot:`");
+    draft.clear();
+    ui.type_text("hi ");
+    draft.insert(":party-parrot:");
+    assert_eq!(draft.markdown(), "hi :party-parrot:");
     Ok(())
 }
 
@@ -358,6 +651,22 @@ fn a_docked_composer_keeps_its_extras_in_the_bar_and_a_read_only_one_explains_it
         ui.bounds_of("locked-input").is_none(),
         "a read-only composer has no input"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_default_composer_waits_for_focus_and_accepts_the_link_shortcut() -> TestResult {
+    let draft = ComposerDraft::new(RichText::new());
+    let mut ui = component_test().build(move || bare_composer(draft));
+    ui.run_until_idle()?;
+    assert!(!ui.has_focus());
+    ui.set_focused(false);
+    ui.set_focused(true);
+    assert!(!ui.has_focus());
+    ui.click_on("composer-input")?;
+    ui.press("cmd-k");
+    ui.run_until_idle()?;
+    assert!(ui.bounds_of("composer-link").is_some());
     Ok(())
 }
 

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.4](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.3.3...rouge-stories-v0.3.4) - 2026-12-15
+## [0.3.4](https://github.com/jcarver989/rouge/compare/rouge-stories-v0.3.3...rouge-stories-v0.3.4) - 2026-12-23
 
 ### Other
 

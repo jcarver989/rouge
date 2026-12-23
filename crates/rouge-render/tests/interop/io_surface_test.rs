@@ -15,6 +15,7 @@ fn an_io_surface_has_its_size_and_keeps_what_is_written() -> Result<(), Box<dyn 
     let surface = IoSurface::new(6, 3)?;
     assert_eq!((surface.width(), surface.height()), (6, 3));
     assert_ne!(surface.global_id(), 0);
+    assert!(surface.write(|bytes, _| bytes.iter().all(|&byte| byte == 0))?);
     surface.write(|bytes, stride| bytes[stride + 4..stride + 8].copy_from_slice(&[1, 2, 3, 4]))?;
     let read = surface.write(|bytes, stride| bytes[stride + 4..stride + 8].to_vec())?;
     assert_eq!(read, [1, 2, 3, 4]);

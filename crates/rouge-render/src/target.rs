@@ -8,12 +8,12 @@ use wgpu::{
 pub struct TargetFrame {
     pub view: TextureView,
     texture: Option<SurfaceTexture>,
-    size: (u32, u32),
 }
 
 impl TargetFrame {
     pub fn size(&self) -> (u32, u32) {
-        self.size
+        let size = self.view.texture().size();
+        (size.width, size.height)
     }
 
     pub fn present(self, gpu: &Gpu) {
@@ -171,7 +171,6 @@ impl Target {
             }
         };
         Acquire::Frame(TargetFrame {
-            size: (texture.width(), texture.height()),
             view: texture.create_view(&TextureViewDescriptor::default()),
             texture: surface,
         })

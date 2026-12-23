@@ -1661,6 +1661,27 @@ fn scrolling_swaps_rows_in_and_out_in_the_same_frame_and_otherwise_does_no_layou
 }
 
 #[rouge_core::test]
+fn a_list_can_open_partway_through_a_row_taller_than_its_estimate() {
+    let handle = virtual_list_handle();
+    let following = signal(false);
+    handle.scroll_to_row_offset(50, 240.0);
+    let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
+        virtual_list(
+            || 100,
+            20.0,
+            |index| div().h(if index == 50 { 400.0 } else { 20.0 }),
+        )
+        .measure_rows()
+        .handle(handle)
+        .follow_end(following)
+        .size_full()
+    });
+    ui.advance(0.0);
+    assert_eq!(handle.row_offset(), Some((50, 240.0)));
+    assert!(!following.get());
+}
+
+#[rouge_core::test]
 fn a_following_list_sticks_to_its_end_until_scrolled_up_and_resumes_at_the_bottom() {
     let (count, following) = (signal(20_usize), signal(true));
     let mut ui = TestUiBuilder::default().size(100.0, 100.0).build(move || {
@@ -1928,6 +1949,34 @@ fn an_axis_locked_drag_yields_to_a_scroller_that_can_still_move() -> TestResult 
         (50.0, 0.0),
         "at its top edge the list cannot move down, so the drag takes the pull"
     );
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_gated_touch_drag_yields_to_the_scroller_until_armed() -> TestResult {
+    let (handle, ready, dragged) = (scroll_handle(), signal(false), signal(false));
+    let mut ui = scroller(handle, move || {
+        div()
+            .h(1000.0)
+            .touch_drag_when(ready.read_only())
+            .on_drag(move |_| dragged.set(true))
+    });
+    let from = Point::new(50.0, 80.0);
+    let to = Point::new(50.0, 30.0);
+    ui.swipe(from, to);
+    assert!(handle.offset().y > 0.0);
+    assert!(!dragged.get());
+    ui.run_until_idle()?;
+    let rested = handle.offset();
+    ui.touch(TouchPhase::Start, from);
+    ui.touch(TouchPhase::Move, Point::new(50.0, 74.0));
+    ready.set(true);
+    ui.touch(TouchPhase::Move, Point::new(50.0, 72.0));
+    assert!(!dragged.get());
+    ui.touch(TouchPhase::Move, to);
+    ui.touch(TouchPhase::End, to);
+    assert!(dragged.get());
+    assert_eq!(handle.offset(), rested);
     Ok(())
 }
 

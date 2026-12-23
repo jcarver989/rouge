@@ -1,5 +1,6 @@
 use crate::common::spin;
 use Wake::{At, Due};
+use postcard::{from_bytes, to_allocvec};
 use rouge_core::testing::{BLUE, LINEAR, TestResult};
 use rouge_core::{
     AnyEffect, Blur, Color, CompositorActor, CompositorEvent, Credit, Div, Frame, Glass, Keyframes,
@@ -10,7 +11,8 @@ use rouge_reactive::{Signal, signal};
 use rouge_render::headless::{Image, assert_near, headless_gpu};
 use rouge_render::testing::{Pattern, RecordingPresenter, TestSurface};
 use rouge_render::{
-    GpuError, Handoff, Presenting, RenderMemory, RenderStats, Surfaces, Target, TextureFormat,
+    EffectInstance, GpuError, Handoff, Presenting, RenderMemory, RenderStats, Surfaces, Target,
+    TextureFormat,
 };
 use std::error::Error;
 use std::mem::take;
@@ -24,6 +26,55 @@ const CONFIG: WindowConfig = WindowConfig {
     visible: true,
     pacing: Pacing::Compositor,
 };
+
+#[test]
+fn transferred_effects_reference_the_registered_shader_instead_of_copying_its_source() -> TestResult
+{
+    let effect = EffectInstance::new(&Glass::new());
+    let shaders = Warmup::builtin();
+    let mut indexed = effect;
+    shaders.index_shader(&mut indexed);
+    let bytes = to_allocvec(&indexed)?;
+    assert!(bytes.len() < effect.wgsl().len());
+    let mut decoded: EffectInstance = from_bytes(&bytes)?;
+    shaders.resolve_shader(&mut decoded);
+    assert_eq!(decoded, effect);
+    let mut unregistered = effect;
+    Warmup::default().index_shader(&mut unregistered);
+    assert!(to_allocvec(&unregistered).is_err());
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_transferred_scene_keeps_animating_without_the_ui_and_can_be_replaced() -> TestResult {
+    let (offset, view) = square(|it| it.transition(LINEAR));
+    let mut ui = Ui::new(Size::new(100.0, 100.0), view);
+    let mut stage = ActorHarness::open(div)?;
+    let send = |ui: &mut Ui, stage: &mut ActorHarness, now| -> TestResult {
+        ui.update_at(now);
+        let commit = stage.credit.send(ui.commit());
+        let bytes = to_allocvec(&commit)?;
+        stage
+            .actor
+            .handle(Message::Commit(WINDOW, from_bytes(&bytes)?));
+        Ok(())
+    };
+    send(&mut ui, &mut stage, 0.0)?;
+    offset.set(Point::new(40.0, 0.0));
+    send(&mut ui, &mut stage, 0.0)?;
+    stage.frame(0.0);
+    assert_eq!(stage.pixel(10, 10)?, [255, 0, 0, 255]);
+    stage.frame(0.5);
+    assert_eq!(stage.pixel(30, 10)?, [255, 0, 0, 255]);
+    assert_eq!(stage.pixel(10, 10)?, [255; 4]);
+    ui.reset_compositor();
+    let mut replacement = ActorHarness::open(div)?;
+    send(&mut ui, &mut replacement, 1.0)?;
+    replacement.frame(1.0);
+    assert_eq!(replacement.pixel(50, 10)?, [255, 0, 0, 255]);
+    assert_eq!(replacement.presented(), 1);
+    Ok(())
+}
 
 #[rouge_core::test]
 fn removing_an_animating_subtree_leaves_the_compositor_nothing_to_wake_for() -> TestResult {

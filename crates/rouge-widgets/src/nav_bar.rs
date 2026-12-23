@@ -86,7 +86,7 @@ impl View for NavBar {
                 .when_some(id.part("back"), IconButton::test_id)
                 .into_any()
         });
-        let back = back.or_else(|| PaneNav::button(id.part("back")));
+        let back = back.or_else(|| PaneNav::button(id.part("back"), None));
         let inline = view! {
             <div test_id?=id.part("title") absolute left=TITLE_INSET right=TITLE_INSET top=0.0 bottom=0.0 flex
                  items_center justify_center pass_through

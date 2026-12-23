@@ -346,6 +346,7 @@ impl EnginePage for Page {
             PageCommand::PostToScript(message) => {
                 self.post(Some(webkit::SCRIPT_WORLD), webkit::DELIVER_SCRIPT, &message);
             }
+            PageCommand::Focus => {}
         }
     }
 

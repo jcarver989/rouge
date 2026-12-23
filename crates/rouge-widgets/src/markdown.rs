@@ -1,35 +1,89 @@
 use crate::fonts::{FontRole, UI_FONT};
+use crate::menu::{MenuItem, lazy_context_menu};
+use crate::popover::AnchoredOverlay;
 use crate::progress::rail;
 use crate::syntax::{CODE_WRAP, syntax_spans, syntax_theme};
-use crate::tokens::{HAIRLINE, Radius, Space, TINT_ALPHA};
-use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, preset};
-use crate::{IconName, UiStyle, UiStyles, icon_button};
+use crate::tokens::{HAIRLINE, MENU_WIDTH, Radius, Space, TINT_ALPHA, UNIT};
+use crate::typography::{BODY_STRONG, CODE, READING, apply_preset, markdown_heading, preset};
+use crate::{IconName, Material, MaterialExt, UiStyle, UiStyles, icon_button};
 use rouge_core::{
-    BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, SpanStyle,
-    StyleDelta, Styled, Text, TextAlign, TextBreak, Theme, Typography, Underline, View, component,
-    div, each, rich_text, text, view, window_handle,
+    BackgroundShape, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, ImageData, InlineImage,
+    IntoProp, Placement, Point, Rect, SpanStyle, StyleDelta, Styled, Text, TextAlign, TextBreak,
+    Theme, Typography, Underline, View, anchor, component, div, each, image, rich_text, text, view,
+    window_handle,
 };
 use rouge_core::{Ground, Ink, Role};
 use rouge_markdown::{
     MarkdownBlock, MarkdownBlockKind as Block, MarkdownCodeBlock, MarkdownDocument,
     MarkdownLinkRange, MarkdownListItem, MarkdownMarks as Marks, MarkdownStream,
     MarkdownStreamIdentity, MarkdownTable, MarkdownTableAlignment, MarkdownTargetId, MarkdownText,
+    shortcodes,
 };
-use rouge_reactive::{Callback, Memo, ReadSignal, Signal, effect, memo, signal};
+use rouge_reactive::{Callback, Memo, ReadSignal, Signal, Stored, effect, memo, signal, stored};
 use rouge_syntax::SyntaxTheme;
 use rouge_theme::{MarkdownPalette, Rgba};
 use std::borrow::Cow;
+use std::ops::Range;
 use std::rc::Rc;
 use std::slice::from_ref;
 use std::sync::Arc;
+
+type InlineImageResolver = Box<dyn Fn(&str) -> Option<InlineImage>>;
 
 #[derive(Clone, Copy)]
 pub struct MarkdownPaint {
     palette: Memo<MarkdownPalette>,
     syntax: Memo<SyntaxTheme>,
     on_link: Callback<(String,)>,
+    on_link_hover: Callback<(Option<String>,)>,
+    link_menu: Option<Stored<Option<String>>>,
     me: Option<Memo<String>>,
+    inline_image: Option<Stored<InlineImageResolver>>,
     compact: bool,
+}
+
+fn shortcode_ranges(content: &MarkdownText) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    for plain in content.ranges_without(Marks::CODE) {
+        for range in shortcodes(&content.text()[plain.clone()]) {
+            found.push(plain.start + range.start..plain.start + range.end);
+        }
+    }
+    found
+}
+
+fn shortcode_tooltip(bounds: Rect, label: String, data: ImageData) -> Div {
+    let panel = anchor();
+    let centered = move || {
+        bounds.translate(Point::new(
+            (bounds.size.width - panel.size().width) / 2.0,
+            0.0,
+        ))
+    };
+    AnchoredOverlay::near(centered).side(Placement::Above).place(view! {
+        <div anchor=panel pass_through flex col items_center gap=Space::X1 p=Space::X2
+             material=Material::SeaGlass rounded=Radius::Control overflow_hidden>
+            <image source=data size={18.0 * UNIT} rounded=Radius::Inner/>
+            <text body_strong align=TextAlign::Center max_w=MENU_WIDTH test_id="shortcode-tooltip">{label}</text>
+        </div>
+    })
+}
+
+fn inline_image_spans<'a>(
+    source: &'a str,
+    ranges: &'a [Range<usize>],
+    image: &'a dyn Fn(&str) -> Option<InlineImage>,
+) -> impl Iterator<Item = (Range<usize>, SpanStyle)> + 'a {
+    ranges.iter().filter_map(move |range| {
+        let image = image(&source[range.start + 1..range.end - 1])?;
+        Some((
+            range.clone(),
+            SpanStyle {
+                image: Some(image),
+                ..SpanStyle::default()
+            },
+        ))
+    })
 }
 
 impl MarkdownPaint {
@@ -54,7 +108,10 @@ impl MarkdownPaint {
             }),
             syntax: memo(move || theme.with(syntax_theme)),
             on_link: Callback::default(),
+            on_link_hover: Callback::default(),
+            link_menu: None,
             me: None,
+            inline_image: None,
             compact: false,
         }
     }
@@ -83,6 +140,12 @@ impl MarkdownPaint {
     pub fn me<T>(mut self, id: impl IntoProp<String, T>) -> Self {
         let id = id.into_prop();
         self.me = Some(memo(move || id.get()));
+        self
+    }
+
+    #[must_use]
+    pub fn inline_image(mut self, image: impl Fn(&str) -> Option<InlineImage> + 'static) -> Self {
+        self.inline_image = Some(stored(Box::new(image)));
         self
     }
 
@@ -139,6 +202,17 @@ pub fn markdown(source: impl Into<MarkdownSource>) -> Markdown {
 }
 
 impl Markdown {
+    pub fn on_link_hover(mut self, callback: impl Into<Callback<(Option<String>,)>>) -> Self {
+        self.paint.on_link_hover = callback.into();
+        self
+    }
+
+    #[must_use]
+    pub fn link_menu(mut self) -> Self {
+        self.paint.link_menu = Some(stored(None));
+        self
+    }
+
     pub fn on_link(mut self, on_link: impl Into<Callback<(String,)>>) -> Self {
         self.paint = self.paint.on_link(on_link);
         self
@@ -156,6 +230,11 @@ impl Markdown {
 
     pub fn syntax<T>(mut self, syntax: impl IntoProp<SyntaxTheme, T>) -> Self {
         self.paint = self.paint.syntax(syntax);
+        self
+    }
+
+    pub fn inline_image(mut self, image: impl Fn(&str) -> Option<InlineImage> + 'static) -> Self {
+        self.paint = self.paint.inline_image(image);
         self
     }
 
@@ -190,7 +269,21 @@ impl View for Markdown {
         };
         let root =
             view! { <div flex col min_w=0.0>{each(rows, |entry: &Entry| entry.key, row)}</div> };
-        self.style.apply(root).build(cx);
+        if let Some(link) = paint.link_menu {
+            let window = window_handle();
+            let menu = lazy_context_menu(root, move || {
+                let Some(url) = link.get() else {
+                    return Vec::new();
+                };
+                vec![
+                    MenuItem::callback("Copy link", move || window.copy_text(url.clone()))
+                        .icon(IconName::Link),
+                ]
+            });
+            self.style.apply(menu).build(cx);
+        } else {
+            self.style.apply(root).build(cx);
+        }
     }
 }
 
@@ -253,9 +346,45 @@ impl MarkdownRows {
 
     #[must_use]
     pub fn plain_text(&self) -> String {
+        self.collect_text(|_, _| {})
+    }
+
+    pub fn preview(&self) -> (String, Text) {
+        let source = self.plain_text().replace('\n', " ");
+        let line = text(source.clone());
+        (source, line)
+    }
+
+    pub fn preview_with(
+        &self,
+        image: impl Fn(&str) -> Option<InlineImage> + 'static,
+    ) -> (String, Text) {
+        let mut ranges = Vec::new();
+        let source = self
+            .collect_text(|offset, content| {
+                ranges.extend(
+                    shortcode_ranges(content)
+                        .into_iter()
+                        .map(|r| offset + r.start..offset + r.end),
+                );
+            })
+            .replace('\n', " ");
+        let line = text(source.clone());
+        if ranges.is_empty() {
+            return (source, line);
+        }
+        let label = source.clone();
+        (
+            label,
+            line.spans(move || inline_image_spans(&source, &ranges, &image).collect())
+                .image_tooltip(shortcode_tooltip),
+        )
+    }
+
+    fn collect_text(&self, mut inline: impl FnMut(usize, &MarkdownText)) -> String {
         let mut text = String::new();
         for entry in &self.entries {
-            entry.row.append_text(&mut text);
+            entry.row.append_text(&mut text, &mut inline);
         }
         text
     }
@@ -382,7 +511,9 @@ impl MarkdownRow {
     #[must_use]
     pub fn first_line_center(&self) -> f32 {
         match &self.kind {
-            Kind::Heading { level, .. } => BLOCK_PADDING_Y + line_height(heading(*level)) / 2.0,
+            Kind::Heading { level, .. } => {
+                BLOCK_PADDING_Y + line_height(markdown_heading(usize::from(*level))) / 2.0
+            }
             Kind::ListItem { .. } => line_height(READING) / 2.0,
             Kind::Quote { rows } => rows
                 .first()
@@ -418,15 +549,18 @@ impl MarkdownRow {
             })
     }
 
-    fn append_text(&self, text: &mut String) {
+    fn append_text(&self, text: &mut String, inline: &mut impl FnMut(usize, &MarkdownText)) {
         if let Kind::Quote { rows } = &self.kind {
             for row in rows {
-                row.append_text(text);
+                row.append_text(text, inline);
             }
         }
         for Fragment(separator, source) in self.fragments() {
             if !text.is_empty() {
                 text.push_str(separator.as_str());
+            }
+            if let FragmentSource::Inline(content) = source {
+                inline(text.len(), content);
             }
             text.push_str(source.as_str());
         }
@@ -437,11 +571,7 @@ impl MarkdownRow {
         match &self.kind {
             Kind::Heading { level, .. } => apply_preset(
                 paint.prose(),
-                if paint.compact {
-                    heading(MINOR_HEADING)
-                } else {
-                    heading(*level)
-                },
+                markdown_heading(usize::from(*level)),
                 FontRole::Ui,
             )
             .text_color(paint.markdown(|m| m.heading))
@@ -559,17 +689,6 @@ const BLOCK_PADDING_Y: f32 = Space::X1.px();
 const TABLE_CELL_PADDING_Y: f32 = Space::X2.px();
 const CODE_HEADER_HEIGHT: f32 = Space::X8.px();
 const TABLE: Typography = preset(UI_FONT, 14.0, 20.0, 400.0);
-
-const MINOR_HEADING: u8 = 4;
-
-const fn heading(level: u8) -> Typography {
-    match level {
-        1 => preset(UI_FONT, 26.0, 32.0, 600.0),
-        2 => preset(UI_FONT, 21.0, 28.0, 600.0),
-        3 => preset(UI_FONT, 17.0, 24.0, 600.0),
-        _ => preset(UI_FONT, 15.0, 24.0, 600.0),
-    }
-}
 
 fn line_height(typography: Typography) -> f32 {
     (typography.size * typography.line_height).round()
@@ -747,6 +866,7 @@ fn mark_style(
         strikethrough: marks.contains(Marks::STRIKETHROUGH).then_some(true),
         family: code.then(code_font),
         replacement: None,
+        image: None,
     }
 }
 
@@ -762,7 +882,11 @@ fn mention_style(ink: Color) -> SpanStyle {
 
 fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
     let source = content.text().to_owned();
-    let text = if content.marks().is_empty() {
+    let shortcodes = paint
+        .inline_image
+        .map_or_else(Vec::new, |_| shortcode_ranges(content));
+    let has_shortcodes = !shortcodes.is_empty();
+    let text = if content.marks().is_empty() && !has_shortcodes {
         text(source)
     } else {
         let theme = Theme::current();
@@ -772,7 +896,7 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
             theme.color(Role::Warning),
         );
         let code_font = FontRole::Code.name();
-        let (marked, me) = (Arc::clone(content), paint.me);
+        let (marked, me, inline_image) = (Arc::clone(content), paint.me, paint.inline_image);
         let spans = move || {
             let muted = muted.get();
             let mut spans: Vec<_> = palette.with(|palette| {
@@ -796,19 +920,41 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
                     spans.extend(mine.map(|link| (link.range.clone(), mention_style(warning))));
                 });
             }
+            if let Some(inline_image) = inline_image {
+                inline_image.with(|image| {
+                    spans.extend(inline_image_spans(marked.text(), &shortcodes, image));
+                });
+            }
             spans
         };
         rich_text(source, spans)
+    };
+    let text = if has_shortcodes {
+        text.image_tooltip(shortcode_tooltip)
+    } else {
+        text
     };
     if !content.links().iter().any(clickable) {
         return text;
     }
     let hovered = signal(false);
     let on_link = paint.on_link;
+    let on_link_hover = paint.on_link_hover;
+    let link_menu = paint.link_menu;
     let (hover, click) = (Arc::clone(content), Arc::clone(content));
     text.cursor(move || hovered.get().then_some(Cursor::Pointer))
         .on_range_hover(move |index| {
-            hovered.set_if_changed(openable_link(&hover, index).is_some());
+            let link = openable_link(&hover, index);
+            hovered.set_if_changed(link.is_some());
+            if on_link_hover.is_set() {
+                on_link_hover.call(link.map(|link| link.destination.clone()));
+            }
+            if let Some(menu) = link_menu {
+                menu.set(
+                    link.filter(|link| link.openable())
+                        .map(|link| link.destination.clone()),
+                );
+            }
         })
         .on_range_click(move |index| {
             if let Some(link) = openable_link(&click, index) {

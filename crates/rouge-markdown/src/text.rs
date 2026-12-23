@@ -7,6 +7,22 @@ use std::ops::Range;
 const OPENABLE_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 pub(crate) const MENTION_SCHEME: &str = "mention:";
 
+pub fn shortcodes(text: &str) -> Vec<Range<usize>> {
+    let named =
+        |byte: &&u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_+-".contains(*byte);
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut colons = text.match_indices(':').map(|(at, _)| at).peekable();
+    while let Some(open) = colons.next() {
+        let close = open + 1 + bytes[open + 1..].iter().take_while(named).count();
+        if close > open + 1 && bytes.get(close) == Some(&b':') {
+            found.push(open..close + 1);
+            colons.next_if_eq(&close);
+        }
+    }
+    found
+}
+
 pub(crate) fn openable(destination: &str) -> bool {
     OPENABLE_SCHEMES
         .iter()
@@ -96,6 +112,25 @@ impl MarkdownText {
         self.links
             .get(index)
             .filter(|link| link.range.contains(&offset))
+    }
+
+    #[must_use]
+    pub fn ranges_without(&self, excluded: MarkdownMarks) -> Vec<Range<usize>> {
+        let mut ranges = Vec::new();
+        let mut start = 0;
+        for mark in &self.marks {
+            if !mark.marks.contains(excluded) {
+                continue;
+            }
+            if mark.range.start > start {
+                ranges.push(start..mark.range.start);
+            }
+            start = mark.range.end;
+        }
+        if start < self.text.len() {
+            ranges.push(start..self.text.len());
+        }
+        ranges
     }
 
     pub fn push(&mut self, text: &str, marks: MarkdownMarks) {

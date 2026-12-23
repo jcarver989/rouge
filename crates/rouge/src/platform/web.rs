@@ -1,7 +1,10 @@
+mod canvas_text;
 mod clipboard;
 pub(crate) mod files;
 mod host;
 mod trace;
+mod worker;
+pub(crate) use worker::Worker;
 
 #[doc(hidden)]
 pub use super::css_cursor;
@@ -12,6 +15,7 @@ use super::Platform;
 use crate::app::{App, AppError};
 use host::{mount, run};
 use rouge_core::Key;
+use rouge_core::text::TextSystem;
 #[cfg(feature = "open-url")]
 use std::io::Error as IoError;
 use thiserror::Error;
@@ -35,6 +39,15 @@ impl Platform for Web {
 
     fn run(app: App, _options: Self::Options) -> Result<(), AppError> {
         run(app)
+    }
+
+    fn configure_text(text: &mut TextSystem) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let platform = host::platform_name(&window);
+        text.set_hinting(!host::is_mac(&platform));
+        canvas_text::install(text, host::is_apple(&platform));
     }
 
     fn log(message: &str) {

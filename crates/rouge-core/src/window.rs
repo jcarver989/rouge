@@ -1,4 +1,5 @@
 use crate::event::{Chord, IntoChord, Key, KeyEvent, Modifiers};
+use crate::locale::Locale;
 use crate::path::Path;
 use crate::tree::edit::EditOp;
 use crate::ui::Ui;
@@ -97,6 +98,11 @@ pub enum MenuItem {
         icon: Option<Path>,
         destructive: bool,
     },
+    Disabled {
+        title: String,
+        reason: String,
+        icon: Option<Path>,
+    },
     Separator,
     Label(String),
     Submenu(Menu),
@@ -122,6 +128,14 @@ impl MenuItem {
         }
     }
 
+    pub fn disabled(title: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::Disabled {
+            title: title.into(),
+            reason: reason.into(),
+            icon: None,
+        }
+    }
+
     pub fn label(title: impl Into<String>) -> Self {
         MenuItem::Label(title.into())
     }
@@ -133,7 +147,10 @@ impl MenuItem {
                 ..
             } => on_select(),
             MenuItem::Item { .. } => window_handle().dispatch_menu_item(self.clone()),
-            MenuItem::Separator | MenuItem::Label(_) | MenuItem::Submenu(_) => {}
+            MenuItem::Disabled { .. }
+            | MenuItem::Separator
+            | MenuItem::Label(_)
+            | MenuItem::Submenu(_) => {}
         }
     }
 
@@ -153,7 +170,7 @@ impl MenuItem {
     }
 
     pub fn icon(mut self, value: impl Into<Path>) -> Self {
-        if let MenuItem::Item { icon, .. } = &mut self {
+        if let MenuItem::Item { icon, .. } | MenuItem::Disabled { icon, .. } = &mut self {
             *icon = Some(value.into());
         }
         self
@@ -194,7 +211,10 @@ impl MenuItem {
                 ui.invoke(|| on_select());
                 true
             }
-            MenuItem::Separator | MenuItem::Label(_) | MenuItem::Submenu(_) => false,
+            MenuItem::Disabled { .. }
+            | MenuItem::Separator
+            | MenuItem::Label(_)
+            | MenuItem::Submenu(_) => false,
         }
     }
 }
@@ -260,6 +280,11 @@ pub enum WindowCommand {
     Quit,
     Focus,
     ClaimKeyboard,
+    ImpactHaptic,
+    SelectionHaptic,
+    ThresholdHaptic,
+    LongPressHaptic,
+    ToggleHaptic(bool),
     Menu(MenuItem),
 }
 
@@ -276,6 +301,7 @@ pub struct WindowHandle {
     pub(crate) appearance: Signal<Appearance>,
     pub(crate) appearance_mode: Signal<AppearanceMode>,
     pub(crate) scheme: Signal<Scheme>,
+    pub(crate) locale: Signal<Locale>,
     pub(crate) focused: Signal<bool>,
     pub(crate) size: ReadSignal<Size>,
     pub(crate) scope: Scope,
@@ -329,7 +355,7 @@ pub fn modifiers() -> ReadSignal<Modifiers> {
 }
 
 impl WindowHandle {
-    fn send(self, command: WindowCommand) {
+    pub(crate) fn send(self, command: WindowCommand) {
         self.post(Sent::Window(command));
     }
 
@@ -341,6 +367,12 @@ impl WindowHandle {
 
     pub fn title(self) -> ReadSignal<String> {
         self.title.read_only()
+    }
+
+    pub fn set_locale(self, locale: impl Into<Locale>) {
+        if self.locale.is_alive() {
+            self.locale.set(locale.into());
+        }
     }
 
     pub fn set_title(self, title: impl Into<String>) {
@@ -387,6 +419,11 @@ impl WindowHandle {
 
     pub fn focus(self) {
         self.send(WindowCommand::Focus);
+    }
+
+    pub fn activate_view(self) {
+        self.queue
+            .with_untracked(|queue| queue.build(|cx| cx.tree.activate_view()));
     }
 
     pub fn dispatch_action<T: Any>(self, action: T) {

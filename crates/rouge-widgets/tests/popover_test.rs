@@ -534,34 +534,42 @@ fn a_tooltip_or_popover_allowed_to_shrink_truncates_its_target() -> TestResult {
 }
 
 #[rouge_core::test]
-fn a_tooltip_is_the_one_inverted_surface() -> TestResult {
-    let mut ui = builder().build(|| {
-        Theme::provide(UiPalette::dark());
-        viewport()
-            .p(10.0)
-            .bg(Ground::Canvas)
-            .child(tooltip(trigger(), "Helpful").delay(Duration::from_millis(20)))
-    });
-    ui.hover_on("trigger")?;
-    assert!(ui.wait_until(|ui| ui.text_bounds("Helpful").is_some()));
-    ui.run_until_idle()?;
-    let label = ui
-        .text_bounds("Helpful")
-        .ok_or("the tooltip label is drawn")?;
-    let bubble = ui.pixel((label.origin.x - 2.0) as u32, label.center().y as u32)?;
-    let distance = |color: Color| {
-        let target = color.to_rgba8();
-        bubble
-            .iter()
-            .zip(target)
-            .map(|(a, b)| u32::from(a.abs_diff(b)))
-            .sum::<u32>()
-    };
-    let palette = UiPalette::dark().map(Color::from);
-    assert!(
-        distance(palette.text) < distance(palette.elevated),
-        "in a dark theme the bubble is pale behind dark text: {bubble:?}"
-    );
+fn tooltip_background_and_label_follow_the_appearance() -> TestResult {
+    for palette in [UiPalette::light(), UiPalette::dark()] {
+        let mut ui = builder().build(move || {
+            Theme::provide(palette);
+            viewport()
+                .p(10.0)
+                .bg(Ground::Canvas)
+                .child(tooltip(trigger(), "Helpful").delay(Duration::from_millis(20)))
+        });
+        ui.hover_on("trigger")?;
+        assert!(ui.wait_until(|ui| ui.text_bounds("Helpful").is_some()));
+        ui.run_until_idle()?;
+        let label = ui
+            .text_bounds("Helpful")
+            .ok_or("the tooltip label is drawn")?;
+        let image = ui.render()?;
+        let bubble = image.pixel((label.origin.x - 2.0) as u32, label.center().y as u32);
+        let palette = palette.map(Color::from);
+        let near = |pixel: [u8; 4], color: Color| {
+            pixel
+                .into_iter()
+                .zip(color.to_rgba8())
+                .all(|(a, b)| a.abs_diff(b) < 40)
+        };
+        assert!(
+            near(bubble, palette.elevated),
+            "tooltip background: {bubble:?}"
+        );
+        assert!(
+            (label.origin.x as u32..label.max().x as u32).any(|x| {
+                (label.origin.y as u32..label.max().y as u32)
+                    .any(|y| near(image.pixel(x, y), palette.text))
+            }),
+            "the tooltip label uses the theme's text color"
+        );
+    }
     Ok(())
 }
 

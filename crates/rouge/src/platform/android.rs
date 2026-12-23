@@ -22,6 +22,7 @@ use std::io::Error as IoError;
 use std::path::PathBuf;
 use std::process::exit;
 use std::sync::OnceLock;
+use std::time::Duration;
 use thiserror::Error;
 
 type JniResult<T> = Result<T, JniError>;
@@ -50,6 +51,20 @@ impl Platform for Android {
 
     const MOBILE: bool = true;
     const MENU_BAR: bool = false;
+
+    fn long_press_timeout() -> Option<Duration> {
+        let millis = java(|env, _| {
+            env.call_static_method(
+                jni_str!("android/view/ViewConfiguration"),
+                jni_str!("getLongPressTimeout"),
+                jni_sig!("()I"),
+                &[],
+            )?
+            .i()
+        })
+        .ok()?;
+        Some(Duration::from_millis(millis.try_into().ok()?))
+    }
 
     fn run(app: App, options: Self::Options) -> Result<(), AppError> {
         if app.windows.len() > 1 {
@@ -334,7 +349,9 @@ fn insets() -> Option<Insets> {
 }
 
 #[allow(unsafe_code)]
-fn java<T>(call: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> JniResult<T>) -> JniResult<T> {
+pub(super) fn java<T>(
+    call: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> JniResult<T>,
+) -> JniResult<T> {
     let app = APP.get().ok_or(JniError::UninitializedJavaVM)?;
     let raw: jobject = app.activity_as_ptr().cast();
     JavaVM::singleton()?.attach_current_thread(|env| {

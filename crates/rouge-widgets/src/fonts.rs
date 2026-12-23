@@ -1,10 +1,9 @@
 use crate::style::UiStyle;
 use rouge_core::{Font, PropFrom};
 use std::borrow::Cow;
-use std::iter::once;
 
-pub const UI_FONT: &str = "Inter";
-pub const CODE_FONT: &str = "Lilex";
+pub const UI_FONT: &str = "Lato, Inter";
+pub const CODE_FONT: &str = "Lilex, monospace, Inter";
 pub const DISPLAY_FONT: &str = "Inter Display";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,15 +47,19 @@ impl Default for Fonts {
     }
 }
 
-const FACES: [&[u8]; 13] = [
+const SYSTEM_UI: [&[u8]; 2] = [
+    include_bytes!("../assets/fonts/lato/Lato-Regular.ttf"),
     include_bytes!("../assets/fonts/inter/Inter-Regular.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-Medium.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-Bold.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-Italic.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-MediumItalic.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-SemiBoldItalic.ttf"),
-    include_bytes!("../assets/fonts/inter/Inter-BoldItalic.ttf"),
+];
+
+const FACES: [&[u8]; 12] = [
+    include_bytes!("../assets/fonts/lato/Lato-Medium.ttf"),
+    include_bytes!("../assets/fonts/lato/Lato-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/lato/Lato-Bold.ttf"),
+    include_bytes!("../assets/fonts/lato/Lato-Italic.ttf"),
+    include_bytes!("../assets/fonts/lato/Lato-MediumItalic.ttf"),
+    include_bytes!("../assets/fonts/lato/Lato-SemiBoldItalic.ttf"),
+    include_bytes!("../assets/fonts/lato/Lato-BoldItalic.ttf"),
     include_bytes!("../assets/fonts/lilex/Lilex-Regular.ttf"),
     include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf"),
     include_bytes!("../assets/fonts/lilex/Lilex-Italic.ttf"),
@@ -68,8 +71,10 @@ const FACES: [&[u8]; 13] = [
 const EMOJI: &[u8] = include_bytes!("../assets/fonts/twemoji/Twemoji-COLRv0.ttf");
 
 pub fn bundled_fonts() -> impl Iterator<Item = Font> {
-    let [inter, rest @ ..] = FACES;
-    once(Font::new(inter).system_ui()).chain(rest.map(Font::new))
+    SYSTEM_UI
+        .into_iter()
+        .map(|face| Font::new(face).system_ui())
+        .chain(FACES.map(Font::new))
 }
 
 #[cfg(feature = "emoji-font")]

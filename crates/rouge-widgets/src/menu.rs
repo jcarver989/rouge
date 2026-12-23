@@ -2,20 +2,21 @@ use crate::components::list_row;
 use crate::icon::{Icon, IconName};
 use crate::kbd::kbd;
 use crate::material::Material;
-use crate::popover::AnchoredOverlay;
+use crate::popover::{AnchoredOverlay, tooltip};
 use crate::roving::RovingFocus;
 use crate::tokens::{
-    CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space,
+    CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, Hold, ICON_SIZE_SMALL, MENU_WIDTH, Radius, Space,
 };
 use crate::typography::UiStyles;
 use crate::util::{Slotted, field_name, focus_ring, is_touch, long_press};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
     Apply, BuildCx, Container, DelegateStyle, Div, Key, Menu, Placement, Point, PointerButton,
-    StyleDelta, Styled, View, anchor, component, div, key_convention, text, view,
+    StyleDelta, Styled, View, anchor, component, div, haptic, key_convention, text, view,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal, stored};
+use rouge_theme::SelectionState;
 use std::rc::Rc;
 
 pub use rouge_core::MenuItem;
@@ -48,6 +49,7 @@ fn trigger(
     focus: MenuFocus,
     parent_close: Option<Rc<dyn Fn()>>,
 ) -> (Div, Signal<bool>) {
+    let touch_submenu = parent_close.is_some() && is_touch();
     let (open, spot) = (signal(false), anchor());
     let hover = Ground::SurfaceHover;
     let close: Rc<dyn Fn()> = Rc::new(move || {
@@ -65,7 +67,8 @@ fn trigger(
                  event.stop_propagation();
                  open.toggle();
              }}>
-            <text>{menu.title}</text>
+            {touch_submenu.then(|| Icon::new(IconName::ChevronRight, Ink::Text))}
+            {Apply::when(text(menu.title), touch_submenu, UiStyles::label)}
             {AnchoredOverlay::beside(spot).side(placement).popup(
                 open,
                 Material::SeaGlass,
@@ -75,6 +78,13 @@ fn trigger(
             )}
         </div>
     };
+    let row = Apply::when(row, touch_submenu, |row| {
+        row.flex()
+            .items_center()
+            .gap(Space::X2)
+            .px(Space::X2)
+            .min_h(CONTROL_HEIGHT_LARGE)
+    });
     (row, open)
 }
 
@@ -87,7 +97,7 @@ fn render_items(
 ) -> Div {
     let actionable = items
         .iter()
-        .filter(|item| !matches!(item, MenuItem::Separator | MenuItem::Label(_)));
+        .filter(|item| matches!(item, MenuItem::Item { .. } | MenuItem::Submenu(_)));
     let handles = RovingFocus::new(actionable.count());
     let keyed = signal(false);
     let mut index = 0;
@@ -97,6 +107,17 @@ fn render_items(
                 return view! {
                     <div mx=Space::X2 my=Space::X1 border_t=1.0 border_color=Ink::BorderSubtle/>
                 };
+            }
+            MenuItem::Disabled { title, reason, icon } => {
+                let icon = icon.map(|icon| Icon::new(icon, Ink::Muted));
+                let row = view! {
+                    <list_row test_id={format!("menu-item-{title}")} role=AccessRole::MenuItem
+                              selection=SelectionState::Disabled access_label={format!("{title}: {reason}")}>
+                        {icon}
+                        <text label muted no_wrap flex_1>{title}</text>
+                    </list_row>
+                };
+                return div().preserve_focus().child(tooltip(row, reason).w_full());
             }
             MenuItem::Label(title) => {
                 return view! { <div px=Space::X2 pt=Space::X2 pb=Space::X1><text caption muted no_wrap>{title}</text></div> };
@@ -144,7 +165,7 @@ fn render_items(
                 };
                 (div().rounded(Radius::Control).child(row), activate, false)
             }
-            MenuItem::Separator | MenuItem::Label(_) => unreachable!(),
+            MenuItem::Disabled { .. } | MenuItem::Separator | MenuItem::Label(_) => unreachable!(),
         };
         if matches!(focus, MenuFocus::Take) {
             let handles = handles.clone();
@@ -193,6 +214,7 @@ pub struct ContextMenu {
     load: Option<Rc<dyn Fn() -> Vec<MenuItem>>>,
     focus: MenuFocus,
     dropdown: bool,
+    hold: Hold,
     open: Option<Signal<bool>>,
     role: AccessRole,
     style: StyleDelta,
@@ -206,13 +228,14 @@ pub fn context_menu(children: impl View, items: impl IntoIterator<Item = MenuIte
         load: None,
         focus: MenuFocus::Take,
         dropdown: false,
+        hold: Hold::seconds(0.5),
         open: None,
         role: AccessRole::Button,
         style: StyleDelta::default(),
     }
 }
 
-pub(crate) fn lazy_context_menu(
+pub fn lazy_context_menu(
     children: impl View,
     load: impl Fn() -> Vec<MenuItem> + 'static,
 ) -> ContextMenu {
@@ -223,6 +246,11 @@ pub(crate) fn lazy_context_menu(
 }
 
 impl ContextMenu {
+    pub fn long_press_after(mut self, delay: Hold) -> Self {
+        self.hold = delay;
+        self
+    }
+
     pub fn open(mut self, open: Signal<bool>) -> Self {
         self.open = Some(open);
         self
@@ -307,8 +335,10 @@ impl View for ContextMenu {
                 }
             });
             let root = if is_touch() {
-                long_press(root, move || {
-                    show();
+                long_press(root, self.hold, move || {
+                    if !open.get_untracked() && show() {
+                        haptic::long_press();
+                    }
                 })
             } else {
                 root

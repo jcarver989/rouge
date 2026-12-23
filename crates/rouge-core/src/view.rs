@@ -5,11 +5,13 @@ use crate::canvas::{PaintOp, TextHit};
 use crate::clipboard::{ClipboardTarget, Pasted};
 use crate::compositor::{EffectSlot, Leader, Link, MotionId};
 use crate::container::{COMPACT_WIDTH, Container, InputKind, input};
+use crate::control::{overlay, switch};
 use crate::event::{
     Cursor, DragAxis, DragEvent, FileDropEvent, FocusEvent, ImeEvent, IntoChord, Key, KeyEvent,
     PinchEvent, PointerEvent, ScrollAxis, ScrollEvent,
 };
 use crate::focus::FocusHandle;
+use crate::length::auto;
 use crate::motion::{Motion, MotionOp, UiContext};
 use crate::prop::{AnyEffect, IntoProp, Prop};
 use crate::scroll::{ScrollHandle, Scrollable};
@@ -23,7 +25,9 @@ use crate::tree::{
 use crate::window::Sent;
 use rouge_editor::BlockId;
 use rouge_macros::component;
-use rouge_reactive::{ReadSignal, Scope, effect, observer, provide_context, run_in, use_context};
+use rouge_reactive::{
+    ReadSignal, Scope, effect, observer, provide_context, run_in, signal, use_context,
+};
 use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -297,7 +301,6 @@ pub struct Div {
     children: Vec<AnyView>,
     provided: Vec<Box<dyn FnOnce(ElementId)>>,
     effects: usize,
-    autofocus: bool,
     focus_policy: FocusPolicy,
     contained: Option<Contained>,
 }
@@ -329,6 +332,11 @@ macro_rules! listeners {
 }
 
 impl Div {
+    pub fn touch_drag_when(mut self, ready: ReadSignal<bool>) -> Self {
+        self.spec.extras().touch_drag_when = Some(ready);
+        self
+    }
+
     pub fn drag_scroll_within(mut self, region: ReadSignal<Option<Rect>>) -> Self {
         self.spec.extras().drag_scroll_region = Some(region);
         self
@@ -377,6 +385,24 @@ impl Div {
             contained.frame = true;
         }
         self
+    }
+
+    pub fn divider_t(self) -> Self {
+        self.divider(|line| line.bottom(auto()).border_t(1.0))
+    }
+
+    pub fn divider_b(self) -> Self {
+        self.divider(|line| line.top(auto()).border_b(1.0))
+    }
+
+    pub fn divider_l(self) -> Self {
+        self.divider(|line| line.right(auto()).border_l(1.0))
+    }
+
+    fn divider(self, edge: impl FnOnce(Self) -> Self) -> Self {
+        let line = div().absolute().inset(0.0).pass_through();
+        self.relative()
+            .child(edge(line.border_color(Ink::BorderSubtle)))
     }
 
     pub fn group(mut self, name: impl Into<String>) -> Self {
@@ -690,7 +716,7 @@ impl Div {
     }
 
     pub fn autofocus(mut self) -> Self {
-        self.autofocus = true;
+        self.spec.flags.autofocus = true;
         self.focusable()
     }
 
@@ -869,6 +895,9 @@ impl View for Div {
 
 impl Div {
     pub(crate) fn mount(mut self, cx: &mut BuildCx<'_>) -> ElementId {
+        if self.spec.flags.modal_focus_scope {
+            self = self.occlude_surfaces();
+        }
         let inherited = cx.theme.map(|(theme, _)| theme);
         let theme = cx.current_theme();
         if let Some(theme) = theme.filter(|theme| Some(*theme) != inherited) {
@@ -891,6 +920,7 @@ impl Div {
                 self.writes.push(Write::Now(Op::Style(overflow)));
             }
         }
+        let autofocus = self.spec.flags.autofocus;
         let id = cx.tree.create_element(self.spec);
         let mut first: Option<Rc<RefCell<Vec<Op>>>> = None;
         for write in self.writes {
@@ -915,7 +945,7 @@ impl Div {
             }
         }
         cx.tree.resolve_new(id);
-        if self.autofocus {
+        if autofocus {
             cx.queue.push(Patch::Autofocus(id));
         }
         let outer = cx.theme;
@@ -985,6 +1015,20 @@ impl Text {
 
     pub fn spans<T>(self, spans: impl IntoProp<Vec<(Range<usize>, SpanStyle)>, T>) -> Self {
         self.text_prop(spans, TextOp::Spans)
+    }
+
+    pub fn image_tooltip<T: View>(
+        mut self,
+        build: impl Fn(Rect, String, ImageData) -> T + 'static,
+    ) -> Self {
+        let hovered = signal(None);
+        self.0.spec.extras().image_hover = Some(hovered);
+        Self(self.0.child(overlay(move || {
+            switch(
+                move || hovered.get(),
+                move |hit| hit.map(|(bounds, label, data)| build(bounds, label, data)),
+            )
+        })))
     }
 
     pub fn on_range_hover(mut self, f: impl Fn(Option<usize>) + 'static) -> Self {
