@@ -1252,6 +1252,11 @@ impl Menu {
                 .get()
                 .map_or_else(Vec::new, |i| (trigger(i).items)(query))
         });
+        let token = memo(move || {
+            token.get().filter(|token| {
+                trigger(token.trigger).character.is_some() || items.with(|items| !items.is_empty())
+            })
+        });
         let picker = SearchPickerHandle::new(Vec::new(), move |event| {
             let (SearchPickerEvent::Chose(index), Some(token)) = (event, token.get_untracked())
             else {
@@ -1263,9 +1268,10 @@ impl Menu {
             let (id, label) = (item.id(), item.label());
             let trigger = trigger(token.trigger);
             let atom = draft.rich.with(|rich| match trigger.kind {
-                CompletionKind::Mention => {
-                    Some(rich.mention_atom(id, &format!("{}{label}", trigger.character)))
-                }
+                CompletionKind::Mention => Some(match trigger.character {
+                    Some(c) => rich.mention_atom(id, &format!("{c}{label}")),
+                    None => rich.mention_atom(id, label),
+                }),
                 CompletionKind::Shortcode => rich.shortcode_atom(id),
                 CompletionKind::Text => None,
             });
@@ -1364,12 +1370,17 @@ fn caret_token(model: &Editor, draft: ComposerDraft, triggers: &[Trigger]) -> Op
         .next()?;
     let first = word.chars().next()?;
     let before = &text[..text.len() - word.len()];
-    let trigger = triggers
-        .iter()
-        .position(|t| t.character == first && (!t.at_start || before.is_empty()))?;
-    let query = &word[first.len_utf8()..];
+    let trigger = triggers.iter().position(|t| {
+        t.character.is_none_or(|c| c == first) && (!t.at_start || before.is_empty())
+    })?;
+    let whole = triggers[trigger].character.is_none();
+    let query = if whole {
+        word
+    } else {
+        &word[first.len_utf8()..]
+    };
     let range = caret.head - word.len()..caret.head;
-    if triggers[trigger].kind == CompletionKind::Shortcode
+    if (whole || triggers[trigger].kind == CompletionKind::Shortcode)
         && (query.contains(':')
             || !draft
                 .rich

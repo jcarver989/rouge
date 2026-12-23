@@ -35,6 +35,7 @@ pub struct MarkdownPaint {
     palette: Memo<MarkdownPalette>,
     syntax: Memo<SyntaxTheme>,
     on_link: Callback<(String,)>,
+    on_link_hover: Callback<(Option<String>,)>,
     link_menu: Option<Stored<Option<String>>>,
     me: Option<Memo<String>>,
     inline_image: Option<Stored<InlineImageResolver>>,
@@ -107,6 +108,7 @@ impl MarkdownPaint {
             }),
             syntax: memo(move || theme.with(syntax_theme)),
             on_link: Callback::default(),
+            on_link_hover: Callback::default(),
             link_menu: None,
             me: None,
             inline_image: None,
@@ -200,6 +202,11 @@ pub fn markdown(source: impl Into<MarkdownSource>) -> Markdown {
 }
 
 impl Markdown {
+    pub fn on_link_hover(mut self, callback: impl Into<Callback<(Option<String>,)>>) -> Self {
+        self.paint.on_link_hover = callback.into();
+        self
+    }
+
     #[must_use]
     pub fn link_menu(mut self) -> Self {
         self.paint.link_menu = Some(stored(None));
@@ -932,12 +939,16 @@ fn inline_text(content: &Arc<MarkdownText>, paint: &MarkdownPaint) -> Text {
     }
     let hovered = signal(false);
     let on_link = paint.on_link;
+    let on_link_hover = paint.on_link_hover;
     let link_menu = paint.link_menu;
     let (hover, click) = (Arc::clone(content), Arc::clone(content));
     text.cursor(move || hovered.get().then_some(Cursor::Pointer))
         .on_range_hover(move |index| {
             let link = openable_link(&hover, index);
             hovered.set_if_changed(link.is_some());
+            if on_link_hover.is_set() {
+                on_link_hover.call(link.map(|link| link.destination.clone()));
+            }
             if let Some(menu) = link_menu {
                 menu.set(
                     link.filter(|link| link.openable())

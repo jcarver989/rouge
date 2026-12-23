@@ -13,7 +13,7 @@ pub(crate) enum CompletionKind {
 
 #[derive(Clone)]
 pub struct Trigger {
-    pub(crate) character: char,
+    pub(crate) character: Option<char>,
     pub(crate) kind: CompletionKind,
     pub(crate) at_start: bool,
     pub(crate) empty: String,
@@ -25,7 +25,7 @@ pub struct Trigger {
 impl Trigger {
     pub fn new(character: char, items: impl Fn() -> Vec<PickerItem> + 'static) -> Self {
         Self {
-            character,
+            character: Some(character),
             kind: CompletionKind::Text,
             at_start: false,
             empty: "No matches".to_owned(),
@@ -63,7 +63,7 @@ impl Trigger {
                 .collect()
         };
         Self {
-            character: ':',
+            character: Some(':'),
             kind: CompletionKind::Shortcode,
             at_start: false,
             empty: "No emoji found".into(),
@@ -77,6 +77,18 @@ impl Trigger {
         Self {
             kind: CompletionKind::Mention,
             ..Self::new(character, items)
+        }
+    }
+
+    pub fn word_mentions(items: impl Fn(&str) -> Vec<PickerItem> + 'static) -> Self {
+        Self {
+            character: None,
+            kind: CompletionKind::Mention,
+            at_start: false,
+            empty: String::new(),
+            items: Rc::new(move |query| query.with(|word| items(word))),
+            ranked: true,
+            on_pick: Callback::default(),
         }
     }
 
