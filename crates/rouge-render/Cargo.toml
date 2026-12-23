@@ -11,7 +11,7 @@ keywords = ["wgpu", "renderer", "gpu", "graphics", "gui"]
 categories = ["rendering::engine", "graphics"]
 
 [dependencies]
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 rouge-theme.workspace = true
 wgpu.workspace = true
 bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
