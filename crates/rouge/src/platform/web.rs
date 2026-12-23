@@ -3,6 +3,8 @@ mod clipboard;
 pub(crate) mod files;
 mod host;
 mod trace;
+mod worker;
+pub(crate) use worker::Worker;
 
 #[doc(hidden)]
 pub use super::css_cursor;

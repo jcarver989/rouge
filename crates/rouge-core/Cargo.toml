@@ -19,7 +19,7 @@ rouge-render.workspace = true
 rouge-theme.workspace = true
 tracing.workspace = true
 taffy.workspace = true
-slotmap.workspace = true
+slotmap = { workspace = true, features = ["serde"] }
 rustc-hash.workspace = true
 thiserror.workspace = true
 serde.workspace = true
@@ -43,6 +43,7 @@ parley = { version = "0.14", default-features = false, features = ["std"] }
 web-time.workspace = true
 
 [dev-dependencies]
+postcard.workspace = true
 wgpu.workspace = true
 tempfile.workspace = true
 

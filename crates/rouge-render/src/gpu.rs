@@ -6,8 +6,9 @@ use wgpu::{
     Operations, PipelineCompilationOptions, PipelineLayout, PowerPreference, PrimitiveState,
     PrimitiveTopology, Queue, RenderPass, RenderPassColorAttachment, RenderPassDescriptor,
     RenderPipeline, RenderPipelineDescriptor, RequestAdapterError, RequestAdapterOptions,
-    RequestDeviceError, ShaderModule, StoreOp, Surface, Texture, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureUsages, TextureView, VertexBufferLayout, VertexState,
+    RequestDeviceError, ShaderModule, StoreOp, Surface, SurfaceConfiguration, Texture,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+    VertexBufferLayout, VertexState,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -74,6 +75,19 @@ impl Gpu {
     pub fn with_warmup(mut self, warmup: Warmup) -> Gpu {
         self.warmup = warmup;
         self
+    }
+
+    pub fn surface_config(
+        &self,
+        surface: &Surface<'_>,
+        (width, height): (u32, u32),
+    ) -> Option<SurfaceConfiguration> {
+        let mut config = surface.get_default_config(&self.adapter, width.max(1), height.max(1))?;
+        let formats = surface.get_capabilities(&self.adapter).formats;
+        if let Some(format) = formats.into_iter().find(|it| !it.has_srgb_suffix()) {
+            config.format = format;
+        }
+        Some(config)
     }
 }
 

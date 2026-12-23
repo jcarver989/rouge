@@ -562,6 +562,14 @@ impl Ui {
         scope.run(|| batch(|| tree.paint(cache, text_system)))
     }
 
+    pub fn reset_compositor(&mut self) {
+        self.committed_size = None;
+        self.committed_scale = None;
+        self.committed_clear = None;
+        self.tree.layers.write().invalidate();
+        self.repaint_all();
+    }
+
     pub fn repaint_all(&mut self) {
         self.cache.restart();
         self.tree.invalidate_paint();

@@ -11,9 +11,10 @@ keywords = ["wgpu", "renderer", "gpu", "graphics", "gui"]
 categories = ["rendering::engine", "graphics"]
 
 [dependencies]
+serde.workspace = true
 rouge-theme.workspace = true
 wgpu.workspace = true
-bytemuck.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 rustc-hash.workspace = true
 slotmap.workspace = true
 thiserror.workspace = true

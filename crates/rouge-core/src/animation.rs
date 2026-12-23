@@ -1,7 +1,8 @@
 use rouge_render::{Color, Corners, Point};
+use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Spring {
     pub stiffness: f32,
     pub damping: f32,
@@ -30,7 +31,7 @@ impl Spring {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub enum Ease {
     Linear,
     In,
@@ -196,7 +197,7 @@ impl RectFence {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tween {
     pub(crate) duration: f32,
     pub(crate) ease: Ease,
@@ -228,7 +229,7 @@ impl Tween {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Timing {
     Spring(Spring),
     Tween(Tween),
@@ -246,7 +247,7 @@ impl From<Tween> for Timing {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Decay {
     pub(crate) rate: f32,
     pub(crate) rest: f32,
@@ -281,7 +282,7 @@ impl Decay {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayoutTransition {
     pub(crate) timing: Timing,
     pub(crate) trailing: Option<Timing>,
@@ -314,7 +315,7 @@ impl<T: Into<Timing>> From<T> for LayoutTransition {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LayerProp {
     TranslateX,
     TranslateY,
@@ -399,7 +400,7 @@ impl PoseProp {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pose {
     values: [Option<f32>; LayerProp::ALL.len()],
 }
@@ -461,7 +462,7 @@ impl Pose {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Keyframes {
     stops: Vec<(f32, Pose)>,
     duration: f32,
@@ -596,20 +597,20 @@ impl Keyframes {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 enum Drive {
     Spring(Spring, SpringCurve),
     Tween(Tween),
     Decay(Decay, Option<Bounce>),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Bounce {
     at: f64,
     curve: SpringCurve,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct Animated {
     from: f32,
     velocity: f32,
@@ -879,7 +880,7 @@ fn decay_state(decay: Decay, velocity: f32, elapsed: f64) -> (f64, f64) {
     (velocity / rate * (1.0 - slowed), velocity * slowed)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 enum SpringCurve {
     Under {
         x0: f64,

@@ -1,8 +1,10 @@
 use super::model::{LayerDelta, LayerId};
 use crate::timing::CompositeTiming;
 use rouge_render::{
-    AtlasUploads, Color, DrawList, SurfaceConfig, SurfaceId, SurfaceSource, SurfaceStatus,
+    AtlasUploads, Color, DrawList, SurfaceConfig, SurfaceId, SurfaceSource, SurfaceStatus, Warmup,
 };
+use serde::{Deserialize, Serialize};
+use std::mem::take;
 
 pub(crate) enum SurfaceOp {
     Attach(SurfaceSource),
@@ -10,12 +12,13 @@ pub(crate) enum SurfaceOp {
     Detach(SurfaceId),
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Commit {
     pub(crate) seq: u64,
     pub(crate) layers: LayerDelta,
     pub(crate) content: Vec<(LayerId, Vec<DrawList>)>,
     pub(crate) atlas: AtlasUploads,
+    #[serde(skip)]
     pub(crate) surfaces: Vec<SurfaceOp>,
     pub(crate) clear: Option<Color>,
     pub(crate) scale: Option<f32>,
@@ -23,6 +26,25 @@ pub struct Commit {
 }
 
 impl Commit {
+    pub fn take_surfaces(&mut self) -> Option<Self> {
+        (!self.surfaces.is_empty()).then(|| Self {
+            surfaces: take(&mut self.surfaces),
+            ..Self::default()
+        })
+    }
+
+    pub fn index_shaders(&mut self, warmup: &Warmup) {
+        for effect in self.layers.effects_mut() {
+            warmup.index_shader(effect);
+        }
+    }
+
+    pub fn resolve_shaders(&mut self, warmup: &Warmup) {
+        for effect in self.layers.effects_mut() {
+            warmup.resolve_shader(effect);
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.layers.is_empty()
             && self.content.is_empty()
@@ -34,7 +56,7 @@ impl Commit {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     pub seq: u64,
     pub size: (u32, u32),

@@ -3,8 +3,9 @@ use crate::anchor::Anchor;
 use crate::prop::PropFrom;
 use crate::scroll::ScrollHandle;
 use rouge_render::{Point, Rect, Size};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Link {
     Sticky {
         top: f32,
@@ -81,7 +82,7 @@ impl Link {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Lead(pub(crate) LayerId, pub(crate) Rect);
 
 #[derive(Clone, Copy, Debug, PartialEq)]

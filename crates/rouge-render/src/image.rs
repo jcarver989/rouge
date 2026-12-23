@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -5,7 +6,7 @@ use thiserror::Error;
 
 static NEXT_IMAGE: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ImageFormat {
     Rgba8,
     Alpha8,
@@ -35,12 +36,13 @@ pub enum ImageError {
     Empty,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ImageData {
     id: u64,
     width: u32,
     height: u32,
     format: ImageFormat,
+    #[serde(with = "pixels")]
     pixels: Arc<[u8]>,
 }
 
@@ -140,5 +142,20 @@ impl Debug for ImageData {
             "ImageData({}, {}x{}, {:?})",
             self.id, self.width, self.height, self.format
         )
+    }
+}
+
+mod pixels {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::sync::Arc;
+
+    pub(super) fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(bytes)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Arc<[u8]>, D::Error> {
+        <&[u8]>::deserialize(deserializer).map(Arc::from)
     }
 }

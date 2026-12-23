@@ -1,7 +1,7 @@
 use super::clipboard::{Pasted, WebClipboard};
-use super::dom_key;
 use super::files::{has_files, listed, read};
 use super::trace::PerformanceLayer;
+use super::{Worker, dom_key};
 use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::changes::{TextInput, Tracked};
 use crate::driver::{Compositing, Driver, Setup, connect};
@@ -152,7 +152,17 @@ fn host(id: u64) -> Option<Rc<Host>> {
     })
 }
 
-fn wake(id: u64) {
+pub(super) fn fallback(id: u64) {
+    spawn_local(async move {
+        if let Some(host) = host(id).filter(|host| host.worker.get() && host.live()) {
+            warn("compositor worker failed; switching to inline rendering");
+            host.lose();
+            recover();
+        }
+    });
+}
+
+pub(super) fn wake(id: u64) {
     let Some(waking) = host(id).map(|host| host.waking.replace(true)) else {
         return;
     };
@@ -219,18 +229,22 @@ async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppEr
     let params = window()
         .and_then(|window| window.location().search().ok())
         .and_then(|search| UrlSearchParams::new_with_str(&search).ok());
-    let settings = ProfileSettings::read(|name| params.as_ref()?.get(name));
+    let param = |name: &str| params.as_ref()?.get(name);
+    let settings = ProfileSettings::read(param);
     if settings.trace.is_some() {
         subscribe(PerformanceLayer);
     }
-    let backends = params
-        .as_ref()
-        .and_then(|params| params.get("rouge_backend"))
+    let backends = param("rouge_backend")
         .map(|names| Backends::from_comma_list(&names))
         .filter(|backends| !backends.is_empty())
         .unwrap_or_default();
+    let inline = settings.present_mode.is_some()
+        || param("rouge_compositor").is_some_and(|mode| mode == "inline");
     let mut hosts = Vec::with_capacity(app.windows.len());
-    for (options, root) in app.windows {
+    for (mut options, root) in app.windows {
+        if inline || options.canvas.is_some() {
+            options.compositor_worker = None;
+        }
         let canvas = options.canvas.clone();
         let (fonts, warmup) = (&app.fonts, &app.warmup);
         let host = Host::mount(
@@ -355,7 +369,10 @@ fn relink() {
         if let Some(host) = host(id).filter(|host| finished == Link::Running && host.linkable()) {
             host.update(|host, state| {
                 match linked.and_then(|(device, gpu, surface)| {
-                    state.driver.reconnect(&gpu, surface)?;
+                    state
+                        .driver
+                        .reconnect(&mut state.compositor, &gpu, surface, move || wake(id))?;
+                    host.worker.set(false);
                     Ok(device)
                 }) {
                     Ok(device) => {
@@ -509,6 +526,7 @@ struct Host {
     backends: Backends,
     warmup: Warmup,
     device: Cell<Option<u64>>,
+    worker: Cell<bool>,
     _measured: Closure<dyn FnMut(Array)>,
     _listeners: Vec<Listener>,
 }
@@ -543,7 +561,27 @@ impl Host {
         let window = window().ok_or_else(|| missing("window"))?;
         let document = window.document().ok_or_else(|| missing("document"))?;
         let canvas = canvas(&document, options.canvas.as_deref())?;
-        let (device, gpu, surface) = link(&canvas, backends, warmup).await?;
+        let id = next_id();
+        let remote = match &options.compositor_worker {
+            Some(url) => {
+                let trace = settings.trace.is_some();
+                Worker::open(id, url, &canvas, backends, warmup, trace)
+                    .await
+                    .inspect_err(|error| warn(&format!("using inline compositor: {error:?}")))
+                    .ok()
+            }
+            None => None,
+        };
+        let worker = remote.is_some();
+        let (device, compositor, limit, output) = match remote {
+            Some((compositor, limit)) => (id, compositor, limit, None),
+            None => {
+                let (device, gpu, surface) = link(&canvas, backends, warmup).await?;
+                let compositor = Compositing::inline(&gpu, Instant::now(), move || wake(id));
+                let limit = gpu.device.limits().max_texture_dimension_2d;
+                (device, compositor, limit, Some((gpu, surface)))
+            }
+        };
         let input = textarea(&document)?;
         let probe = probe(&document)?;
         canvas.set_tab_index(0);
@@ -552,9 +590,7 @@ impl Host {
         let pixels = physical(rect.width(), rect.height(), scale);
         let clipboard = WebClipboard::default();
         let slot = Slot::default();
-        let id = next_id();
         let runtime = Runtime::with_waker(move || wake(id));
-        let compositor = Compositing::inline(&gpu, move || wake(id));
         let driver = {
             let _entered = runtime.enter();
             let title = options.title;
@@ -575,16 +611,26 @@ impl Host {
                 system_fonts: false,
                 profile: settings,
             };
-            let (mut driver, target) = Driver::open(
-                WindowId(0),
-                &gpu,
-                surface,
-                setup,
-                compositor.messages.clone(),
-                clipboard.clone(),
-                move || window_root(title, bar, false, root, engine),
-            )?;
-            driver.attach(target);
+            let root = move || window_root(title, bar, false, root, engine);
+            let (window_id, clipboard) = (WindowId(0), clipboard.clone());
+            let messages = compositor.messages.clone();
+            let mut driver = match output {
+                Some((gpu, surface)) => {
+                    let (driver, target) =
+                        Driver::open(window_id, &gpu, surface, setup, messages, clipboard, root)?;
+                    driver.attach(target);
+                    driver
+                }
+                None => Driver::new(
+                    window_id,
+                    setup,
+                    messages,
+                    clipboard,
+                    root,
+                    limit,
+                    "Web worker",
+                ),
+            };
             driver.ui().set_route(route(&window, options.path_routing));
             driver
         };
@@ -636,6 +682,7 @@ impl Host {
             backends,
             warmup: warmup.clone(),
             device: Cell::new(Some(device)),
+            worker: Cell::new(worker),
             _measured: measured,
             _listeners: listeners,
         });
@@ -1029,7 +1076,7 @@ impl Host {
     }
 
     fn linkable(&self) -> bool {
-        !self.live() && !self.context_lost()
+        !self.live() && (self.worker.get() || !self.context_lost())
     }
 
     fn context_lost(&self) -> bool {

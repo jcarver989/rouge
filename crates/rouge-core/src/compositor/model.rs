@@ -5,6 +5,7 @@ use crate::animation::{
 use crate::motion::MotionMap;
 use rouge_render::{Affine, Corners, EffectInstance, Point, Rect, Size, SurfaceId, blur_reach};
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::successors;
@@ -20,10 +21,10 @@ new_key_type! {
     pub(crate) struct LayerId;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub(crate) struct MotionId(pub(crate) u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScrollExtent {
     pub viewport: Size,
     pub content: Size,
@@ -43,7 +44,7 @@ impl ScrollExtent {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ScrollState {
     pub(crate) offset: Point,
     pub(crate) extent: ScrollExtent,
@@ -75,7 +76,7 @@ impl LayerPose {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub(crate) enum EffectSlot {
     Content(usize),
     Mask,
@@ -83,14 +84,14 @@ pub(crate) enum EffectSlot {
     Backdrop,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Nested {
     pub(crate) layer: LayerId,
     pub(crate) clip: Option<Rect>,
     pub(crate) segment: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) enum Channel {
     Prop(LayerProp),
     Flip(usize),
@@ -101,13 +102,13 @@ pub(crate) enum Channel {
     Keyframes,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) enum Key {
     Layer(LayerId, Channel),
     Motion(MotionId),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) enum Track {
     Curve(Animated),
     Bound(MotionId, MotionMap),
@@ -202,7 +203,7 @@ fn carry(curve: &Animated, delta: f32, max: f32, at: f64) -> Animated {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct Applied {
     pub(crate) effect: EffectInstance,
     clock: f64,
@@ -214,7 +215,7 @@ impl Applied {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct Core {
     parent: Option<LayerId>,
     frame: Option<Rect>,
@@ -253,7 +254,7 @@ impl Default for Core {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Layer {
     pub(crate) core: Core,
     pub(crate) effects: BTreeMap<EffectSlot, Applied>,
@@ -295,7 +296,7 @@ pub(crate) struct Look {
     pub(crate) radii: Corners,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct LayerDelta {
     time: f64,
     root: Option<LayerId>,
@@ -312,6 +313,19 @@ impl LayerDelta {
             && self.cores.is_empty()
             && self.tracks.is_empty()
             && self.motions.is_empty()
+    }
+
+    pub(crate) fn effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
+        let layers = self
+            .layers
+            .iter_mut()
+            .filter_map(|(_, layer)| layer.as_mut());
+        layers.flat_map(|layer| {
+            layer
+                .effects
+                .values_mut()
+                .map(|applied| &mut applied.effect)
+        })
     }
 }
 
@@ -410,6 +424,15 @@ impl LayerModel {
             self.surface_layers += usize::from(surface.is_some());
             self.surface_layers -= usize::from(was.is_some());
         }
+    }
+
+    pub(crate) fn invalidate(&mut self) {
+        self.dirty = true;
+        for id in self.layers.keys() {
+            self.touched.insert(id, true);
+        }
+        self.touched_tracks.extend(self.tracks.keys().copied());
+        self.touched_motions.extend(self.motions.keys().copied());
     }
 
     pub(super) fn take_delta(&mut self) -> LayerDelta {

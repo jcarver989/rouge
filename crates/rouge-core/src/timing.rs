@@ -1,7 +1,8 @@
 use rouge_reactive::{Callback, Stored, expect_context, stored};
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompositeTiming {
     pub encode: Duration,
     pub acquire: Duration,

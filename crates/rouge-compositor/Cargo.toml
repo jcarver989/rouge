@@ -1,0 +1,25 @@
+[package]
+name = "rouge-compositor"
+description = "Dedicated browser compositor for Rouge"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+postcard.workspace = true
+rouge-core.workspace = true
+rouge-render.workspace = true
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["OffscreenCanvas", "console"] }
+wgpu = { workspace = true, features = ["webgl"] }
+
+[lints]
+workspace = true
