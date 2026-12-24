@@ -24,11 +24,11 @@ use rouge_core::editor::{
     HistoryMode, KindId, Mark, MarkId, MarkSpec, ReplicaId, Selection, Transaction, ViewId,
 };
 use rouge_core::{
-    AnyView, Apply, BackgroundShape, BuildCx, ClipboardMedia, Cursor, DelegateStyle, Div, Ease,
-    Editable, EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, InlineImage, IntoProp, Key,
-    KeyEvent, Keyframes, Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme,
-    Tween, Underline, View, component, div, dynamic, editable, editable_document, focus_handle,
-    motion, pct, scroll, show, switch, text, view,
+    AnyView, Apply, BackgroundShape, BuildCx, ClipboardMedia, Cursor, Div, Ease, Editable,
+    EditableDocument, Fill, FocusHandle, FocusPolicy, Ink, InlineImage, Key, KeyEvent, Keyframes,
+    Modifiers, Motion, Pose, Prop, Role, SpanStyle, StyleDelta, Styled, Theme, Tween, Underline,
+    View, component, div, dynamic, editable, editable_document, focus_handle, motion, pct, scroll,
+    show, switch, text, view,
 };
 #[cfg(feature = "syntax")]
 use rouge_core::{Placement, px};
@@ -297,117 +297,51 @@ impl ComposerMessage {
     }
 }
 
+#[component]
 pub struct Composer {
     draft: ComposerDraft,
     placeholder: Option<Prop<String>>,
+    #[prop(default)]
     busy: Prop<bool>,
+    #[prop(default)]
     attached: Prop<bool>,
+    #[prop(default)]
     blocked: Prop<bool>,
+    #[prop(default = Material::SeaGlass)]
     material: Material,
+    #[prop(flag)]
     toolbar: bool,
+    #[prop(flag)]
     autofocus: bool,
-    shortcut_filter: Box<dyn Fn(&KeyEvent) -> bool>,
+    #[prop(default = Box::new(|_| true))]
+    filter_shortcuts: Box<dyn Fn(&KeyEvent) -> bool>,
     focus: Option<FocusHandle>,
     chips: Option<AnyView>,
+    #[prop(default = Prop::Static(true))]
     chips_shown: Prop<bool>,
+    #[prop(manual)]
     leading: Vec<AnyView>,
+    #[prop(manual)]
     trailing: Vec<AnyView>,
     action: Option<AnyView>,
+    #[prop(manual)]
     triggers: Vec<Trigger>,
     read_only: Option<String>,
+    #[prop(default)]
     on_send: Callback<(ComposerMessage,)>,
+    #[prop(default)]
     on_stop: Callback,
+    #[prop(default)]
     on_escape: Callback,
+    /// Up in an empty draft calls it, the chat convention for editing your last message.
+    #[prop(default)]
     on_edit_last: Callback,
+    #[prop(default)]
     on_paste: Callback<(ClipboardMedia,)>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn composer(draft: ComposerDraft) -> Composer {
-    Composer {
-        draft,
-        placeholder: None,
-        busy: Prop::Static(false),
-        attached: Prop::Static(false),
-        blocked: Prop::Static(false),
-        material: Material::SeaGlass,
-        toolbar: false,
-        autofocus: false,
-        shortcut_filter: Box::new(|_| true),
-        focus: None,
-        chips: None,
-        chips_shown: Prop::Static(true),
-        leading: Vec::new(),
-        trailing: Vec::new(),
-        action: None,
-        triggers: Vec::new(),
-        read_only: None,
-        on_send: Callback::default(),
-        on_stop: Callback::default(),
-        on_escape: Callback::default(),
-        on_edit_last: Callback::default(),
-        on_paste: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
 impl Composer {
-    pub fn placeholder<T>(mut self, placeholder: impl IntoProp<String, T>) -> Self {
-        self.placeholder = Some(placeholder.into_prop());
-        self
-    }
-
-    pub fn busy<T>(mut self, busy: impl IntoProp<bool, T>) -> Self {
-        self.busy = busy.into_prop();
-        self
-    }
-
-    pub fn attached<T>(mut self, attached: impl IntoProp<bool, T>) -> Self {
-        self.attached = attached.into_prop();
-        self
-    }
-
-    pub fn blocked<T>(mut self, blocked: impl IntoProp<bool, T>) -> Self {
-        self.blocked = blocked.into_prop();
-        self
-    }
-
-    pub fn material(mut self, material: Material) -> Self {
-        self.material = material;
-        self
-    }
-
-    pub fn toolbar(mut self) -> Self {
-        self.toolbar = true;
-        self
-    }
-
-    pub fn focus(mut self, focus: FocusHandle) -> Self {
-        self.focus = Some(focus);
-        self
-    }
-
-    pub fn autofocus(mut self) -> Self {
-        self.autofocus = true;
-        self
-    }
-
-    pub fn filter_shortcuts(mut self, filter: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
-        self.shortcut_filter = Box::new(filter);
-        self
-    }
-
-    pub fn chips(mut self, chips: impl View) -> Self {
-        self.chips = Some(chips.into_any());
-        self
-    }
-
-    pub fn chips_shown<T>(mut self, shown: impl IntoProp<bool, T>) -> Self {
-        self.chips_shown = shown.into_prop();
-        self
-    }
-
     pub fn leading(mut self, action: impl View) -> Self {
         self.leading.push(action.into_any());
         self
@@ -418,51 +352,9 @@ impl Composer {
         self
     }
 
-    pub fn action(mut self, action: impl View) -> Self {
-        self.action = Some(action.into_any());
-        self
-    }
-
     pub fn completions(mut self, triggers: impl IntoIterator<Item = Trigger>) -> Self {
         self.triggers = triggers.into_iter().collect();
         self
-    }
-
-    pub fn read_only(mut self, reason: impl Into<String>) -> Self {
-        self.read_only = Some(reason.into());
-        self
-    }
-
-    pub fn on_send(mut self, on_send: impl Into<Callback<(ComposerMessage,)>>) -> Self {
-        self.on_send = on_send.into();
-        self
-    }
-
-    pub fn on_stop(mut self, on_stop: impl Into<Callback>) -> Self {
-        self.on_stop = on_stop.into();
-        self
-    }
-
-    pub fn on_escape(mut self, on_escape: impl Into<Callback>) -> Self {
-        self.on_escape = on_escape.into();
-        self
-    }
-
-    pub fn on_paste(mut self, on_paste: impl Into<Callback<(ClipboardMedia,)>>) -> Self {
-        self.on_paste = on_paste.into();
-        self
-    }
-
-    /// Up in an empty draft calls it, the chat convention for editing your last message.
-    pub fn on_edit_last(mut self, on_edit_last: impl Into<Callback>) -> Self {
-        self.on_edit_last = on_edit_last.into();
-        self
-    }
-}
-
-impl DelegateStyle for Composer {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
@@ -650,7 +542,7 @@ impl View for Composer {
                     }
                     _ => {
                         let tool = draft.rich.with(|rich| Tool::shortcut(rich, event));
-                        tool.filter(|_| (self.shortcut_filter)(event))
+                        tool.filter(|_| (self.filter_shortcuts)(event))
                             .map(use_tool)
                             .is_some()
                     }

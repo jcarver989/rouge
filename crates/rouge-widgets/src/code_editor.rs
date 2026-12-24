@@ -4,78 +4,38 @@ use crate::typography::{CODE, UiStyles};
 use crate::util::{TestId, field_name};
 use rouge_core::editor::{BlockId, Editor, ViewId};
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Div, EditableDocument, Ground, Ink, IntoProp, Key, KeyEvent,
-    Link, Modifiers, Prop, StyleDelta, Styled, Theme, View, VirtualListHandle, component, div,
-    editable, editable_document, text, virtual_list, virtual_list_handle,
+    Apply, BuildCx, Div, EditableDocument, Ground, Ink, Key, KeyEvent, Link, Modifiers, Prop,
+    StyleDelta, Styled, Theme, View, VirtualListHandle, component, div, editable,
+    editable_document, text, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Memo, Selector, Signal, memo, selector};
 use rouge_syntax::{DocumentHighlights, SyntaxTheme};
 use std::sync::Arc;
 
-type Highlights = Prop<Arc<DocumentHighlights>>;
-
+#[component]
 pub struct CodeEditor {
-    editor: Signal<Editor>,
-    view: ViewId,
-    highlights: Option<Highlights>,
+    binding: (Signal<Editor>, ViewId),
+    highlights: Option<Prop<Arc<DocumentHighlights>>>,
     syntax: Option<Prop<SyntaxTheme>>,
+    #[prop(default = true)]
     line_numbers: bool,
+    #[prop(manual = TAB_SIZE)]
     tab_size: u8,
     handle: Option<VirtualListHandle>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn code_editor(binding: (Signal<Editor>, ViewId)) -> CodeEditor {
-    CodeEditor {
-        editor: binding.0,
-        view: binding.1,
-        highlights: None,
-        syntax: None,
-        line_numbers: true,
-        tab_size: TAB_SIZE,
-        handle: None,
-        style: StyleDelta::default(),
-    }
-}
-
 impl CodeEditor {
-    pub fn highlights<T>(mut self, highlights: impl IntoProp<Arc<DocumentHighlights>, T>) -> Self {
-        self.highlights = Some(highlights.into_prop());
-        self
-    }
-
-    pub fn syntax<T>(mut self, syntax: impl IntoProp<SyntaxTheme, T>) -> Self {
-        self.syntax = Some(syntax.into_prop());
-        self
-    }
-
-    pub fn line_numbers(mut self, shown: bool) -> Self {
-        self.line_numbers = shown;
-        self
-    }
-
     pub fn tab_size(mut self, columns: u8) -> Self {
         self.tab_size = columns.max(1);
         self
-    }
-
-    pub fn handle(mut self, handle: VirtualListHandle) -> Self {
-        self.handle = Some(handle);
-        self
-    }
-}
-
-impl DelegateStyle for CodeEditor {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
 #[derive(Clone)]
 struct Lines {
     editor: Signal<Editor>,
-    highlights: Option<Highlights>,
+    highlights: Option<Prop<Arc<DocumentHighlights>>>,
     syntax: Memo<SyntaxTheme>,
     current: Selector<Option<usize>>,
     gutter: Option<Memo<f32>>,
@@ -86,7 +46,7 @@ struct Lines {
 
 impl View for CodeEditor {
     fn build(mut self, cx: &mut BuildCx<'_>) {
-        let (editor, view, tab_size) = (self.editor, self.view, self.tab_size);
+        let ((editor, view), tab_size) = (self.binding, self.tab_size);
         let count = memo(move || editor.with(|model| model.document().block_count()));
         let caret = memo(move || {
             editor.with(|model| {
