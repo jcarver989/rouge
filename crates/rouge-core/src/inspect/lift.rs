@@ -86,7 +86,7 @@ impl Lifter {
                 let Some(at) = ui.pointer() else {
                     return;
                 };
-                let layer = ui.scroll_target(Point::ZERO - delta, false);
+                let layer = ui.tree.scroll_target(Point::ZERO - delta, false);
                 if self.wheel == layer && self.wheeled(delta, now) {
                     return;
                 }

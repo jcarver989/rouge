@@ -1981,6 +1981,61 @@ fn a_gated_touch_drag_yields_to_the_scroller_until_armed() -> TestResult {
 }
 
 #[rouge_core::test]
+fn an_interrupted_pan_leaves_its_layer_and_velocity_behind() -> TestResult {
+    let (left, right) = (scroll_handle(), scroll_handle());
+    let mut ui = TestUiBuilder::default().size(200.0, 100.0).build(move || {
+        div().size_full().flex().children(
+            [left, right].map(|handle| scroll().size(100.0).scroll_handle(handle).child(bands())),
+        )
+    });
+    let interruptions: [fn(&mut TestUi); 3] = [
+        |ui| {
+            ui.set_focused(false);
+            ui.set_focused(true);
+        },
+        |_| {},
+        |ui| ui.pointer_cancel(),
+    ];
+    for interrupt in interruptions {
+        ui.touch(TouchPhase::Start, Point::new(50.0, 50.0));
+        ui.touch(TouchPhase::Move, Point::new(50.0, 80.0));
+        ui.advance(0.01);
+        assert!(left.offset().y < 0.0);
+        interrupt(&mut ui);
+        ui.touch(TouchPhase::Start, Point::new(150.0, 80.0));
+        ui.touch(TouchPhase::Move, Point::new(150.0, 60.0));
+        ui.touch(TouchPhase::End, Point::new(150.0, 60.0));
+        ui.run_until_idle()?;
+        assert_eq!(left.offset(), Point::ZERO);
+        assert_eq!(right.offset().y, 20.0);
+        right.scroll_to(Point::ZERO);
+        ui.run_until_idle()?;
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn cancelling_an_overscrolled_touch_springs_back_without_a_click() -> TestResult {
+    let (mut ui, handle, clicks) = touch_scroller();
+    ui.touch(TouchPhase::Start, Point::new(50.0, 20.0));
+    ui.touch(TouchPhase::Move, Point::new(50.0, 60.0));
+    ui.advance(0.0);
+    assert!(handle.offset().y < 0.0);
+    ui.scroll_release();
+    ui.run_until_idle()?;
+    assert!(
+        handle.offset().y < 0.0,
+        "a trackpad release cannot end a pan"
+    );
+    ui.touch(TouchPhase::Cancel, Point::ZERO);
+    ui.touch(TouchPhase::End, Point::ZERO);
+    ui.run_until_idle()?;
+    assert_eq!(handle.offset(), Point::ZERO);
+    assert_eq!(clicks.get(), 0);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_touch_pan_scrolls_without_clicking_and_flings_on_release() -> TestResult {
     let (mut ui, handle, clicks) = touch_scroller();
     ui.touch(TouchPhase::Start, Point::new(50.0, 80.0));

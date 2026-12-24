@@ -92,10 +92,19 @@ impl Tree {
         (delta != 0.0).then_some((layer, delta))
     }
 
-    pub(crate) fn scroll_targets(&self) -> Vec<LayerId> {
+    pub(crate) fn scroll_target(&self, by: Point, elastic: bool) -> Option<LayerId> {
         let path = self.hover_path.iter().rev();
-        path.filter_map(|id| Some(self.elements.get(*id)?.layer(Slot::Content)?.id))
-            .collect()
+        let mut targets = path
+            .filter_map(|id| Some(self.elements.get(*id)?.layer(Slot::Content)?.id))
+            .peekable();
+        let fallback = targets.peek().copied().filter(|_| elastic);
+        let layers = self.layers.read();
+        let moves = |id: &LayerId| {
+            layers
+                .scroll(*id, self.now())
+                .is_some_and(|s| s.extent.clamp(s.offset + by) != s.offset)
+        };
+        targets.find(moves).or(fallback)
     }
 
     pub(crate) fn scroll_by(&mut self, layer: LayerId, delta: Point) {
