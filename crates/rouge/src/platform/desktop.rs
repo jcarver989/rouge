@@ -1,10 +1,10 @@
 use super::Platform;
 use super::native::clipboard::DesktopClipboard;
 #[cfg(target_os = "linux")]
-use super::{locale::desktop_locale, native::desktop_entry};
-#[cfg(target_os = "linux")]
 use super::native::portal::Portal;
 use super::native::{UserEvent, WinitInput, WinitPlatform, run};
+#[cfg(target_os = "linux")]
+use super::{locale::desktop_locale, native::desktop_entry};
 #[cfg(target_os = "linux")]
 use crate::app::Identity;
 use crate::app::{App, AppError};
@@ -127,4 +127,3 @@ impl WinitPlatform for Desktop {
         event.key_without_modifiers()
     }
 }
-

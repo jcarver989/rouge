@@ -85,6 +85,25 @@ fn main() -> ExitCode {
     project
         .toml("mise.toml")
         .set(
+            "tasks.fmt.description",
+            "Format all code, including modules declared inside cfg_select!",
+        )
+        .set(
+            "tasks.fmt.run",
+            Array::from_iter(["cargo fmt --all".to_owned(), rustfmt_every_file("")]),
+        )
+        .set(
+            "tasks.fmt-check.description",
+            "Check formatting, including modules declared inside cfg_select!",
+        )
+        .set(
+            "tasks.fmt-check.run",
+            Array::from_iter([
+                "cargo fmt --all -- --check".to_owned(),
+                rustfmt_every_file(" --check"),
+            ]),
+        )
+        .set(
             "tasks.test-ci.description",
             "Run tests with nextest's CI profile, which writes JUnit results, against dependencies built with the ci Cargo profile",
         )
@@ -100,6 +119,12 @@ fn main() -> ExitCode {
             ]),
         );
     project.synth()
+}
+
+fn rustfmt_every_file(arguments: &str) -> String {
+    format!(
+        "find .framer crates -name target -prune -o -name '*.rs' -print0 | xargs -0 rustfmt{arguments}"
+    )
 }
 
 fn shorten_ci(ci: &mut github::Ci) {

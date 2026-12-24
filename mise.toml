@@ -203,12 +203,12 @@ description = "Run Clippy, failing on any rustc, Clippy or Cargo warning"
 run = "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features"
 
 [tasks.fmt]
-description = "Format all code"
-run = "cargo fmt --all"
+description = "Format all code, including modules declared inside cfg_select!"
+run = ["cargo fmt --all", "find .framer crates -name target -prune -o -name '*.rs' -print0 | xargs -0 rustfmt"]
 
 [tasks.fmt-check]
-description = "Check formatting"
-run = "cargo fmt --all -- --check"
+description = "Check formatting, including modules declared inside cfg_select!"
+run = ["cargo fmt --all -- --check", "find .framer crates -name target -prune -o -name '*.rs' -print0 | xargs -0 rustfmt --check"]
 
 [tasks.doc-check]
 description = "Build docs, failing on any warning"
