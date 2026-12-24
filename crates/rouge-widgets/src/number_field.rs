@@ -4,41 +4,27 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, entry, entry_frame, is_touch};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Editable, Ground, Ink, Key,
-    PointerEvent, Prop, StyleDelta, Styled, View, component, div, focus_handle, text, view,
+    Apply, BuildCx, Cursor, Div, DragPhase, Editable, Ground, Ink, Key, PointerEvent, Prop,
+    StyleDelta, Styled, View, component, div, focus_handle, text, view,
 };
 use rouge_reactive::{Signal, Task, effect, on_cleanup, signal, sleep, spawn};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+#[component]
 pub struct NumberField {
     value: Signal<f64>,
     label: Option<String>,
+    #[prop(manual = (f64::MIN, f64::MAX))]
     range: (f64, f64),
+    #[prop(manual = 1.0)]
     step: f64,
     suffix: Option<String>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn number_field(value: Signal<f64>) -> NumberField {
-    NumberField {
-        value,
-        label: None,
-        range: (f64::MIN, f64::MAX),
-        step: 1.0,
-        suffix: None,
-        style: StyleDelta::default(),
-    }
-}
-
 impl NumberField {
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
     pub fn range(mut self, (min, max): (f64, f64)) -> Self {
         self.range = (min, max.max(min));
         self
@@ -49,17 +35,6 @@ impl NumberField {
             self.step = step;
         }
         self
-    }
-
-    pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.suffix = Some(suffix.into());
-        self
-    }
-}
-
-impl DelegateStyle for NumberField {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

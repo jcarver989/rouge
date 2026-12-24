@@ -2,8 +2,8 @@ use crate::tokens::{BADGE_HEIGHT, COUNT_HEIGHT, Radius, Space, TINT_ALPHA, UNREA
 use crate::typography::UiStyles;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    BuildCx, DelegateStyle, Div, Fill, Ground, Ink, IntoProp, Prop, StyleDelta, Styled, Theme,
-    View, component, div, text, view,
+    BuildCx, Div, Fill, Ground, Ink, Prop, StyleDelta, Styled, Theme, View, component, div, text,
+    view,
 };
 use rouge_theme::NoticeTone;
 
@@ -28,32 +28,12 @@ pub fn unread_dot() -> Div {
     }
 }
 
+#[component]
 pub struct CountBadge {
     count: Prop<usize>,
+    #[prop(flag)]
     quiet: bool,
     style: StyleDelta,
-}
-
-#[component]
-pub fn count_badge<T>(count: impl IntoProp<usize, T>) -> CountBadge {
-    CountBadge {
-        count: count.into_prop(),
-        quiet: false,
-        style: StyleDelta::default(),
-    }
-}
-
-impl CountBadge {
-    pub fn quiet(mut self) -> Self {
-        self.quiet = true;
-        self
-    }
-}
-
-impl DelegateStyle for CountBadge {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for CountBadge {

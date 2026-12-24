@@ -5,93 +5,30 @@ use crate::typography::TITLE;
 use crate::typography::UiStyles;
 use crate::util::{focus_ring, hit_box};
 use rouge_core::{
-    AnyView, BuildCx, Color, DelegateStyle, Div, Ground, Ink, IntoProp, Prop, StyleDelta, Styled,
-    View, component, div, scroll, show, text, view,
+    AnyView, BuildCx, Color, Div, Ground, Ink, Prop, StyleDelta, Styled, View, component, div,
+    scroll, show, text, view,
 };
 use rouge_reactive::Callback;
 
+#[component]
 pub struct Chip {
     label: String,
     icon: Option<IconName>,
     glyph: Option<String>,
     leading: Option<AnyView>,
+    #[prop(default)]
     count: Prop<usize>,
-    size: ControlSize,
+    #[prop(default = ControlSize::Medium)]
+    control_size: ControlSize,
+    #[prop(default)]
     selected: Prop<bool>,
+    #[prop(default)]
     disabled: Prop<bool>,
+    #[prop(default = true)]
     ripple: bool,
+    #[prop(default)]
     on_click: Callback,
     style: StyleDelta,
-}
-
-#[component]
-pub fn chip(#[prop(into)] label: String) -> Chip {
-    Chip {
-        label,
-        icon: None,
-        glyph: None,
-        leading: None,
-        count: Prop::Static(0),
-        size: ControlSize::Medium,
-        selected: Prop::Static(false),
-        disabled: Prop::Static(false),
-        ripple: true,
-        on_click: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl Chip {
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn leading(mut self, view: impl View) -> Self {
-        self.leading = Some(view.into_any());
-        self
-    }
-
-    pub fn glyph(mut self, glyph: impl Into<String>) -> Self {
-        self.glyph = Some(glyph.into());
-        self
-    }
-
-    pub fn count<T>(mut self, count: impl IntoProp<usize, T>) -> Self {
-        self.count = count.into_prop();
-        self
-    }
-
-    pub fn selected<T>(mut self, selected: impl IntoProp<bool, T>) -> Self {
-        self.selected = selected.into_prop();
-        self
-    }
-
-    pub fn disabled<T>(mut self, disabled: impl IntoProp<bool, T>) -> Self {
-        self.disabled = disabled.into_prop();
-        self
-    }
-
-    pub fn control_size(mut self, size: ControlSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn on_click(mut self, on_click: impl Into<Callback>) -> Self {
-        self.on_click = on_click.into();
-        self
-    }
-
-    pub fn ripple(mut self, ripple: bool) -> Self {
-        self.ripple = ripple;
-        self
-    }
-}
-
-impl DelegateStyle for Chip {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for Chip {
@@ -104,7 +41,7 @@ impl View for Chip {
                 move || view! { <text caption no_wrap>{count.clone().map(|n| n.to_string())}</text> },
             )
         });
-        let (height, inset) = match self.size {
+        let (height, inset) = match self.control_size {
             ControlSize::Small => ControlSize::Small.metrics(),
             ControlSize::Medium | ControlSize::Large => ControlSize::Medium.metrics(),
         };
