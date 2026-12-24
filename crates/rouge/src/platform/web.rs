@@ -1,10 +1,14 @@
 mod canvas_text;
 mod clipboard;
+mod compositing;
+mod dom;
 pub(crate) mod files;
+mod gpu;
 mod host;
 mod trace;
 mod worker;
-pub(crate) use worker::Worker;
+pub(crate) use compositing::Transport;
+use worker::Worker;
 
 #[doc(hidden)]
 pub use super::css_cursor;
@@ -45,9 +49,9 @@ impl Platform for Web {
         let Some(window) = web_sys::window() else {
             return;
         };
-        let platform = host::platform_name(&window);
-        text.set_hinting(!host::is_mac(&platform));
-        canvas_text::install(text, host::is_apple(&platform));
+        let platform = dom::platform_name(&window);
+        text.set_hinting(!dom::is_mac(&platform));
+        canvas_text::install(text, dom::is_apple(&platform));
     }
 
     fn log(message: &str) {

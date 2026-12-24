@@ -1,5 +1,6 @@
+use super::Transport;
 use super::host::{fallback, wake};
-use crate::driver::Compositing;
+use crate::compositing::Compositing;
 use js_sys::Uint8Array;
 use postcard::{from_bytes, to_allocvec};
 use rouge_core::{Commit, CompositorEvent, Message, WindowId};
@@ -70,7 +71,13 @@ impl Worker {
             surfaces: None,
             _deliver: deliver,
         };
-        Ok((Compositing::worker(worker, epoch, sender, events), limit))
+        let compositor = Compositing {
+            messages: sender,
+            events,
+            epoch,
+            transport: Transport::Worker(Box::new(worker)),
+        };
+        Ok((compositor, limit))
     }
 
     pub(crate) fn flush(&mut self) {

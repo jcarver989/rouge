@@ -1,155 +1,67 @@
+use super::Worker;
 use super::clipboard::{Pasted, WebClipboard};
+use super::dom::{
+    Listener, appearance, canvas, coarse_pointer, color_scheme, convention, field, input_kind,
+    inserts, insets, missing, modifiers, physical, probe, report, report_panics, route, textarea,
+};
 use super::files::{has_files, listed, read};
+use super::gpu::{evict, link, recover};
 use super::trace::PerformanceLayer;
-use super::{Worker, dom_key};
+use super::{Transport, dom_key};
 use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::changes::{TextInput, Tracked};
-use crate::driver::{Compositing, Driver, Setup, connect};
-use crate::platform::{
-    LINE_SCROLL, css_cursor, default_menus, locale::refresh_on_focus, system_locale, warn,
-    web_engine, window_root,
-};
+use crate::compositing::Compositing;
+use crate::driver::{Driver, Output, Setup};
+use crate::platform::solo::Solo;
+use crate::platform::{LINE_SCROLL, PrimaryTouch, css_cursor, system_locale, warn, web_engine};
 use crate::profile::{ProfileSettings, subscribe};
-use js_sys::{Array, Error as JsError, Function, Reflect};
+use crate::shell::Shell;
+use js_sys::{Array, Function};
 use rouge_core::{
-    Appearance, EditAction, FileDropPhase, Font, ImeEvent, InputKind, KeyConvention, KeyEvent,
-    Menu, Modifiers, Pacing, Point, PointerButton, TouchPhase, Ui, WindowCommand, WindowId,
+    EditAction, FileDropPhase, ImeEvent, InputKind, KeyEvent, Pacing, Point, PointerButton,
+    TouchPhase, Ui, WindowCommand, WindowId,
 };
 use rouge_reactive::Runtime;
-use rouge_render::{Edges, Gpu, Warmup};
+use rouge_render::{Gpu, Warmup};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::mem::{forget, replace, take};
 use std::ops::Range;
-use std::panic::{PanicHookInfo, set_hook};
 use std::rc::{Rc, Weak};
-use std::sync::{Arc, Once};
 use std::time::Duration;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{
-    AddEventListenerOptions, ClipboardEvent, CompositionEvent, Document, DomRect, DragEvent,
-    Element, Event, EventTarget, HtmlCanvasElement, HtmlElement, HtmlTextAreaElement, InputEvent,
-    KeyboardEvent, MediaQueryList, PointerEvent, ResizeObserver, ResizeObserverBoxOptions,
-    ResizeObserverEntry, ResizeObserverOptions, ResizeObserverSize, UrlSearchParams,
-    WebGl2RenderingContext, WheelEvent, Window, console, window,
+    ClipboardEvent, CompositionEvent, Document, DomRect, DragEvent, Element, Event, EventTarget,
+    HtmlCanvasElement, HtmlElement, HtmlTextAreaElement, InputEvent, KeyboardEvent, PointerEvent,
+    ResizeObserver, ResizeObserverBoxOptions, ResizeObserverEntry, ResizeObserverOptions,
+    ResizeObserverSize, UrlSearchParams, WebGl2RenderingContext, WheelEvent, Window, window,
 };
 use web_time::Instant;
-use wgpu::util::new_instance_with_webgpu_detection;
-use wgpu::{
-    Backends, Device, DeviceLostReason, Error as UncapturedError, Instance, InstanceDescriptor,
-    Surface, SurfaceTarget,
-};
-
-const CANVAS_STYLE: &str = "display:block;touch-action:none;outline:none;\
-    -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;";
-const PAGE_STYLE: &str = "position:fixed;inset:0;width:100%;height:100%;";
-const INPUT_STYLE: &str = "position:fixed;left:0;top:0;opacity:0;pointer-events:none;\
-    width:1px;height:1px;padding:0;border:0;resize:none;font-size:16px;";
+use wgpu::{Backends, PresentMode, Surface};
 
 type Slot = Rc<OnceCell<Weak<Host>>>;
 
 thread_local! {
-    static HOSTS: RefCell<Vec<(u64, Weak<Host>)>> = const { RefCell::new(Vec::new()) };
+    static HOSTS: RefCell<Vec<Weak<Host>>> = const { RefCell::new(Vec::new()) };
     static NEXT_HOST: Cell<u64> = const { Cell::new(0) };
-    static SHARED: RefCell<SharedGpu> = const {
-        RefCell::new(SharedGpu {
-            gpu: None,
-            link: Link::Idle,
-        })
-    };
-}
-
-struct SharedGpu {
-    gpu: Option<(u64, Instance, Gpu)>,
-    link: Link,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Link {
-    Idle,
-    Running,
-    Abandoned,
-    Failed,
-}
-
-fn next_id() -> u64 {
-    NEXT_HOST.replace(NEXT_HOST.get() + 1)
-}
-
-#[derive(Clone, Copy)]
-enum Source {
-    Page,
-    Document,
-    Canvas,
-    Context,
-    Input,
-    Scheme,
-    Resolution,
-    Coarse,
-    Viewport,
 }
 
 const PINCH_PER_PIXEL: f64 = 0.01;
 const FRAME_MS: Range<f64> = 4.0..50.0;
 const FRAME_SMOOTHING: f64 = 0.1;
 const SPARE_WORK: f64 = 0.75;
-const KEYBOARD_SLACK: f32 = 1.0;
-const PAGE_EVENTS: &[&str] = &[
-    "resize",
-    "scroll",
-    "focus",
-    "languagechange",
-    "blur",
-    "hashchange",
-    "popstate",
-];
-const DOCUMENT_EVENTS: &[&str] = &["visibilitychange"];
-const CANVAS_EVENTS: &[&str] = &[
-    "pointerdown",
-    "pointermove",
-    "pointerup",
-    "pointercancel",
-    "lostpointercapture",
-    "pointerleave",
-    "contextmenu",
-    "wheel",
-    "keydown",
-    "keyup",
-    "copy",
-    "cut",
-    "paste",
-    "dragenter",
-    "dragover",
-    "dragleave",
-    "drop",
-];
-const CONTEXT_EVENTS: &[&str] = &["webglcontextlost", "webglcontextrestored"];
-const INPUT_EVENTS: &[&str] = &[
-    "keydown",
-    "keyup",
-    "copy",
-    "cut",
-    "paste",
-    "beforeinput",
-    "input",
-    "compositionstart",
-    "compositionupdate",
-    "compositionend",
-];
-const MEDIA_EVENTS: &[&str] = &["change"];
-const VIEWPORT_EVENTS: &[&str] = &["resize", "scroll"];
-const PROBE_STYLE: &str = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;\
-    pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) \
-    env(safe-area-inset-bottom) env(safe-area-inset-left);";
+
+pub(super) fn next_id() -> u64 {
+    NEXT_HOST.replace(NEXT_HOST.get() + 1)
+}
+
+pub(super) fn hosts() -> Vec<Rc<Host>> {
+    HOSTS.with_borrow(|hosts| hosts.iter().filter_map(Weak::upgrade).collect())
+}
 
 fn host(id: u64) -> Option<Rc<Host>> {
-    HOSTS.with_borrow(|hosts| {
-        hosts
-            .iter()
-            .find(|(host, _)| *host == id)
-            .and_then(|(_, host)| host.upgrade())
-    })
+    hosts().into_iter().find(|host| host.id == id)
 }
 
 pub(super) fn fallback(id: u64) {
@@ -177,21 +89,6 @@ pub(super) fn wake(id: u64) {
     });
 }
 
-impl From<JsValue> for AppError {
-    fn from(value: JsValue) -> Self {
-        AppError::Browser(
-            value
-                .as_string()
-                .or_else(|| {
-                    value
-                        .dyn_ref::<JsError>()
-                        .map(|error| String::from(error.message()))
-                })
-                .unwrap_or_else(|| format!("{value:?}")),
-        )
-    }
-}
-
 pub struct Mounted {
     _hosts: Vec<Rc<Host>>,
 }
@@ -213,19 +110,8 @@ pub(crate) async fn mount(app: App) -> Result<Mounted, AppError> {
         .map_err(|(_, error)| error)
 }
 
-fn report_panics() {
-    static HOOK: Once = Once::new();
-    HOOK.call_once(|| set_hook(Box::new(report_panic)));
-}
-
-fn report_panic(info: &PanicHookInfo<'_>) {
-    console::error_1(&JsError::new(&format!("rouge: {info}")));
-}
-
 async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppError)> {
     report_panics();
-    let bar = !app.menus.is_empty();
-    let menus = default_menus(app.menus);
     let params = window()
         .and_then(|window| window.location().search().ok())
         .and_then(|search| UrlSearchParams::new_with_str(&search).ok());
@@ -240,240 +126,43 @@ async fn mount_windows(app: App) -> Result<Vec<Rc<Host>>, (Option<String>, AppEr
         .unwrap_or_default();
     let inline = settings.present_mode.is_some()
         || param("rouge_compositor").is_some_and(|mode| mode == "inline");
-    let mut hosts = Vec::with_capacity(app.windows.len());
-    for (mut options, root) in app.windows {
+    let (mut shell, windows) = Shell::new(app, settings);
+    shell.system_fonts = false;
+    let mut hosts = Vec::with_capacity(windows.len());
+    for (mut options, root) in windows {
         if inline || options.canvas.is_some() {
             options.compositor_worker = None;
         }
         let canvas = options.canvas.clone();
-        let (fonts, warmup) = (&app.fonts, &app.warmup);
-        let host = Host::mount(
-            options, root, &menus, bar, backends, fonts, warmup, &settings,
-        )
-        .await;
+        let host = Host::mount(options, root, &shell, backends).await;
         hosts.push(host.map_err(|error| (canvas, error))?);
     }
     Ok(hosts)
 }
 
-async fn link(
-    canvas: &HtmlCanvasElement,
-    backends: Backends,
-    warmup: &Warmup,
-) -> Result<(u64, Gpu, Surface<'static>), AppError> {
-    let target = SurfaceTarget::Canvas(canvas.clone());
-    let cached = SHARED.with_borrow(|shared| shared.gpu.clone());
-    let existing = cached
-        .as_ref()
-        .map(|(id, _, gpu)| (*id, gpu.device.clone()));
-    let mut shared = cached.map(|(_, instance, gpu)| (instance, gpu));
-    let instance = async {
-        let mut descriptor = InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = backends;
-        new_instance_with_webgpu_detection(descriptor).await
-    };
-    let (gpu, surface) = connect(&mut shared, instance, target, warmup).await?;
-    let device = match existing {
-        Some((id, device)) if device == gpu.device => id,
-        _ => {
-            let id = next_id();
-            watch_device(id, &gpu.device);
-            id
-        }
-    };
-    if let Some((instance, cached)) = shared {
-        SHARED.with_borrow_mut(|slot| {
-            if slot.gpu.is_none() && slot.link != Link::Abandoned {
-                slot.gpu = Some((device, instance, cached));
-            }
-        });
-    }
-    Ok((device, gpu, surface))
-}
-
-fn hosts_for(device: u64) -> Vec<Rc<Host>> {
-    HOSTS.with_borrow(|hosts| {
-        hosts
-            .iter()
-            .filter_map(|(_, host)| host.upgrade())
-            .filter(|host| host.device.get() == Some(device))
-            .collect()
-    })
-}
-
-fn watch_device(id: u64, device: &Device) {
-    device.set_device_lost_callback(move |reason, message| {
-        if matches!(reason, DeviceLostReason::Destroyed) {
-            return;
-        }
-        warn(&format!("the GPU device was lost: {message}"));
-        evict(Some(id));
-        for host in hosts_for(id) {
-            host.lose();
-        }
-        recover();
-    });
-    device.on_uncaptured_error(Arc::new(move |error| {
-        let hosts = hosts_for(id);
-        if hosts.is_empty() || hosts.iter().any(|host| host.context_lost()) {
-            return;
-        }
-        let message = format!("wgpu error: {error}");
-        let bug = matches!(error, UncapturedError::Validation { .. });
-        assert!(!(bug && cfg!(debug_assertions)), "{message}");
-        warn(&message);
-    }));
-}
-
-fn evict(device: Option<u64>) {
-    let forgotten = SHARED.with_borrow_mut(|shared| {
-        if shared.link == Link::Running {
-            shared.link = Link::Abandoned;
-        }
-        shared.gpu.take_if(|(id, ..)| Some(*id) == device)
-    });
-    drop(forgotten);
-}
-
-fn recover() {
-    SHARED.with_borrow_mut(|shared| {
-        if shared.link == Link::Failed {
-            shared.link = Link::Idle;
-        }
-    });
-    relink();
-}
-
-fn relink() {
-    if SHARED.with_borrow(|shared| shared.link != Link::Idle) {
-        return;
-    }
-    let waiting = HOSTS.with_borrow(|hosts| {
-        hosts
-            .iter()
-            .filter_map(|(_, host)| host.upgrade())
-            .find(|host| host.linkable() && !host.document.hidden())
-    });
-    let Some(waiting) = waiting else { return };
-    SHARED.with_borrow_mut(|shared| shared.link = Link::Running);
-    let (id, canvas, backends, warmup) = (
-        waiting.id,
-        waiting.canvas.clone(),
-        waiting.backends,
-        waiting.warmup.clone(),
-    );
-    spawn_local(async move {
-        let linked = link(&canvas, backends, &warmup).await;
-        let finished = SHARED.with_borrow_mut(|shared| replace(&mut shared.link, Link::Idle));
-        let mut failed = false;
-        if let Some(host) = host(id).filter(|host| finished == Link::Running && host.linkable()) {
-            host.update(|host, state| {
-                match linked.and_then(|(device, gpu, surface)| {
-                    state
-                        .driver
-                        .reconnect(&mut state.compositor, &gpu, surface, move || wake(id))?;
-                    host.worker.set(false);
-                    Ok(device)
-                }) {
-                    Ok(device) => {
-                        host.warmed.set(false);
-                        host.resized.set(true);
-                        host.device.set(Some(device));
-                    }
-                    Err(error) => {
-                        warn(&format!("could not reconnect to the GPU: {error}"));
-                        failed = true;
-                    }
-                }
-            });
-        }
-        if failed {
-            SHARED.with_borrow_mut(|shared| shared.link = Link::Failed);
-        } else {
-            relink();
-        }
-    });
-}
-
-fn report(canvas: Option<&str>, error: &AppError) {
-    console::error_1(&format!("rouge: {error}").into());
-    let Some(document) = window().and_then(|window| window.document()) else {
-        return;
-    };
-    let Ok(message) = document.create_element("p") else {
-        return;
-    };
-    message.set_text_content(Some(&format!("This app could not start: {error}")));
-    let _ = message.set_attribute("role", "alert");
-    let parent = canvas
-        .and_then(|id| document.get_element_by_id(id))
-        .and_then(|element| element.parent_element())
-        .or_else(|| document.body().map(Element::from));
-    if let Some(parent) = parent {
-        let _ = parent.append_child(&message);
-    }
-}
-
-struct Listener {
-    target: EventTarget,
-    names: &'static [&'static str],
-    closure: Closure<dyn FnMut(Event)>,
-}
-
-impl Listener {
-    fn new(
-        slot: &Slot,
-        target: EventTarget,
-        source: Source,
-        names: &'static [&'static str],
-    ) -> Result<Listener, AppError> {
-        let closure: Closure<dyn FnMut(Event)> =
-            Closure::new(bind(slot, move |host, event: Event| match source {
-                Source::Context => host.context(&event),
-                _ => host.update(|host, state| host.event(state, source, &event)),
-            }));
-        let options = AddEventListenerOptions::new();
-        options.set_passive(false);
-        for name in names {
-            target.add_event_listener_with_callback_and_add_event_listener_options(
-                name,
-                closure.as_ref().unchecked_ref(),
-                &options,
-            )?;
-        }
-        Ok(Listener {
-            target,
-            names,
-            closure,
-        })
-    }
-}
-
-impl Drop for Listener {
-    fn drop(&mut self) {
-        for name in self.names {
-            let _ = self
-                .target
-                .remove_event_listener_with_callback(name, self.closure.as_ref().unchecked_ref());
-        }
-    }
-}
-
 struct State {
-    driver: Driver,
+    solo: Solo,
     tracked: Tracked,
-    compositor: Compositing,
     pressed: bool,
     composing: bool,
-    touch: Option<i32>,
-    last_frame: Option<f64>,
-    frame_ms: f64,
-    work_ms: f64,
-    target: Option<Instant>,
+    clock: Clock,
     commands: Vec<WindowCommand>,
 }
 
 impl State {
+    fn ui(&mut self) -> &mut Ui {
+        self.solo.driver.ui()
+    }
+}
+
+struct Clock {
+    last_frame: Option<f64>,
+    frame_ms: f64,
+    work_ms: f64,
+    target: Option<Instant>,
+}
+
+impl Clock {
     fn tick(&mut self, time: f64, chained: bool) -> Duration {
         let last = self.last_frame.replace(time);
         let spare = self.work_ms < self.frame_ms * SPARE_WORK;
@@ -500,11 +189,11 @@ impl State {
     }
 }
 
-struct Host {
+pub(super) struct Host {
     path_routing: bool,
     window: Window,
-    document: Document,
-    canvas: HtmlCanvasElement,
+    pub(super) document: Document,
+    pub(super) canvas: HtmlCanvasElement,
     input: HtmlTextAreaElement,
     probe: Element,
     state: RefCell<State>,
@@ -523,9 +212,10 @@ struct Host {
     editable: Cell<bool>,
     animate: Closure<dyn FnMut(f64)>,
     observer: ResizeObserver,
-    backends: Backends,
-    warmup: Warmup,
-    device: Cell<Option<u64>>,
+    pub(super) backends: Backends,
+    pub(super) warmup: Warmup,
+    present_mode: Option<PresentMode>,
+    pub(super) device: Cell<Option<u64>>,
     worker: Cell<bool>,
     _measured: Closure<dyn FnMut(Array)>,
     _listeners: Vec<Listener>,
@@ -542,29 +232,25 @@ impl Drop for Host {
         }
         self.input.remove();
         self.probe.remove();
-        HOSTS.with_borrow_mut(|hosts| hosts.retain(|(host, _)| *host != self.id));
+        HOSTS.with_borrow_mut(|hosts| hosts.retain(|host| host.strong_count() > 0));
     }
 }
 
 impl Host {
-    #[allow(clippy::too_many_arguments)]
     async fn mount(
         options: WindowOptions,
         root: RootFn,
-        menus: &[Menu],
-        bar: bool,
+        shell: &Shell,
         backends: Backends,
-        fonts: &[Font],
-        warmup: &Warmup,
-        settings: &ProfileSettings,
     ) -> Result<Rc<Host>, AppError> {
         let window = window().ok_or_else(|| missing("window"))?;
         let document = window.document().ok_or_else(|| missing("document"))?;
         let canvas = canvas(&document, options.canvas.as_deref())?;
+        let (warmup, profile) = (&shell.warmup, &shell.profile);
         let id = next_id();
         let remote = match &options.compositor_worker {
             Some(url) => {
-                let trace = settings.trace.is_some();
+                let trace = profile.trace.is_some();
                 Worker::open(id, url, &canvas, backends, warmup, trace)
                     .await
                     .inspect_err(|error| warn(&format!("using inline compositor: {error:?}")))
@@ -572,15 +258,9 @@ impl Host {
             }
             None => None,
         };
-        let worker = remote.is_some();
-        let (device, compositor, limit, output) = match remote {
-            Some((compositor, limit)) => (id, compositor, limit, None),
-            None => {
-                let (device, gpu, surface) = link(&canvas, backends, warmup).await?;
-                let compositor = Compositing::inline(&gpu, Instant::now(), move || wake(id));
-                let limit = gpu.device.limits().max_texture_dimension_2d;
-                (device, compositor, limit, Some((gpu, surface)))
-            }
+        let local = match remote {
+            Some(_) => None,
+            None => Some(link(&canvas, backends, warmup).await?),
         };
         let input = textarea(&document)?;
         let probe = probe(&document)?;
@@ -588,49 +268,43 @@ impl Host {
         let rect = canvas.get_bounding_client_rect();
         let scale = window.device_pixel_ratio();
         let pixels = physical(rect.width(), rect.height(), scale);
+        let setup = |pixels, limit, environment| Setup {
+            pixels,
+            limit,
+            environment,
+            scale: scale as f32,
+            interval: Duration::from_secs_f64(1.0 / 60.0),
+            pacing: Pacing::Host,
+            appearance: appearance(&window),
+            input: input_kind(&window),
+            convention: convention(&window),
+        };
+        let (device, compositor, setup, target) = match (remote, local) {
+            (Some((compositor, limit)), _) => {
+                let setup = setup(pixels, limit, "Web worker".to_owned());
+                (id, compositor, setup, None)
+            }
+            (None, Some((device, gpu, surface))) => {
+                let output = Output::new(&gpu, surface, pixels, profile.present_mode, None)?;
+                let compositor = Compositing::inline(&gpu, Instant::now(), move || wake(id));
+                let setup = setup(output.target.size(), output.limit, output.environment);
+                (device, compositor, setup, Some(output.target))
+            }
+            (None, None) => return Err(AppError::UnsupportedSurface),
+        };
+        let worker = matches!(compositor.transport, Transport::Worker(_));
         let clipboard = WebClipboard::default();
         let slot = Slot::default();
         let runtime = Runtime::with_waker(move || wake(id));
         let driver = {
             let _entered = runtime.enter();
-            let title = options.title;
             let engine = web_engine(canvas.clone());
-            let bar = if bar { menus.to_vec() } else { Vec::new() };
-            let setup = Setup {
-                pixels,
-                scale: scale as f32,
-                interval: Duration::from_secs_f64(1.0 / 60.0),
-                pacing: Pacing::Host,
-                epoch: compositor.epoch,
-                appearance: appearance(&window),
-                locale: system_locale(),
-                input: input_kind(&window),
-                convention: convention(&window),
-                menus,
-                fonts,
-                system_fonts: false,
-                profile: settings,
-            };
-            let root = move || window_root(title, bar, false, root, engine);
-            let (window_id, clipboard) = (WindowId(0), clipboard.clone());
-            let messages = compositor.messages.clone();
-            let mut driver = match output {
-                Some((gpu, surface)) => {
-                    let (driver, target) =
-                        Driver::open(window_id, &gpu, surface, setup, messages, clipboard, root)?;
-                    driver.attach(target);
-                    driver
-                }
-                None => Driver::new(
-                    window_id,
-                    setup,
-                    messages,
-                    clipboard,
-                    root,
-                    limit,
-                    "Web worker",
-                ),
-            };
+            let root = shell.root(options.title, system_locale(), false, root, engine);
+            let pasted = clipboard.clone();
+            let mut driver = Driver::new(WindowId(0), shell, &compositor, setup, pasted, root);
+            if let Some(target) = target {
+                driver.attach(target);
+            }
             driver.ui().set_route(route(&window, options.path_routing));
             driver
         };
@@ -654,16 +328,16 @@ impl Host {
             input,
             probe,
             state: RefCell::new(State {
-                driver,
+                solo: Solo { driver, compositor },
                 tracked: Tracked::default(),
-                compositor,
                 pressed: false,
                 composing: false,
-                touch: None,
-                last_frame: None,
-                frame_ms: 1000.0 / 60.0,
-                work_ms: 0.0,
-                target: None,
+                clock: Clock {
+                    last_frame: None,
+                    frame_ms: 1000.0 / 60.0,
+                    work_ms: 0.0,
+                    target: None,
+                },
                 commands: Vec::new(),
             }),
             runtime,
@@ -681,13 +355,14 @@ impl Host {
             observer,
             backends,
             warmup: warmup.clone(),
+            present_mode: profile.present_mode,
             device: Cell::new(Some(device)),
             worker: Cell::new(worker),
             _measured: measured,
             _listeners: listeners,
         });
         let _ = slot.set(Rc::downgrade(&host));
-        HOSTS.with_borrow_mut(|hosts| hosts.push((id, Rc::downgrade(&host))));
+        HOSTS.with_borrow_mut(|hosts| hosts.push(Rc::downgrade(&host)));
         let options = ResizeObserverOptions::new();
         options.set_box(ResizeObserverBoxOptions::DevicePixelContentBox);
         let observe: Function = field(&host.observer, "observe").dyn_into()?;
@@ -714,11 +389,11 @@ impl Host {
             return;
         }
         if !live {
-            state.driver.refresh();
+            state.solo.driver.refresh();
         }
         self.commands(&mut state);
         let due = self.due(&mut state);
-        let interval = state.interval();
+        let interval = state.clock.interval();
         drop(state);
         self.schedule_at(due, interval);
     }
@@ -755,7 +430,7 @@ impl Host {
 
     fn commands(&self, state: &mut State) {
         let mut commands = take(&mut state.commands);
-        state.driver.commands(&mut commands);
+        state.solo.driver.commands(&mut commands);
         for command in commands.drain(..) {
             match command {
                 WindowCommand::SetTitle(title) => self.document.set_title(&title),
@@ -794,7 +469,7 @@ impl Host {
         if self.resized.get() {
             return Some(now);
         }
-        state.driver.next_wake(&mut state.compositor, now)
+        state.solo.next_wake(now)
     }
 
     fn invalidate_rect(&self) {
@@ -859,13 +534,16 @@ impl Host {
             return;
         };
         let started = Instant::now();
-        let interval = state.tick(time, chained);
+        let interval = state.clock.tick(time, chained);
         let now = self.window.performance().map_or(time, |clock| clock.now());
-        let target = state.target(time, now);
-        state.driver.configure(|config| config.interval = interval);
+        let target = state.clock.target(time, now);
+        state
+            .solo
+            .driver
+            .configure(|config| config.interval = interval);
         if self.resized.take() {
             let scale = self.window.device_pixel_ratio() as f32;
-            if let Some((width, height)) = state.driver.resize(self.pixels.get(), scale) {
+            if let Some((width, height)) = state.solo.driver.resize(self.pixels.get(), scale) {
                 if self.canvas.width() != width {
                     self.canvas.set_width(width);
                 }
@@ -875,13 +553,8 @@ impl Host {
             }
         }
         self.commands(&mut state);
-        let (_, next_wake) = {
-            let State {
-                driver, compositor, ..
-            } = &mut *state;
-            driver.turn(compositor, Instant::now(), target, true)
-        };
-        if !self.warmed.get() && state.driver.has_presented() {
+        let (_, next_wake) = state.solo.turn(Instant::now(), target);
+        if !self.warmed.get() && state.solo.driver.frames > 0 {
             self.warmed.set(true);
             self.warm_soon();
         }
@@ -891,7 +564,7 @@ impl Host {
             next_wake
         };
         let input = self.sync(&mut state);
-        state.work_ms = started.elapsed().as_secs_f64() * 1000.0;
+        state.clock.work_ms = started.elapsed().as_secs_f64() * 1000.0;
         drop(state);
         self.place_input(input, false);
         self.schedule_at(due, interval);
@@ -902,7 +575,7 @@ impl Host {
         let id = self.id;
         let warm = Closure::once_into_js(move || {
             if let Some(host) = host(id).filter(|host| host.live()) {
-                host.update(|_, state| state.compositor.finish_warmup());
+                host.update(|_, state| state.solo.compositor.finish_warmup());
             }
         });
         let _ = (self.window)
@@ -910,7 +583,7 @@ impl Host {
     }
 
     fn sync(&self, state: &mut State) -> Option<(TextInput, InputKind)> {
-        let ui = state.driver.ui();
+        let ui = state.solo.driver.ui();
         let changes = state.tracked.changes(ui);
         if let Some(cursor) = changes.cursor {
             let _ = self
@@ -953,78 +626,15 @@ impl Host {
         }
     }
 
-    fn event(&self, state: &mut State, source: Source, event: &Event) {
-        let name = event.type_();
-        let name = name.as_str();
-        match (source, name) {
-            (Source::Page, "resize" | "scroll") => {
-                self.invalidate_rect();
-                self.inset(state);
-            }
-            (Source::Viewport, _) => self.inset(state),
-            (Source::Coarse, _) => state.driver.ui().set_input(input_kind(&self.window)),
-            (Source::Page, "focus") => {
-                refresh_on_focus(state.driver.ui());
-                state.driver.ui().set_focused(true);
-            }
-            (Source::Page, "languagechange") => state.driver.ui().set_locale(system_locale()),
-            (Source::Page, "blur") if !self.document.has_focus().unwrap_or(false) => {
-                self.blur(state);
-            }
-            (Source::Page, "hashchange" | "popstate") => {
-                state
-                    .driver
-                    .ui()
-                    .set_route(route(&self.window, self.path_routing));
-            }
-            (Source::Document, _) => self.visibility(state),
-            (Source::Scheme, _) => state.driver.ui().set_appearance(appearance(&self.window)),
-            (Source::Resolution, _) => {
-                self.invalidate_rect();
-                self.resized.set(true);
-                self.inset(state);
-            }
-            (Source::Canvas, "pointerleave") => Self::leave(state, event),
-            (Source::Canvas, "contextmenu") => event.prevent_default(),
-            (Source::Canvas, "wheel") if let Some(event) = event.dyn_ref() => {
-                self.wheel(state, event);
-            }
-            (Source::Canvas, _)
-                if (name.starts_with("pointer") || name == "lostpointercapture")
-                    && let Some(event) = event.dyn_ref() =>
-            {
-                self.pointer(state, name, event);
-            }
-            (Source::Canvas, "dragenter" | "dragover" | "dragleave" | "drop")
-                if let Some(event) = event.dyn_ref() =>
-            {
-                self.drag(state, name, event);
-            }
-            (_, "keydown" | "keyup") if let Some(event) = event.dyn_ref() => {
-                self.key(state, name, event);
-            }
-            (_, "copy" | "cut" | "paste") if let Some(event) = event.dyn_ref() => {
-                self.clipboard_event(state, name, event);
-            }
-            (Source::Input, "beforeinput") if let Some(event) = event.dyn_ref() => {
-                Self::before_input(state, event);
-            }
-            (Source::Input, "input") => self.inserted(state, event),
-            (Source::Input, _) if let Some(event) = event.dyn_ref() => {
-                self.compose(state, name, event);
-            }
-            _ => {}
-        }
-    }
-
     fn blur(&self, state: &mut State) {
-        state.touch = None;
+        if self.document.has_focus().unwrap_or(false) {
+            return;
+        }
         self.input.set_value("");
-        let ui = state.driver.ui();
-        ui.set_focused(false);
-        if state.composing {
-            state.composing = false;
-            ui.ime(ImeEvent::Preedit {
+        state.solo.driver.fingers = PrimaryTouch::default();
+        state.solo.driver.focus(false);
+        if take(&mut state.composing) {
+            state.ui().ime(ImeEvent::Preedit {
                 text: String::new(),
                 cursor: None,
             });
@@ -1032,39 +642,14 @@ impl Host {
     }
 
     fn inset(&self, state: &mut State) {
-        let (rect, viewport) = (self.rect(), visual_viewport(&self.window));
-        let page = (
-            pixels(&self.window.inner_width()),
-            pixels(&self.window.inner_height()),
-        );
-        let style = self.window.get_computed_style(&self.probe).ok().flatten();
-        let padding = |side: &str| {
-            let value = style
-                .as_ref()
-                .and_then(|style| style.get_property_value(side).ok());
-            value.map_or(0.0, |value| length(&value))
-        };
-        let reach = |inset: f64, gap: f64| (inset - gap).max(0.0) as f32;
-        let insets = Edges {
-            top: reach(padding("padding-top"), rect.top()),
-            right: reach(padding("padding-right"), page.0 - rect.right()),
-            bottom: reach(padding("padding-bottom"), page.1 - rect.bottom()),
-            left: reach(padding("padding-left"), rect.left()),
-        };
-        let shown = viewport.map_or(page.1, |(top, height)| top + height);
-        let keyboard = reach(rect.bottom().min(page.1), shown);
-        let ui = state.driver.ui();
-        ui.set_safe_area(insets);
-        ui.set_keyboard_inset(if keyboard > KEYBOARD_SLACK {
-            keyboard
-        } else {
-            0.0
-        });
+        let (safe, keyboard) = insets(&self.window, &self.probe, &self.rect());
+        state.ui().set_safe_area(safe);
+        state.ui().set_keyboard_inset(keyboard);
     }
 
     fn visibility(&self, state: &mut State) {
         let visible = !self.document.hidden();
-        state.driver.ui().set_visible(visible);
+        state.solo.driver.show(visible);
         if visible {
             self.resized.set(true);
             recover();
@@ -1075,11 +660,31 @@ impl Host {
         self.device.get().is_some()
     }
 
-    fn linkable(&self) -> bool {
+    pub(super) fn linkable(&self) -> bool {
         !self.live() && (self.worker.get() || !self.context_lost())
     }
 
-    fn context_lost(&self) -> bool {
+    pub(super) fn relink(
+        &self,
+        linked: Result<(u64, Gpu, Surface<'static>), AppError>,
+    ) -> Result<(), AppError> {
+        let mut relinked = Ok(());
+        self.update(|host, state| {
+            relinked = linked.and_then(|(device, gpu, surface)| {
+                let (id, pixels) = (host.id, state.solo.driver.pixels);
+                let output = Output::new(&gpu, surface, pixels, host.present_mode, None)?;
+                state.solo.reconnect(&gpu, output, move || wake(id));
+                host.worker.set(false);
+                host.warmed.set(false);
+                host.resized.set(true);
+                host.device.set(Some(device));
+                Ok(())
+            });
+        });
+        relinked
+    }
+
+    pub(super) fn context_lost(&self) -> bool {
         self.canvas
             .get_context("webgl2")
             .ok()
@@ -1099,7 +704,7 @@ impl Host {
         }
     }
 
-    fn lose(&self) {
+    pub(super) fn lose(&self) {
         evict(self.device.take());
         if let Some(frame) = self.frame.take() {
             let _ = self.window.cancel_animation_frame(frame);
@@ -1111,25 +716,25 @@ impl Host {
         let touch = event
             .dyn_ref::<PointerEvent>()
             .is_some_and(|event| event.pointer_type() == "touch");
-        if !touch && state.touch.is_none() {
-            state.driver.ui().pointer_left();
+        if !touch && state.solo.driver.fingers == PrimaryTouch::default() {
+            state.ui().pointer_left();
         }
     }
 
-    fn pointer(&self, state: &mut State, name: &str, event: &PointerEvent) {
-        let ui = state.driver.ui();
+    fn pointer(&self, state: &mut State, event: &PointerEvent) {
+        let (name, kind) = (event.type_(), event.pointer_type());
+        let ui = state.solo.driver.ui();
         let position = self.local(event, ui);
         ui.set_modifiers(modifiers(event));
-        match event.pointer_type().as_str() {
-            "touch" => ui.set_input(InputKind::Touch),
+        match kind.as_str() {
+            "touch" => {
+                ui.set_input(InputKind::Touch);
+                return self.touch(state, &name, event, position);
+            }
             "mouse" => ui.set_input(InputKind::Pointer),
             _ => {}
         }
-        if event.pointer_type() == "touch" {
-            self.touch(state, name, event, position);
-            return;
-        }
-        if matches!(name, "pointercancel" | "lostpointercapture") {
+        if matches!(name.as_str(), "pointercancel" | "lostpointercapture") {
             if replace(&mut state.pressed, false) || name == "pointercancel" {
                 ui.pointer_cancel();
             }
@@ -1143,7 +748,7 @@ impl Host {
             -1 => return,
             other => PointerButton::Other(other as u16),
         };
-        match name {
+        match name.as_str() {
             "pointerdown" => {
                 state.pressed = true;
                 ui.pointer_down(button);
@@ -1160,28 +765,28 @@ impl Host {
     }
 
     fn touch(&self, state: &mut State, name: &str, event: &PointerEvent, position: Point) {
-        if !event.is_primary() {
-            return;
-        }
         let phase = match name {
             "pointerdown" => TouchPhase::Start,
-            "pointermove" if state.touch.is_some() => TouchPhase::Move,
+            "pointermove" => TouchPhase::Move,
             "pointerup" => TouchPhase::End,
             "pointercancel" | "lostpointercapture" => TouchPhase::Cancel,
             _ => return,
         };
-        if phase == TouchPhase::Start {
-            state.touch = Some(event.pointer_id());
-            let _ = self.canvas.set_pointer_capture(event.pointer_id());
-        } else if matches!(phase, TouchPhase::End | TouchPhase::Cancel)
-            && state.touch.take().is_none()
-        {
-            return;
+        let driver = &mut state.solo.driver;
+        if phase == TouchPhase::Start && event.is_primary() {
+            driver.fingers = PrimaryTouch::default();
         }
-        state.driver.ui().touch(phase, position);
+        let id = u64::from(event.pointer_id().cast_unsigned());
+        let Some(phase) = driver.touch(id, phase, position) else {
+            return;
+        };
         event.prevent_default();
-        if phase == TouchPhase::End {
-            self.place_input(self.sync(state), true);
+        match phase {
+            TouchPhase::Start => {
+                let _ = self.canvas.set_pointer_capture(event.pointer_id());
+            }
+            TouchPhase::End => self.place_input(self.sync(state), true),
+            TouchPhase::Move | TouchPhase::Cancel => {}
         }
     }
 
@@ -1191,7 +796,7 @@ impl Host {
             WheelEvent::DOM_DELTA_PAGE => self.rect().height(),
             _ => 1.0,
         };
-        let ui = state.driver.ui();
+        let ui = state.solo.driver.ui();
         let position = self.local(event, ui);
         ui.pointer_moved(position);
         if event.ctrl_key() {
@@ -1210,11 +815,11 @@ impl Host {
         }
     }
 
-    fn key(&self, state: &mut State, name: &str, event: &KeyboardEvent) {
+    fn key(&self, state: &mut State, event: &KeyboardEvent) {
         if event.is_composing() || state.composing {
             return;
         }
-        let ui = state.driver.ui();
+        let ui = state.solo.driver.ui();
         let modifiers = modifiers(event);
         if ui.convention().command(modifiers)
             && ui.accepts_text()
@@ -1225,7 +830,7 @@ impl Host {
         let mut key = KeyEvent::new(dom_key(&event.key(), &event.code(), event.shift_key()))
             .with_modifiers(modifiers);
         key.repeat = event.repeat();
-        let handled = if name == "keydown" {
+        let handled = if event.type_() == "keydown" {
             ui.key_down(key)
         } else {
             ui.key_up(key)
@@ -1241,7 +846,7 @@ impl Host {
             return;
         }
         if let Some(data) = event.data() {
-            state.driver.ui().ime(ImeEvent::Commit(data));
+            state.ui().ime(ImeEvent::Commit(data));
             event.prevent_default();
         }
     }
@@ -1253,19 +858,20 @@ impl Host {
         if event.dyn_ref::<InputEvent>().is_some_and(inserts) {
             let text = self.input.value();
             if !text.is_empty() {
-                state.driver.ui().ime(ImeEvent::Commit(text));
+                state.ui().ime(ImeEvent::Commit(text));
             }
         }
         self.input.set_value("");
     }
 
-    fn compose(&self, state: &mut State, name: &str, event: &CompositionEvent) {
+    fn compose(&self, state: &mut State, event: &CompositionEvent) {
+        let name = event.type_();
         let text = event.data().unwrap_or_default();
         state.composing |= name == "compositionstart";
         if !state.composing {
             return;
         }
-        let ui = state.driver.ui();
+        let ui = state.solo.driver.ui();
         if name == "compositionend" {
             state.composing = false;
             ui.ime(if text.is_empty() {
@@ -1283,12 +889,13 @@ impl Host {
         }
     }
 
-    fn drag(&self, state: &mut State, name: &str, event: &DragEvent) {
+    fn drag(&self, state: &mut State, event: &DragEvent) {
+        let name = event.type_();
         let Some(transfer) = event.data_transfer().filter(has_files) else {
             return;
         };
         event.prevent_default();
-        let ui = state.driver.ui();
+        let ui = state.solo.driver.ui();
         if name == "dragleave" {
             ui.file_drop(FileDropPhase::Leave, Vec::new());
             return;
@@ -1303,17 +910,18 @@ impl Host {
             let files = read(files).await;
             if let Some(host) = host(id) {
                 host.update(|_, state| {
-                    state.driver.ui().file_drop(FileDropPhase::Drop, files);
+                    state.ui().file_drop(FileDropPhase::Drop, files);
                 });
             }
         });
     }
 
-    fn clipboard_event(&self, state: &mut State, name: &str, event: &ClipboardEvent) {
+    fn clipboard_event(&self, state: &mut State, event: &ClipboardEvent) {
+        let name = event.type_();
         let Some(data) = event.clipboard_data() else {
             return;
         };
-        let ui = state.driver.ui();
+        let ui = state.solo.driver.ui();
         let handled = if name == "paste" {
             let Ok(text) = data.get_data("text/plain") else {
                 return;
@@ -1321,9 +929,10 @@ impl Host {
             let rich = data
                 .get_data("text/html")
                 .is_ok_and(|html| !html.is_empty());
-            let files = match text.is_empty() || !rich {
-                true => listed(data.files()),
-                false => Vec::new(),
+            let files = if text.is_empty() || !rich {
+                listed(data.files())
+            } else {
+                Vec::new()
             };
             self.clipboard.paste_from(Pasted { text, files }, || {
                 ui.dispatch_action(EditAction::Paste)
@@ -1353,6 +962,39 @@ fn bind<T: 'static>(slot: &Slot, action: impl Fn(&Host, T) + 'static) -> impl Fn
     }
 }
 
+struct Listeners<'a> {
+    slot: &'a Slot,
+    all: Vec<Listener>,
+}
+
+impl Listeners<'_> {
+    fn on<T: JsCast>(
+        &mut self,
+        target: &EventTarget,
+        names: &'static [&'static str],
+        handle: impl Fn(&Host, &mut State, &T) + 'static,
+    ) -> Result<(), AppError> {
+        self.outside(target, names, move |host, event| {
+            host.update(|host, state| {
+                if let Some(event) = event.dyn_ref() {
+                    handle(host, state, event);
+                }
+            });
+        })
+    }
+
+    fn outside(
+        &mut self,
+        target: &EventTarget,
+        names: &'static [&'static str],
+        handle: impl Fn(&Host, Event) + 'static,
+    ) -> Result<(), AppError> {
+        let listener = Listener::new(target.clone(), names, bind(self.slot, handle))?;
+        self.all.push(listener);
+        Ok(())
+    }
+}
+
 fn listeners(
     slot: &Slot,
     window: &Window,
@@ -1360,196 +1002,98 @@ fn listeners(
     canvas: &HtmlCanvasElement,
     input: &HtmlTextAreaElement,
 ) -> Result<Vec<Listener>, AppError> {
+    let all = Vec::new();
+    let mut listen = Listeners { slot, all };
+    listen.on(window, &["resize", "scroll"], |host, state, _: &Event| {
+        host.invalidate_rect();
+        host.inset(state);
+    })?;
+    listen.on(window, &["focus"], |_, state, _: &Event| {
+        state.solo.driver.focus(true);
+    })?;
+    listen.on(window, &["blur"], |host, state, _: &Event| host.blur(state))?;
+    listen.on(window, &["languagechange"], |_, state, _: &Event| {
+        state.ui().set_locale(system_locale());
+    })?;
+    listen.on(
+        window,
+        &["hashchange", "popstate"],
+        |host, state, _: &Event| {
+            let route = route(&host.window, host.path_routing);
+            state.ui().set_route(route);
+        },
+    )?;
+    listen.on(document, &["visibilitychange"], |host, state, _: &Event| {
+        host.visibility(state);
+    })?;
+    listen.outside(
+        canvas,
+        &["webglcontextlost", "webglcontextrestored"],
+        |host, event| host.context(&event),
+    )?;
+    listen.on(
+        canvas,
+        &[
+            "pointerdown",
+            "pointermove",
+            "pointerup",
+            "pointercancel",
+            "lostpointercapture",
+        ],
+        Host::pointer,
+    )?;
+    listen.on(canvas, &["pointerleave"], |_, state, event| {
+        Host::leave(state, event);
+    })?;
+    listen.on(canvas, &["contextmenu"], |_, _, event: &Event| {
+        event.prevent_default();
+    })?;
+    listen.on(canvas, &["wheel"], Host::wheel)?;
+    listen.on(
+        canvas,
+        &["dragenter", "dragover", "dragleave", "drop"],
+        Host::drag,
+    )?;
+    let targets: [&EventTarget; 2] = [canvas, input];
+    for target in targets {
+        listen.on(target, &["keydown", "keyup"], Host::key)?;
+        listen.on(target, &["copy", "cut", "paste"], Host::clipboard_event)?;
+    }
+    listen.on(input, &["beforeinput"], |_, state, event| {
+        Host::before_input(state, event);
+    })?;
+    listen.on(input, &["input"], Host::inserted)?;
+    listen.on(
+        input,
+        &["compositionstart", "compositionupdate", "compositionend"],
+        Host::compose,
+    )?;
+    if let Some(query) = color_scheme(window) {
+        listen.on(&query, &["change"], |host, state, _: &Event| {
+            state.ui().set_appearance(appearance(&host.window));
+        })?;
+    }
+    if let Some(query) = coarse_pointer(window) {
+        listen.on(&query, &["change"], |host, state, _: &Event| {
+            state.ui().set_input(input_kind(&host.window));
+        })?;
+    }
     let resolution = format!("(resolution: {}dppx)", window.device_pixel_ratio());
-    let mut table: Vec<(EventTarget, Source, &'static [&'static str])> = vec![
-        (window.clone().into(), Source::Page, PAGE_EVENTS),
-        (document.clone().into(), Source::Document, DOCUMENT_EVENTS),
-        (canvas.clone().into(), Source::Canvas, CANVAS_EVENTS),
-        (canvas.clone().into(), Source::Context, CONTEXT_EVENTS),
-        (input.clone().into(), Source::Input, INPUT_EVENTS),
-    ];
-    table.extend(color_scheme(window).map(|query| (query.into(), Source::Scheme, MEDIA_EVENTS)));
-    table.extend(coarse_pointer(window).map(|query| (query.into(), Source::Coarse, MEDIA_EVENTS)));
-    let viewport = field(window, "visualViewport")
-        .dyn_into::<EventTarget>()
-        .ok();
-    table.extend(viewport.map(|viewport| (viewport, Source::Viewport, VIEWPORT_EVENTS)));
-    table.extend(
-        window
-            .match_media(&resolution)?
-            .map(|query| (query.into(), Source::Resolution, MEDIA_EVENTS)),
-    );
-    table
-        .into_iter()
-        .map(|(target, source, names)| Listener::new(slot, target, source, names))
-        .collect()
-}
-
-fn route(window: &Window, path_routing: bool) -> String {
-    if path_routing {
-        return window.location().pathname().unwrap_or_default();
+    if let Some(query) = window.match_media(&resolution)? {
+        listen.on(&query, &["change"], |host, state, _: &Event| {
+            host.invalidate_rect();
+            host.resized.set(true);
+            host.inset(state);
+        })?;
     }
-    window
-        .location()
-        .hash()
-        .map_or_default(|hash| hash.trim_start_matches('#').to_owned())
-}
-
-fn canvas(document: &Document, id: Option<&str>) -> Result<HtmlCanvasElement, AppError> {
-    let parent = id
-        .map(|id| {
-            document
-                .get_element_by_id(id)
-                .ok_or_else(|| AppError::Browser(format!("no element with id `{id}`")))
-        })
-        .transpose()?;
-    if let Some(canvas) = parent
-        .as_ref()
-        .and_then(|element| element.dyn_ref::<HtmlCanvasElement>())
-    {
-        let style = canvas.style();
-        style.set_css_text(&format!("{CANVAS_STYLE}{}", style.css_text()));
-        return Ok(canvas.clone());
+    if let Ok(viewport) = field(window, "visualViewport").dyn_into::<EventTarget>() {
+        listen.on(
+            &viewport,
+            &["resize", "scroll"],
+            |host, state, _: &Event| {
+                host.inset(state);
+            },
+        )?;
     }
-    let canvas = document
-        .create_element("canvas")?
-        .dyn_into::<HtmlCanvasElement>()
-        .map_err(JsValue::from)?;
-    let (parent, size) = match parent {
-        Some(parent) => (parent, "width:100%;height:100%;"),
-        None => (body(document)?.into(), PAGE_STYLE),
-    };
-    canvas.set_attribute("style", &format!("{CANVAS_STYLE}{size}"))?;
-    parent.append_child(&canvas)?;
-    Ok(canvas)
-}
-
-fn textarea(document: &Document) -> Result<HtmlTextAreaElement, AppError> {
-    let input = document
-        .create_element("textarea")?
-        .dyn_into::<HtmlTextAreaElement>()
-        .map_err(JsValue::from)?;
-    for (name, value) in [
-        ("aria-label", "Text input"),
-        ("autocapitalize", "off"),
-        ("autocomplete", "off"),
-        ("autocorrect", "off"),
-        ("spellcheck", "false"),
-        ("style", INPUT_STYLE),
-    ] {
-        input.set_attribute(name, value)?;
-    }
-    input.set_tab_index(-1);
-    body(document)?.append_child(&input)?;
-    Ok(input)
-}
-
-fn body(document: &Document) -> Result<HtmlElement, AppError> {
-    document.body().ok_or_else(|| missing("body"))
-}
-
-fn missing(what: &str) -> AppError {
-    AppError::Browser(format!("no browser {what}"))
-}
-
-fn physical(width: f64, height: f64, scale: f64) -> (u32, u32) {
-    (
-        (width * scale).round() as u32,
-        (height * scale).round() as u32,
-    )
-}
-
-fn field(target: &JsValue, name: &str) -> JsValue {
-    Reflect::get(target, &name.into()).unwrap_or_default()
-}
-
-fn inserts(event: &InputEvent) -> bool {
-    matches!(
-        event.input_type().as_str(),
-        "insertText" | "insertReplacementText"
-    )
-}
-
-fn color_scheme(window: &Window) -> Option<MediaQueryList> {
-    window
-        .match_media("(prefers-color-scheme: dark)")
-        .ok()
-        .flatten()
-}
-
-fn appearance(window: &Window) -> Appearance {
-    if color_scheme(window).is_some_and(|query| query.matches()) {
-        Appearance::Dark
-    } else {
-        Appearance::Light
-    }
-}
-
-fn coarse_pointer(window: &Window) -> Option<MediaQueryList> {
-    window.match_media("(pointer: coarse)").ok().flatten()
-}
-
-fn visual_viewport(window: &Window) -> Option<(f64, f64)> {
-    let viewport = field(window, "visualViewport");
-    let read = |name: &str| field(&viewport, name).as_f64();
-    read("offsetTop").zip(read("height"))
-}
-
-fn pixels(value: &Result<JsValue, JsValue>) -> f64 {
-    value.as_ref().ok().and_then(JsValue::as_f64).unwrap_or(0.0)
-}
-
-fn length(value: &str) -> f64 {
-    value.trim().trim_end_matches("px").parse().unwrap_or(0.0)
-}
-
-fn probe(document: &Document) -> Result<Element, AppError> {
-    let probe = document.create_element("div")?;
-    probe.set_attribute("aria-hidden", "true")?;
-    probe.set_attribute("style", PROBE_STYLE)?;
-    body(document)?.append_child(&probe)?;
-    Ok(probe)
-}
-
-fn input_kind(window: &Window) -> InputKind {
-    if coarse_pointer(window).is_some_and(|query| query.matches()) {
-        InputKind::Touch
-    } else {
-        InputKind::Pointer
-    }
-}
-
-fn convention(window: &Window) -> KeyConvention {
-    if is_apple(&platform_name(window)) {
-        KeyConvention::Apple
-    } else {
-        KeyConvention::Standard
-    }
-}
-
-pub(super) fn is_mac(platform: &str) -> bool {
-    platform.starts_with("Mac") || platform == "macOS"
-}
-
-pub(super) fn is_apple(platform: &str) -> bool {
-    is_mac(platform) || platform.starts_with("iP")
-}
-
-pub(super) fn platform_name(window: &Window) -> String {
-    let navigator = window.navigator();
-    field(&field(&navigator, "userAgentData"), "platform")
-        .as_string()
-        .or_else(|| navigator.platform().ok())
-        .unwrap_or_default()
-}
-
-fn modifiers(event: &JsValue) -> Modifiers {
-    let flag = |name: &str| field(event, name).as_bool().unwrap_or_default();
-    Modifiers {
-        ctrl: flag("ctrlKey"),
-        alt: flag("altKey"),
-        shift: flag("shiftKey"),
-        meta: flag("metaKey"),
-        command: false,
-    }
+    Ok(listen.all)
 }
