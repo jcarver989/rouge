@@ -1,19 +1,23 @@
 pub use android_activity::AndroidApp;
 
+pub(crate) mod bindings;
 mod host;
 
+use bindings::{
+    Activity, ClipData, ClipboardManager, EdgeInsets, InsetsType, Intent, Process, Uri,
+    ViewConfiguration,
+};
 use host::Exit;
 
 use super::Platform;
 use crate::app::{App, AppError};
 use android_activity::ndk::configuration::UiModeNight;
 use jni::errors::Error as JniError;
-use jni::objects::{JObject, JString, JValue};
-use jni::refs::Global;
+use jni::refs::{Global, Reference};
 use jni::sys::jobject;
-use jni::{Env, JavaVM, jni_sig, jni_str};
+use jni::{Env, JavaVM};
 #[cfg(feature = "updater")]
-use jni::{JValueOwned, strings::JNIStr};
+use jni::{JValueOwned, jni_sig, strings::JNIStr};
 use rouge_core::{Appearance, Clipboard, PasteRequest};
 use rouge_render::Edges;
 #[cfg(feature = "open-url")]
@@ -49,20 +53,10 @@ pub(crate) struct Android;
 impl Platform for Android {
     type Options = Option<AndroidApp>;
 
-    const MOBILE: bool = true;
     const MENU_BAR: bool = false;
 
     fn long_press_timeout() -> Option<Duration> {
-        let millis = java(|env, _| {
-            env.call_static_method(
-                jni_str!("android/view/ViewConfiguration"),
-                jni_str!("getLongPressTimeout"),
-                jni_sig!("()I"),
-                &[],
-            )?
-            .i()
-        })
-        .ok()?;
+        let millis = java(|env, _| ViewConfiguration::get_long_press_timeout(env)).ok()?;
         Some(Duration::from_millis(millis.try_into().ok()?))
     }
 
@@ -87,28 +81,13 @@ impl Platform for Android {
     #[cfg(feature = "open-url")]
     fn open_url(url: &str) -> Result<(), IoError> {
         java(|env, activity| {
-            let url = env.new_string(url)?;
-            let uri = env
-                .call_static_method(
-                    jni_str!("android/net/Uri"),
-                    jni_str!("parse"),
-                    jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
-                    &[JValue::from(&url)],
-                )?
-                .l()?;
-            let action = env.new_string("android.intent.action.VIEW")?;
-            let intent = env.new_object(
-                jni_str!("android/content/Intent"),
-                jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
-                &[JValue::from(&action), JValue::from(&uri)],
-            )?;
-            env.call_method(
-                activity,
-                jni_str!("startActivity"),
-                jni_sig!("(Landroid/content/Intent;)V"),
-                &[JValue::from(&intent)],
-            )?
-            .v()
+            let (url, action) = (
+                env.new_string(url)?,
+                env.new_string("android.intent.action.VIEW")?,
+            );
+            let uri = Uri::parse(env, &url)?;
+            let intent = Intent::new(env, &action, &uri)?;
+            activity.start_activity(env, &intent)
         })
         .map_err(IoError::other)
     }
@@ -125,66 +104,25 @@ fn appearance() -> Appearance {
 
 fn refresh_rate() -> Option<f32> {
     java(|env, activity| {
-        let manager = env
-            .call_method(
-                activity,
-                jni_str!("getWindowManager"),
-                jni_sig!("()Landroid/view/WindowManager;"),
-                &[],
-            )?
-            .l()?;
-        let display = env
-            .call_method(
-                &manager,
-                jni_str!("getDefaultDisplay"),
-                jni_sig!("()Landroid/view/Display;"),
-                &[],
-            )?
-            .l()?;
-        env.call_method(&display, jni_str!("getRefreshRate"), jni_sig!("()F"), &[])?
-            .f()
+        let display = activity.get_window_manager(env)?.get_default_display(env)?;
+        display.get_refresh_rate(env)
     })
     .ok()
 }
 
 fn leave() {
-    let _ = java(|env, activity| {
-        env.call_method(
-            activity,
-            jni_str!("moveTaskToBack"),
-            jni_sig!("(Z)Z"),
-            &[JValue::from(true)],
-        )?
-        .z()
-    });
+    let _ = java(|env, activity| activity.move_task_to_back(env, true));
 }
 
 fn finish() -> ! {
-    let _ = java(|env, activity| {
-        env.call_method(
-            activity,
-            jni_str!("finishAndRemoveTask"),
-            jni_sig!("()V"),
-            &[],
-        )?
-        .v()
-    });
+    let _ = java(|env, activity| activity.finish_and_remove_task(env));
     terminate()
 }
 
 fn terminate() -> ! {
     let _ = java(|env, _| {
-        let process = jni_str!("android/os/Process");
-        let id = env
-            .call_static_method(process, jni_str!("myPid"), jni_sig!("()I"), &[])?
-            .i()?;
-        env.call_static_method(
-            process,
-            jni_str!("killProcess"),
-            jni_sig!("(I)V"),
-            &[JValue::from(id)],
-        )?
-        .v()
+        let id = Process::my_pid(env)?;
+        Process::kill_process(env, id)
     });
     exit(0)
 }
@@ -196,66 +134,20 @@ impl Clipboard for AndroidClipboard {
         let _ = java(|env, activity| {
             let manager = clipboard_manager(env, activity)?;
             let (label, text) = (env.new_string("")?, env.new_string(text)?);
-            let clip = env
-                .call_static_method(
-                    jni_str!("android/content/ClipData"),
-                    jni_str!("newPlainText"),
-                    jni_sig!(
-                        "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"
-                    ),
-                    &[JValue::from(&label), JValue::from(&text)],
-                )?
-                .l()?;
-            env.call_method(
-                &manager,
-                jni_str!("setPrimaryClip"),
-                jni_sig!("(Landroid/content/ClipData;)V"),
-                &[JValue::from(&clip)],
-            )?
-            .v()
+            let clip = ClipData::new_plain_text(env, &label, &text)?;
+            manager.set_primary_clip(env, &clip)
         });
     }
 
     fn read(&mut self, request: PasteRequest) {
         let text = java(|env, activity| {
             let manager = clipboard_manager(env, activity)?;
-            let clip = env
-                .call_method(
-                    &manager,
-                    jni_str!("getPrimaryClip"),
-                    jni_sig!("()Landroid/content/ClipData;"),
-                    &[],
-                )?
-                .l()?;
+            let clip = manager.get_primary_clip(env)?;
             if clip.is_null() {
                 return Ok(None);
             }
-            let item = env
-                .call_method(
-                    &clip,
-                    jni_str!("getItemAt"),
-                    jni_sig!("(I)Landroid/content/ClipData$Item;"),
-                    &[JValue::from(0)],
-                )?
-                .l()?;
-            let text = env
-                .call_method(
-                    &item,
-                    jni_str!("coerceToText"),
-                    jni_sig!("(Landroid/content/Context;)Ljava/lang/CharSequence;"),
-                    &[JValue::from(activity)],
-                )?
-                .l()?;
-            let text = env
-                .call_method(
-                    &text,
-                    jni_str!("toString"),
-                    jni_sig!("()Ljava/lang/String;"),
-                    &[],
-                )?
-                .l()?;
-            let text = env.cast_local::<JString>(text)?;
-            text.try_to_string(env).map(Some)
+            let text = clip.get_item_at(env, 0)?.coerce_to_text(env, activity)?;
+            text.to_string(env)?.try_to_string(env).map(Some)
         });
         if let Ok(Some(text)) = text {
             request.text(text);
@@ -263,15 +155,13 @@ impl Clipboard for AndroidClipboard {
     }
 }
 
-fn clipboard_manager<'a>(env: &mut Env<'a>, activity: &JObject<'_>) -> JniResult<JObject<'a>> {
+fn clipboard_manager<'a>(
+    env: &mut Env<'a>,
+    activity: &Activity<'_>,
+) -> JniResult<ClipboardManager<'a>> {
     let service = env.new_string("clipboard")?;
-    env.call_method(
-        activity,
-        jni_str!("getSystemService"),
-        jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
-        &[JValue::from(&service)],
-    )?
-    .l()
+    let manager = activity.get_system_service(env, &service)?;
+    env.cast_local::<ClipboardManager>(manager)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -282,80 +172,40 @@ struct Insets {
 
 fn insets() -> Option<Insets> {
     java(|env, activity| {
-        let window = env
-            .call_method(
-                activity,
-                jni_str!("getWindow"),
-                jni_sig!("()Landroid/view/Window;"),
-                &[],
-            )?
-            .l()?;
-        let view = env
-            .call_method(
-                &window,
-                jni_str!("getDecorView"),
-                jni_sig!("()Landroid/view/View;"),
-                &[],
-            )?
-            .l()?;
-        let root = env
-            .call_method(
-                &view,
-                jni_str!("getRootWindowInsets"),
-                jni_sig!("()Landroid/view/WindowInsets;"),
-                &[],
-            )?
-            .l()?;
+        let decor = activity.get_window(env)?.get_decor_view(env)?;
+        let root = decor.get_root_window_insets(env)?;
         if root.is_null() {
             return Ok(None);
         }
-        let mut mask = |name| {
-            env.call_static_method(
-                jni_str!("android/view/WindowInsets$Type"),
-                name,
-                jni_sig!("()I"),
-                &[],
-            )?
-            .i()
-        };
-        let safe = mask(jni_str!("systemBars"))? | mask(jni_str!("displayCutout"))?;
-        let keyboard = mask(jni_str!("ime"))?;
-        let mut edges = |mask: i32| -> JniResult<Edges> {
-            let insets = env
-                .call_method(
-                    &root,
-                    jni_str!("getInsets"),
-                    jni_sig!("(I)Landroid/graphics/Insets;"),
-                    &[JValue::from(mask)],
-                )?
-                .l()?;
-            let mut side = |name| -> JniResult<f32> {
-                Ok(env.get_field(&insets, name, jni_sig!("I"))?.i()? as f32)
-            };
-            Ok(Edges {
-                top: side(jni_str!("top"))?,
-                right: side(jni_str!("right"))?,
-                bottom: side(jni_str!("bottom"))?,
-                left: side(jni_str!("left"))?,
-            })
-        };
+        let bars = InsetsType::system_bars(env)? | InsetsType::display_cutout(env)?;
+        let ime = InsetsType::ime(env)?;
+        let (safe, keyboard) = (root.get_insets(env, bars)?, root.get_insets(env, ime)?);
         Ok(Some(Insets {
-            safe: edges(safe)?,
-            keyboard: edges(keyboard)?.bottom,
+            safe: edges(env, &safe)?,
+            keyboard: keyboard.bottom(env)? as f32,
         }))
     })
     .ok()
     .flatten()
 }
 
+fn edges(env: &mut Env<'_>, insets: &EdgeInsets<'_>) -> JniResult<Edges> {
+    Ok(Edges {
+        top: insets.top(env)? as f32,
+        right: insets.right(env)? as f32,
+        bottom: insets.bottom(env)? as f32,
+        left: insets.left(env)? as f32,
+    })
+}
+
 #[allow(unsafe_code)]
 pub(super) fn java<T>(
-    call: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> JniResult<T>,
+    call: impl FnOnce(&mut Env<'_>, &Activity<'_>) -> JniResult<T>,
 ) -> JniResult<T> {
     let app = APP.get().ok_or(JniError::UninitializedJavaVM)?;
     let raw: jobject = app.activity_as_ptr().cast();
     JavaVM::singleton()?.attach_current_thread(|env| {
-        let activity = unsafe { env.as_cast_raw::<Global<JObject<'_>>>(&raw)? };
+        let activity = unsafe { env.as_cast_raw::<Global<Activity<'_>>>(&raw)? };
         call(env, &activity)
     })
 }
