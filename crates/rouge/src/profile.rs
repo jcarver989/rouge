@@ -1,6 +1,8 @@
 use crate::platform::{log, warn};
 use rouge_core::{FrameStats, FrameTiming, Ui};
 use rouge_render::Point;
+#[cfg(not(target_arch = "wasm32"))]
+use std::env::var;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
@@ -269,7 +271,14 @@ fn parse_bench(spec: &str) -> Result<Bench, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn trace(settings: &ProfileSettings) -> Option<FlushGuard> {
+pub(crate) fn from_env() -> (ProfileSettings, Option<FlushGuard>) {
+    let settings = ProfileSettings::read(|name| var(name.to_ascii_uppercase()).ok());
+    let guard = trace(&settings);
+    (settings, guard)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn trace(settings: &ProfileSettings) -> Option<FlushGuard> {
     let path = settings.trace.as_deref().filter(|path| !path.is_empty())?;
     let (layer, guard) = ChromeLayerBuilder::new()
         .file(path)

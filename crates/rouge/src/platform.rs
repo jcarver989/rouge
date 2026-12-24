@@ -1,11 +1,11 @@
 pub(crate) mod haptics;
-mod locale;
+pub(crate) mod locale;
 pub(crate) use locale::system_locale;
 
 cfg_select! {
     target_arch = "wasm32" => {
         pub mod web;
-        pub(crate) use web::Web as Current;
+        pub(crate) use web::{Transport, Web as Current};
         pub use web::Error;
     }
     target_os = "android" => {
@@ -46,7 +46,10 @@ cfg_select! {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod editing;
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+mod solo;
 #[cfg(not(target_arch = "wasm32"))]
+mod threaded;
 mod touch;
 
 use crate::app::{App, AppError, RootFn};
@@ -68,6 +71,7 @@ use std::io::Error as IoError;
 use std::path::PathBuf;
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) use threaded::Transport;
 #[doc(hidden)]
 pub use touch::PrimaryTouch;
 
@@ -79,8 +83,6 @@ pub(crate) type Options = <Current as Platform>::Options;
 pub(crate) trait Platform {
     type Options: Default;
 
-    #[cfg(not(target_arch = "wasm32"))]
-    const MOBILE: bool = false;
     const MENU_BAR: bool = true;
     const WINDOW_MENU: bool = false;
 

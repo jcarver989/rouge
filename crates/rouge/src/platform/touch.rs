@@ -1,6 +1,6 @@
 use rouge_core::TouchPhase;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct PrimaryTouch(Option<u64>);
 
 impl PrimaryTouch {

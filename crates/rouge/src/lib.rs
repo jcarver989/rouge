@@ -3,6 +3,7 @@
 mod app;
 #[cfg(not(target_os = "android"))]
 mod changes;
+mod compositing;
 #[cfg(devtools)]
 mod devtools;
 mod driver;
@@ -17,6 +18,7 @@ pub mod persist;
 pub mod platform;
 mod profile;
 mod proof;
+mod shell;
 #[cfg(feature = "updater")]
 pub mod update;
 

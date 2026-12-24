@@ -31,7 +31,7 @@ cfg_select! {
     }
 }
 
-pub(super) fn refresh_on_focus(ui: &mut Ui) {
+pub(crate) fn refresh_on_focus(ui: &mut Ui) {
     if REFRESH_ON_FOCUS {
         ui.set_locale(system_locale());
     }
