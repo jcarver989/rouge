@@ -1,12 +1,13 @@
 use super::{AndroidClipboard, Insets, appearance, insets, leave, refresh_rate};
 use crate::app::{App, AppError, RootFn, WindowOptions};
-use crate::driver::{Compositing, Driver, Setup, connect};
+use crate::compositing::Compositing;
+use crate::driver::{Driver, Output, Setup, connect};
 use crate::platform::editing::{Editing, Previous, selected};
-use crate::platform::{
-    PrimaryTouch, default_menus, locale::refresh_on_focus, system_locale, warn, web_engine,
-    window_root,
-};
-use crate::profile::{ProfileSettings, trace};
+use crate::platform::solo::Solo;
+use crate::platform::threaded::Assist;
+use crate::platform::{PrimaryTouch, system_locale, warn, web_engine};
+use crate::profile::from_env;
+use crate::shell::Shell;
 use accesskit_android::InjectingAdapter;
 use accesskit_android::jni::JavaVM;
 use accesskit_android::jni::objects::JObject;
@@ -23,20 +24,16 @@ use raw_window_handle::{
 use rouge_core::access::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
 use rouge_core::text::{byte_offset, utf16_offset};
 use rouge_core::{
-    ContentType, EditTransaction, EnterKey, Font, InputKind, Key, KeyConvention, KeyEvent, Menu,
+    ContentType, EditTransaction, EnterKey, InputKind, Key, KeyConvention, KeyEvent, Message,
     Modifiers, Pacing, TouchPhase, WindowCommand, WindowId,
 };
 use rouge_reactive::Runtime;
-#[cfg(feature = "tokio-rt")]
-use rouge_reactive::set_tokio;
-use rouge_render::{Edges, Gpu, Point, Warmup};
-use std::env::var;
+use rouge_render::{Edges, Gpu, Point};
 use std::mem::take;
 use std::ops::Range;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
-use tracing_chrome::FlushGuard;
-use wgpu::{Instance, InstanceDescriptor};
+use wgpu::{Instance, InstanceDescriptor, TextureFormat};
 
 const DENSITY_BASELINE: f32 = 160.0;
 const MIRROR_LIMIT: usize = (1 << 16) - 1;
@@ -52,23 +49,14 @@ pub(super) fn run(app: App, android: AndroidApp) -> Result<Exit, AppError> {
     let wake = move || waker.wake();
     let runtime = Runtime::with_waker(wake);
     let _entered = runtime.enter();
-    #[cfg(feature = "tokio-rt")]
-    if let Some(handle) = app.tokio {
-        set_tokio(handle);
-    }
-    let profile = ProfileSettings::read(|name| var(name.to_ascii_uppercase()).ok());
+    let (profile, _trace) = from_env();
+    let (shell, windows) = Shell::new(app, profile);
     let (assist, requests) = channel();
     let mut host = Host {
         android: android.clone(),
-        _trace: trace(&profile),
         gpu: None,
-        compositor: None,
-        pending: app.windows.into_iter().next(),
-        menus: default_menus(app.menus),
-        fonts: app.fonts,
-        system_fonts: app.system_fonts,
-        warmup: app.warmup,
-        profile,
+        pending: windows.into_iter().next(),
+        shell,
         window: None,
         assist,
         requests,
@@ -91,8 +79,12 @@ pub(super) fn run(app: App, android: AndroidApp) -> Result<Exit, AppError> {
             break exit;
         }
     };
-    let closed = host.compositor.take().map_or(Ok(()), Compositing::close);
-    host.window = None;
+    let closed = host.window.take().map_or(Ok(()), |window| {
+        let Solo { driver, compositor } = window.solo;
+        let closed = compositor.close();
+        drop(driver);
+        closed
+    });
     let exit = exit?;
     closed?;
     Ok(exit)
@@ -119,11 +111,6 @@ impl HasDisplayHandle for SurfaceWindow {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         Ok(DisplayHandle::android())
     }
-}
-
-enum Assist {
-    Tree,
-    Action(ActionRequest),
 }
 
 struct Requests(Sender<Assist>, AndroidAppWaker);
@@ -217,10 +204,9 @@ fn editor_info(editing: &Editing, mirrored: bool) -> (InputType, TextInputAction
 }
 
 struct Window {
-    driver: Driver,
+    solo: Solo,
+    format: TextureFormat,
     access: InjectingAdapter,
-    occluded: bool,
-    touch: PrimaryTouch,
     insets: Insets,
     known: Option<Editing>,
     mirrored: bool,
@@ -238,13 +224,13 @@ impl Window {
         let Some(native) = android.native_window() else {
             return;
         };
-        self.driver.resize(pixels(&native), scale(android));
+        self.solo.driver.resize(pixels(&native), scale(android));
     }
 
     fn sync_environment(&mut self, android: &AndroidApp) {
         let scale = scale(android);
         let Insets { safe, keyboard } = self.insets;
-        let ui = self.driver.ui();
+        let ui = self.solo.driver.ui();
         ui.set_appearance(appearance());
         ui.set_safe_area(Edges {
             top: safe.top / scale,
@@ -256,7 +242,7 @@ impl Window {
     }
 
     fn sync_text(&mut self, android: &AndroidApp) {
-        let editor = self.driver.ui().editor();
+        let editor = self.solo.driver.ui().editor();
         if take(&mut self.tapped) && editor.is_some() {
             android.show_soft_input(false);
         }
@@ -292,7 +278,7 @@ impl Window {
             self.known = None;
             return;
         }
-        let ui = self.driver.ui();
+        let ui = self.solo.driver.ui();
         let (Some(known), Some(editor)) = (&self.known, ui.editor()) else {
             return;
         };
@@ -334,7 +320,7 @@ impl Window {
     }
 
     fn action(&mut self, action: TextInputAction) {
-        let ui = self.driver.ui();
+        let ui = self.solo.driver.ui();
         match action {
             TextInputAction::Next | TextInputAction::Previous => {
                 ui.focus_next(action == TextInputAction::Previous);
@@ -355,17 +341,15 @@ impl Window {
             _ => return,
         };
         let single = matches!(phase, TouchPhase::Start | TouchPhase::End);
-        let ui = self.driver.ui();
-        let scale = ui.scale();
+        let scale = self.solo.driver.ui().scale();
         for (index, pointer) in event.pointers().enumerate() {
             if single && index != event.pointer_index() {
                 continue;
             }
             let id = u64::from(pointer.pointer_id().cast_unsigned());
-            if let Some(phase) = self.touch.input(id, phase) {
-                ui.touch(phase, Point::new(pointer.x() / scale, pointer.y() / scale));
-                self.tapped |= phase == TouchPhase::End;
-            }
+            let position = Point::new(pointer.x() / scale, pointer.y() / scale);
+            let phase = self.solo.driver.touch(id, phase, position);
+            self.tapped |= phase == Some(TouchPhase::End);
         }
     }
 
@@ -385,7 +369,7 @@ impl Window {
         };
         let mut key_event = KeyEvent::new(key).with_modifiers(modifiers(meta));
         key_event.repeat = event.repeat_count() > 0;
-        let ui = self.driver.ui();
+        let ui = self.solo.driver.ui();
         if event.action() == KeyAction::Down {
             key_event.text = typed;
             if !ui.key_down(key_event) && code == Keycode::Back {
@@ -396,19 +380,38 @@ impl Window {
         }
         InputStatus::Handled
     }
+
+    fn redraw(&mut self) {
+        self.solo.pump();
+        let driver = &mut self.solo.driver;
+        driver.credit.require();
+        let commit = driver.advance();
+        let (commit, time) = (driver.credit.send(commit), driver.ui().time());
+        let (reply, drawn) = channel();
+        driver.tell(|id| Message::Redraw(id, commit, time, reply));
+        self.solo.compositor.turn(Instant::now());
+        let _ = drawn.recv();
+        let update = self.solo.driver.ui().accessibility_update();
+        self.publish(update);
+    }
+
+    fn detach(&mut self) {
+        let driver = &mut self.solo.driver;
+        driver.ui().touch(TouchPhase::Cancel, Point::ZERO);
+        driver.fingers = PrimaryTouch::default();
+        driver.show(false);
+        let (reply, detached) = channel();
+        driver.tell(|id| Message::Detach(id, reply));
+        self.solo.compositor.turn(Instant::now());
+        let _ = detached.recv();
+    }
 }
 
 struct Host {
     android: AndroidApp,
-    _trace: Option<FlushGuard>,
     gpu: Option<(Instance, Gpu)>,
-    compositor: Option<Compositing>,
     pending: Option<(WindowOptions, RootFn)>,
-    menus: Vec<Menu>,
-    fonts: Vec<Font>,
-    system_fonts: bool,
-    warmup: Warmup,
-    profile: ProfileSettings,
+    shell: Shell,
     window: Option<Window>,
     assist: Sender<Assist>,
     requests: Receiver<Assist>,
@@ -424,25 +427,28 @@ impl Host {
                     self.exit = Some(Err(error));
                 }
             }
-            MainEvent::TerminateWindow { .. } => self.detach(),
+            MainEvent::TerminateWindow { .. } => {
+                if let Some(window) = &mut self.window {
+                    window.detach();
+                }
+            }
             MainEvent::WindowResized { .. }
             | MainEvent::ContentRectChanged { .. }
             | MainEvent::ConfigChanged { .. } => {
                 if let Some(window) = &mut self.window {
                     if matches!(event, MainEvent::ConfigChanged { .. }) {
-                        window.driver.ui().set_locale(system_locale());
+                        window.solo.driver.ui().set_locale(system_locale());
                     }
                     window.resize(&self.android);
                 }
             }
             MainEvent::RedrawNeeded { .. } => {
-                if let (Some(window), Some(compositor)) = (&mut self.window, &mut self.compositor)
-                    && !window.occluded
+                if let Some(window) = &mut self.window
+                    && window.solo.driver.visible()
                 {
                     window.resize(&self.android);
                     window.sync_environment(&self.android);
-                    let update = window.driver.redraw(compositor);
-                    window.publish(update);
+                    window.redraw();
                 }
             }
             MainEvent::InsetsChanged { .. } => {
@@ -451,8 +457,8 @@ impl Host {
                 }
             }
             MainEvent::LowMemory => {
-                if let Some(window) = &self.window {
-                    window.driver.trim();
+                if let Some(window) = &mut self.window {
+                    window.solo.driver.tell(Message::Trim);
                 }
             }
             MainEvent::GainedFocus => self.focused(true),
@@ -466,10 +472,7 @@ impl Host {
 
     fn focused(&mut self, focused: bool) {
         if let Some(window) = &mut self.window {
-            if focused {
-                refresh_on_focus(window.driver.ui());
-            }
-            window.driver.ui().set_focused(focused);
+            window.solo.driver.focus(focused);
         }
     }
 
@@ -480,10 +483,13 @@ impl Host {
         let (pixels, scale) = (pixels(&native), scale(&self.android));
         if let (Some(window), Some((instance, gpu))) = (&mut self.window, &self.gpu) {
             let surface = instance.create_surface(SurfaceWindow(native))?;
-            window.driver.resize(pixels, scale);
-            window.driver.reattach(gpu, surface)?;
-            window.occluded = false;
-            window.driver.ui().set_visible(true);
+            let format = Some(window.format);
+            let driver = &mut window.solo.driver;
+            driver.resize(pixels, scale);
+            let mode = self.shell.profile.present_mode;
+            let output = Output::new(gpu, surface, driver.pixels, mode, format)?;
+            driver.tell(|id| Message::Attach(id, output.target));
+            driver.show(true);
             return Ok(());
         }
         let Some((options, root)) = self.pending.take() else {
@@ -494,47 +500,38 @@ impl Host {
                 Box::new(Display),
             ))
         };
-        let connecting = connect(&mut self.gpu, instance, SurfaceWindow(native), &self.warmup);
+        let connecting = connect(
+            &mut self.gpu,
+            instance,
+            SurfaceWindow(native),
+            &self.shell.warmup,
+        );
         let (gpu, surface) = block_on(connecting)?;
-        let compositor = match &self.compositor {
-            Some(compositor) => compositor,
-            None => {
-                let waker = self.android.create_waker();
-                (self.compositor).insert(Compositing::open(&gpu, move || waker.wake())?)
-            }
-        };
+        let waker = self.android.create_waker();
+        let compositor = Compositing::open(&gpu, move || waker.wake())?;
+        let mode = self.shell.profile.present_mode;
+        let output = Output::new(&gpu, surface, pixels, mode, None)?;
         let setup = Setup {
             pixels,
+            limit: output.limit,
+            environment: output.environment,
             scale,
             interval: refresh_interval(),
             pacing: Pacing::Compositor,
-            epoch: compositor.epoch,
             appearance: appearance(),
-            locale: system_locale(),
             input: InputKind::Touch,
             convention: KeyConvention::default(),
-            menus: &self.menus,
-            fonts: &self.fonts,
-            system_fonts: self.system_fonts,
-            profile: &self.profile,
         };
-        let title = options.title;
         let engine = web_engine(self.android.clone());
-        let (driver, target) = Driver::open(
-            WindowId(0),
-            &gpu,
-            surface,
-            setup,
-            compositor.messages.clone(),
-            AndroidClipboard,
-            move || window_root(title, Vec::new(), false, root, engine),
-        )?;
-        driver.attach(target);
+        let root = (self.shell).root(options.title, system_locale(), false, root, engine);
+        let (id, clipboard) = (WindowId(0), AndroidClipboard);
+        let driver = Driver::new(id, &self.shell, &compositor, setup, clipboard, root);
+        let format = output.target.format();
+        driver.attach(output.target);
         let mut window = Window {
-            driver,
+            solo: Solo { driver, compositor },
+            format,
             access: self.access(),
-            occluded: false,
-            touch: PrimaryTouch::default(),
             insets: insets().unwrap_or_default(),
             known: None,
             mirrored: true,
@@ -564,20 +561,6 @@ impl Host {
             .expect("GameActivity owns an input-enabled surface view");
         let requests = || Requests(self.assist.clone(), self.android.create_waker());
         InjectingAdapter::new(&mut env, &view, requests(), requests())
-    }
-
-    fn detach(&mut self) {
-        let (Some(window), Some(compositor)) = (&mut self.window, &mut self.compositor) else {
-            return;
-        };
-        window.occluded = true;
-        let ui = window.driver.ui();
-        ui.touch(TouchPhase::Cancel, Point::ZERO);
-        ui.set_visible(false);
-        window.touch = PrimaryTouch::default();
-        let detached = window.driver.detach();
-        compositor.turn();
-        let _ = detached.recv();
     }
 
     fn input(&mut self) {
@@ -610,20 +593,10 @@ impl Host {
         let Some(window) = &mut self.window else {
             return;
         };
-        let mut changed = false;
+        let Window { solo, access, .. } = window;
         for request in self.requests.try_iter() {
-            changed = true;
-            let ui = window.driver.ui();
-            match request {
-                Assist::Tree => window.access.update_if_active(|| ui.accessibility_tree()),
-                Assist::Action(request) => {
-                    ui.accessibility_action(request);
-                }
-            }
-        }
-        if changed && window.occluded {
-            let update = window.driver.refresh();
-            window.publish(update);
+            let publish = &mut |update| access.update_if_active(|| update);
+            solo.driver.assist(request, publish);
         }
     }
 
@@ -634,19 +607,15 @@ impl Host {
         };
         window.sync_environment(&self.android);
         let now = Instant::now();
-        let (accessibility, next_wake) = match self.compositor.as_mut() {
-            Some(compositor) => window.driver.turn(compositor, now, now, !window.occluded),
-            None => (None, None),
-        };
+        let (accessibility, next_wake) = window.solo.turn(now, now);
         window.publish(accessibility);
         window.sync_text(&self.android);
         let mut commands = Vec::new();
-        window.driver.commands(&mut commands);
+        window.solo.driver.commands(&mut commands);
         let closing = commands
             .iter()
             .any(|command| matches!(command, WindowCommand::Close | WindowCommand::Quit));
-        if closing || window.driver.finished() {
-            window.driver.close();
+        if closing || window.solo.driver.finished {
             self.exit.get_or_insert(Ok(Exit::Quit));
         }
         self.deadline = next_wake;
