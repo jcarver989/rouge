@@ -6,36 +6,24 @@ use crate::tokens::{BAR_HEIGHT, CONTROL_HEIGHT_LARGE, PRESS_SCALE, Pace, Radius,
 use crate::typography::UiStyles;
 use crate::util::{Slotted, focus_ring};
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, Container, DelegateStyle, Ground, Ink, StyleDelta, Styled,
-    View, anchor, component, div, dynamic, keyboard_inset, safe_area, show, text, view,
+    AnyView, Apply, BuildCx, Color, Container, Ground, Ink, StyleDelta, Styled, View, anchor,
+    component, div, dynamic, keyboard_inset, safe_area, show, text, view,
 };
 use rouge_theme::ButtonVariant;
 
+#[component]
 pub struct ActionBar {
+    #[prop(manual)]
     actions: Vec<RowAction>,
+    #[prop(manual)]
     children: Vec<AnyView>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn action_bar() -> ActionBar {
-    ActionBar {
-        actions: Vec::new(),
-        children: Vec::new(),
-        style: StyleDelta::default(),
-    }
 }
 
 impl ActionBar {
     pub fn action(mut self, action: RowAction) -> Self {
         self.actions.push(action);
         self
-    }
-}
-
-impl DelegateStyle for ActionBar {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

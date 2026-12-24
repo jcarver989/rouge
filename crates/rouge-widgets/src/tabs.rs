@@ -8,9 +8,9 @@ use crate::typography::UiStyles;
 use crate::util::{COVER, TestId, focus_ring, follower};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Anchor, AnyView, Apply, BuildCx, Color, Corners, Cursor, DelegateStyle, Div, IntoProp, Key,
-    Link, Pose, Prop, Size, StyleDelta, Styled, Text, View, anchor, auto, component, div, each,
-    input, is_compact, keyboard_inset, pct, safe_area, show, text, view,
+    Anchor, AnyView, Apply, BuildCx, Color, Corners, Cursor, Div, IntoProp, Key, Link, Pose, Prop,
+    Size, StyleDelta, Styled, Text, View, anchor, auto, component, div, each, input, is_compact,
+    keyboard_inset, pct, safe_area, show, text, view,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Selector, Signal, memo, selector};
@@ -26,24 +26,15 @@ struct Label {
     dot: Option<Prop<bool>>,
 }
 
+#[component]
 pub struct Tabs {
     selected: Signal<usize>,
-    #[expect(clippy::struct_field_names)]
+    #[prop(manual)]
     tabs: Vec<(Label, Content)>,
-    accessory: Option<Content>,
+    accessory: Option<Rc<dyn Fn() -> AnyView>>,
+    #[prop(flag)]
     bar: bool,
     style: StyleDelta,
-}
-
-#[component]
-pub fn tabs(selected: Signal<usize>) -> Tabs {
-    Tabs {
-        selected,
-        tabs: Vec::new(),
-        accessory: None,
-        bar: false,
-        style: StyleDelta::default(),
-    }
 }
 
 impl Tabs {
@@ -77,11 +68,6 @@ impl Tabs {
         self
     }
 
-    pub fn bar(mut self) -> Self {
-        self.bar = true;
-        self
-    }
-
     pub fn badge<T>(mut self, count: impl IntoProp<usize, T>) -> Self {
         if let Some((label, _)) = self.tabs.last_mut() {
             label.badge = Some(count.into_prop());
@@ -94,17 +80,6 @@ impl Tabs {
             label.dot = Some(on.into_prop());
         }
         self
-    }
-
-    pub fn accessory<T: View>(mut self, accessory: impl Fn() -> T + 'static) -> Self {
-        self.accessory = Some(Rc::new(move || accessory().into_any()));
-        self
-    }
-}
-
-impl DelegateStyle for Tabs {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

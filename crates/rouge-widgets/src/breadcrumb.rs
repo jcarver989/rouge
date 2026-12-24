@@ -5,8 +5,8 @@ use crate::tokens::{ICON_BUTTON_SIZE, ICON_SIZE_SMALL, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, DelegateStyle, Div, Ground, Ink, MenuItem, StyleDelta, Styled,
-    Text, View, component, div, text, view,
+    AnyView, Apply, BuildCx, Color, Div, Ground, Ink, MenuItem, StyleDelta, Styled, Text, View,
+    component, div, text, view,
 };
 use rouge_reactive::Callback;
 
@@ -16,19 +16,13 @@ struct Crumb {
     on_click: Option<Callback>,
 }
 
+#[component]
 pub struct Breadcrumb {
+    #[prop(manual)]
     crumbs: Vec<Crumb>,
+    #[prop(manual)]
     max_links: Option<usize>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn breadcrumb() -> Breadcrumb {
-    Breadcrumb {
-        crumbs: Vec::new(),
-        max_links: None,
-        style: StyleDelta::default(),
-    }
 }
 
 impl Breadcrumb {
@@ -65,12 +59,6 @@ impl Breadcrumb {
     pub fn max_links(mut self, max_links: usize) -> Self {
         self.max_links = Some(max_links.max(1));
         self
-    }
-}
-
-impl DelegateStyle for Breadcrumb {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

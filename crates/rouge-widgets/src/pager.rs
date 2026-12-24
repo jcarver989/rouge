@@ -3,39 +3,19 @@ use crate::tokens::{Pace, Radius, Space};
 use crate::util::{Slotted, TestId};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, DragAxis, Fill, Ground, Ink, LayoutTransition,
-    StyleDelta, Styled, View, anchor, component, div, view,
+    AnyView, BuildCx, Div, DragAxis, Fill, Ground, Ink, LayoutTransition, StyleDelta, Styled, View,
+    anchor, component, div, view,
 };
 use rouge_reactive::{Signal, selector};
 
+#[component]
 pub struct Pager {
     page: Signal<usize>,
+    #[prop(manual)]
     children: Vec<AnyView>,
+    #[prop(default = Space::X4)]
     peek: Space,
     style: StyleDelta,
-}
-
-#[component]
-pub fn pager(page: Signal<usize>) -> Pager {
-    Pager {
-        page,
-        children: Vec::new(),
-        peek: Space::X4,
-        style: StyleDelta::default(),
-    }
-}
-
-impl Pager {
-    pub fn peek(mut self, peek: Space) -> Self {
-        self.peek = peek;
-        self
-    }
-}
-
-impl DelegateStyle for Pager {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl Slotted for Pager {

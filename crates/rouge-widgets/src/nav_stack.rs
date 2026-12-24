@@ -3,9 +3,9 @@ use crate::snap::PROJECTION;
 use crate::tokens::Pace;
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, DragAxis, DragPhase, Ground, Key, Motion, MotionProp,
-    Pose, Prop, StyleDelta, Styled, Timing, View, component, container_size, div, each, motion,
-    route, view, window_handle,
+    AnyView, BuildCx, Div, DragAxis, DragPhase, Ground, Key, Motion, MotionProp, Pose, Prop,
+    StyleDelta, Styled, Timing, View, component, container_size, div, each, motion, route, view,
+    window_handle,
 };
 use rouge_reactive::{Callback, Memo, Signal, memo, on_cleanup, signal, untrack};
 use std::rc::Rc;
@@ -56,17 +56,11 @@ struct Entry {
     params: NavParams,
 }
 
+#[component]
 pub struct NavStack {
+    #[prop(manual)]
     routes: Vec<Route>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn nav_stack() -> NavStack {
-    NavStack {
-        routes: Vec::new(),
-        style: StyleDelta::default(),
-    }
 }
 
 impl NavStack {
@@ -76,12 +70,6 @@ impl NavStack {
             page: Rc::new(move |params| page(params).into_any()),
         });
         self
-    }
-}
-
-impl DelegateStyle for NavStack {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

@@ -6,58 +6,28 @@ use crate::tokens::{CONTROL_HEIGHT_LARGE, Pace, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, DelegateStyle, Ground, Ink, IntoProp, LayoutTransition, Prop,
-    RectFence, ScrollHandle, SpanFence, StyleDelta, Styled, View, auto, component, div, text, view,
+    AnyView, Apply, BuildCx, Color, Ground, Ink, LayoutTransition, Prop, RectFence, ScrollHandle,
+    SpanFence, StyleDelta, Styled, View, auto, component, div, text, view,
 };
 use rouge_reactive::use_context;
 use std::cell::Cell;
 
+#[component]
 pub struct NavBar {
     title: Prop<String>,
+    #[prop(flag)]
     large: bool,
     scroll: Option<ScrollHandle>,
     leading: Option<AnyView>,
+    #[prop(manual)]
     trailing: Vec<AnyView>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn nav_bar<T>(title: impl IntoProp<String, T>) -> NavBar {
-    NavBar {
-        title: title.into_prop(),
-        large: false,
-        scroll: None,
-        leading: None,
-        trailing: Vec::new(),
-        style: StyleDelta::default(),
-    }
-}
-
 impl NavBar {
-    pub fn large(mut self) -> Self {
-        self.large = true;
-        self
-    }
-
-    pub fn scroll(mut self, scroll: ScrollHandle) -> Self {
-        self.scroll = Some(scroll);
-        self
-    }
-
-    pub fn leading(mut self, leading: impl View) -> Self {
-        self.leading = Some(leading.into_any());
-        self
-    }
-
     pub fn trailing(mut self, trailing: impl View) -> Self {
         self.trailing.push(trailing.into_any());
         self
-    }
-}
-
-impl DelegateStyle for NavBar {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

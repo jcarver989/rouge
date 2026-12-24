@@ -5,65 +5,25 @@ use crate::material::{Material, MaterialExt};
 use crate::tokens::{CONTROL_HEIGHT_LARGE, Radius, Space};
 use crate::util::TestId;
 use rouge_core::{
-    AnyView, Apply, BuildCx, DelegateStyle, PointerEvent, StyleDelta, Styled, View, auto,
-    component, div, keyboard_inset, overlay, show, view,
+    AnyView, Apply, BuildCx, PointerEvent, StyleDelta, Styled, View, auto, component, div,
+    keyboard_inset, overlay, show, view,
 };
 use rouge_reactive::Callback;
 use rouge_theme::ButtonVariant;
 use std::rc::Rc;
 
+#[component]
 pub struct KeyboardBar {
+    #[prop(default)]
     on_previous: Callback,
+    #[prop(default)]
     on_next: Callback,
+    #[prop(default)]
     on_done: Callback,
+    #[prop(default = "Done".to_owned())]
     done_label: String,
     trailing: Option<Rc<dyn Fn() -> AnyView>>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn keyboard_bar() -> KeyboardBar {
-    KeyboardBar {
-        on_previous: Callback::default(),
-        on_next: Callback::default(),
-        on_done: Callback::default(),
-        done_label: "Done".to_owned(),
-        trailing: None,
-        style: StyleDelta::default(),
-    }
-}
-
-impl KeyboardBar {
-    pub fn on_previous(mut self, on_previous: impl Into<Callback>) -> Self {
-        self.on_previous = on_previous.into();
-        self
-    }
-
-    pub fn on_next(mut self, on_next: impl Into<Callback>) -> Self {
-        self.on_next = on_next.into();
-        self
-    }
-
-    pub fn on_done(mut self, on_done: impl Into<Callback>) -> Self {
-        self.on_done = on_done.into();
-        self
-    }
-
-    pub fn done_label(mut self, done_label: impl Into<String>) -> Self {
-        self.done_label = done_label.into();
-        self
-    }
-
-    pub fn trailing<T: View>(mut self, trailing: impl Fn() -> T + 'static) -> Self {
-        self.trailing = Some(Rc::new(move || trailing().into_any()));
-        self
-    }
-}
-
-impl DelegateStyle for KeyboardBar {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for KeyboardBar {

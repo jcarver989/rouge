@@ -8,46 +8,27 @@ use crate::tokens::{ICON_SIZE_LARGE, PRESS_SCALE, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Div, Ground, Ink, Link, Prop, StyleDelta, Styled, View, anchor,
-    component, div, text, view,
+    Apply, BuildCx, Div, Ground, Ink, Link, Prop, StyleDelta, Styled, View, anchor, component, div,
+    text, view,
 };
 use rouge_reactive::{Callback, Signal, signal};
 use std::rc::Rc;
 
+#[component]
 pub struct Fab {
     icon: IconName,
     label: String,
+    #[prop(default)]
     on_click: Callback,
+    #[prop(manual)]
     actions: Vec<RowAction>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn fab(icon: IconName, #[prop(into)] label: String) -> Fab {
-    Fab {
-        icon,
-        label,
-        on_click: Callback::default(),
-        actions: Vec::new(),
-        style: StyleDelta::default(),
-    }
-}
-
 impl Fab {
-    pub fn on_click(mut self, on_click: impl Into<Callback>) -> Self {
-        self.on_click = on_click.into();
-        self
-    }
-
     pub fn action(mut self, action: RowAction) -> Self {
         self.actions.push(action);
         self
-    }
-}
-
-impl DelegateStyle for Fab {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

@@ -184,53 +184,16 @@ impl PaneNav {
     }
 }
 
+#[component]
 pub struct SplitView {
-    primary: Box<dyn FnOnce() -> AnyView>,
+    children: Box<dyn FnOnce() -> AnyView>,
+    #[prop(default = MIN_PRIMARY)]
     min_primary: f32,
+    #[prop(default = COMPACT_WIDTH)]
     stack_below: f32,
     leading: Option<Pane>,
     trailing: Option<Pane>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn split_view<T: View>(children: impl FnOnce() -> T + 'static) -> SplitView {
-    SplitView {
-        primary: Box::new(move || children().into_any()),
-        min_primary: MIN_PRIMARY,
-        stack_below: COMPACT_WIDTH,
-        leading: None,
-        trailing: None,
-        style: StyleDelta::default(),
-    }
-}
-
-impl SplitView {
-    pub fn leading(mut self, pane: Pane) -> Self {
-        self.leading = Some(pane);
-        self
-    }
-
-    pub fn trailing(mut self, pane: Pane) -> Self {
-        self.trailing = Some(pane);
-        self
-    }
-
-    pub fn min_primary(mut self, width: f32) -> Self {
-        self.min_primary = width;
-        self
-    }
-
-    pub fn stack_below(mut self, width: f32) -> Self {
-        self.stack_below = width;
-        self
-    }
-}
-
-impl DelegateStyle for SplitView {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -403,7 +366,7 @@ impl View for SplitView {
         let primary = view! {
             <div test_id?=id.part("primary") flex col flex_1 min_w=0.0 h_full ml={layout.select(|panes| panes[0].inset)}
                  mr={layout.select(|panes| panes[1].inset)} layout_transition={page_transition} contain>
-                {Lazy(self.primary)}
+                {Lazy(self.children)}
             </div>
         }
         .when_some(nav, Div::provide);
