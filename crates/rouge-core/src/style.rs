@@ -9,11 +9,11 @@ use rouge_reactive::untrack;
 use rouge_render::{Color, Corners, Point};
 use std::borrow::Cow;
 use std::fmt::{Display as FmtDisplay, Formatter, Result as FmtResult};
-use std::mem::{replace, take};
+use std::mem::{discriminant, replace, take};
 use std::rc::Rc;
 use taffy::style_helpers::{evenly_sized_tracks, line, span};
 use taffy::{
-    AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, GridPlacement, JustifyContent, Line,
+    AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, GridPlacement, JustifyContent,
     Overflow, Point as Axes, Position, Style as Layout,
 };
 
@@ -83,63 +83,51 @@ impl BoxShadow {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Slot {
-    Width,
-    Height,
-    MinWidth,
-    MinHeight,
-    MaxWidth,
-    MaxHeight,
-    Basis,
-    GapX,
-    GapY,
-    PaddingTop,
-    PaddingRight,
-    PaddingBottom,
-    PaddingLeft,
-    MarginTop,
-    MarginRight,
-    MarginBottom,
-    MarginLeft,
-    Top,
-    Right,
-    Bottom,
-    Left,
-    BorderTop,
-    BorderRight,
-    BorderBottom,
-    BorderLeft,
+macro_rules! length_slots {
+    ($($name:ident: $slot:ident => $($field:ident).+;)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Slot { $($slot,)* }
+
+        impl Slot {
+            fn set(self, layout: &mut Layout, length: Length) -> bool {
+                match self {
+                    $(Self::$slot => set(&mut layout.$($field).+, length.into()),)*
+                }
+            }
+        }
+
+        macro_rules! single_lengths {
+            () => { lengths! { $($name: $slot;)* } };
+        }
+    };
 }
 
-fn set_length(layout: &mut Layout, slot: Slot, length: Length) -> bool {
-    match slot {
-        Slot::Width => set(&mut layout.size.width, length.into()),
-        Slot::Height => set(&mut layout.size.height, length.into()),
-        Slot::MinWidth => set(&mut layout.min_size.width, length.into()),
-        Slot::MinHeight => set(&mut layout.min_size.height, length.into()),
-        Slot::MaxWidth => set(&mut layout.max_size.width, length.into()),
-        Slot::MaxHeight => set(&mut layout.max_size.height, length.into()),
-        Slot::Basis => set(&mut layout.flex_basis, length.into()),
-        Slot::GapX => set(&mut layout.gap.width, length.into()),
-        Slot::GapY => set(&mut layout.gap.height, length.into()),
-        Slot::PaddingTop => set(&mut layout.padding.top, length.into()),
-        Slot::PaddingRight => set(&mut layout.padding.right, length.into()),
-        Slot::PaddingBottom => set(&mut layout.padding.bottom, length.into()),
-        Slot::PaddingLeft => set(&mut layout.padding.left, length.into()),
-        Slot::MarginTop => set(&mut layout.margin.top, length.into()),
-        Slot::MarginRight => set(&mut layout.margin.right, length.into()),
-        Slot::MarginBottom => set(&mut layout.margin.bottom, length.into()),
-        Slot::MarginLeft => set(&mut layout.margin.left, length.into()),
-        Slot::Top => set(&mut layout.inset.top, length.into()),
-        Slot::Right => set(&mut layout.inset.right, length.into()),
-        Slot::Bottom => set(&mut layout.inset.bottom, length.into()),
-        Slot::Left => set(&mut layout.inset.left, length.into()),
-        Slot::BorderTop => set(&mut layout.border.top, length.into()),
-        Slot::BorderRight => set(&mut layout.border.right, length.into()),
-        Slot::BorderBottom => set(&mut layout.border.bottom, length.into()),
-        Slot::BorderLeft => set(&mut layout.border.left, length.into()),
-    }
+length_slots! {
+    w: Width => size.width;
+    h: Height => size.height;
+    min_w: MinWidth => min_size.width;
+    min_h: MinHeight => min_size.height;
+    max_w: MaxWidth => max_size.width;
+    max_h: MaxHeight => max_size.height;
+    flex_basis: Basis => flex_basis;
+    gap_x: GapX => gap.width;
+    gap_y: GapY => gap.height;
+    pt: PaddingTop => padding.top;
+    pr: PaddingRight => padding.right;
+    pb: PaddingBottom => padding.bottom;
+    pl: PaddingLeft => padding.left;
+    mt: MarginTop => margin.top;
+    mr: MarginRight => margin.right;
+    mb: MarginBottom => margin.bottom;
+    ml: MarginLeft => margin.left;
+    top: Top => inset.top;
+    right: Right => inset.right;
+    bottom: Bottom => inset.bottom;
+    left: Left => inset.left;
+    border_t: BorderTop => border.top;
+    border_r: BorderRight => border.right;
+    border_b: BorderBottom => border.bottom;
+    border_l: BorderLeft => border.left;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +163,16 @@ pub enum Declaration {
     Pose(PoseProp, MotionProp),
 }
 
+impl Declaration {
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Length(a, _), Self::Length(b, _)) => a.iter().any(|slot| b.contains(slot)),
+            (Self::Pose(a, _), Self::Pose(b, _)) => a == b,
+            _ => discriminant(self) == discriminant(other),
+        }
+    }
+}
+
 pub(crate) const REST: [f32; 5] = [
     PoseProp::ALL[0].layer().initial(),
     PoseProp::ALL[1].layer().initial(),
@@ -183,85 +181,9 @@ pub(crate) const REST: [f32; 5] = [
     PoseProp::ALL[4].layer().initial(),
 ];
 
-impl Declaration {
-    pub(crate) fn is_layout(&self) -> bool {
-        !matches!(
-            self,
-            Declaration::TextColor(_)
-                | Declaration::TextSize(_)
-                | Declaration::Font(_)
-                | Declaration::FontWeight(_)
-                | Declaration::Italic(_)
-                | Declaration::Strikethrough(_)
-                | Declaration::LineHeight(_)
-                | Declaration::Background(_)
-                | Declaration::Ground(_)
-                | Declaration::BorderColor(_)
-                | Declaration::Rounded(_)
-                | Declaration::Shadows(_)
-                | Declaration::Invisible(_)
-                | Declaration::Pose(..)
-        )
-    }
-
-    pub(crate) fn lay_out(&self, layout: &mut Layout) -> bool {
-        match *self {
-            Declaration::Display(display) => set(&mut layout.display, display),
-            Declaration::FlexDirection(direction) => set(&mut layout.flex_direction, direction),
-            Declaration::FlexWrap(wrap) => set(&mut layout.flex_wrap, wrap),
-            Declaration::FlexGrow(grow) => set(&mut layout.flex_grow, grow),
-            Declaration::FlexShrink(shrink) => set(&mut layout.flex_shrink, shrink),
-            Declaration::AlignItems(align) => set(&mut layout.align_items, align),
-            Declaration::AlignSelf(align) => set(&mut layout.align_self, Some(align)),
-            Declaration::JustifyContent(justify) => set(&mut layout.justify_content, justify),
-            Declaration::Position(position) => set(&mut layout.position, position),
-            Declaration::Overflow(overflow) => set(
-                &mut layout.overflow,
-                Axes {
-                    x: overflow,
-                    y: overflow,
-                },
-            ),
-            Declaration::AspectRatio(ratio) => set(&mut layout.aspect_ratio, Some(ratio)),
-            Declaration::GridColumns(count) => set(
-                &mut layout.grid_template_columns,
-                evenly_sized_tracks(count),
-            ),
-            Declaration::ColumnSpan(count) => {
-                let placed = Line {
-                    start: layout.grid_column.start.clone(),
-                    end: span(count),
-                };
-                set(&mut layout.grid_column, placed)
-            }
-            Declaration::ColumnStart(column) => {
-                let start = i16::try_from(column)
-                    .ok()
-                    .filter(|column| *column > 0)
-                    .map_or(GridPlacement::Auto, line);
-                let placed = Line {
-                    start,
-                    end: layout.grid_column.end.clone(),
-                };
-                set(&mut layout.grid_column, placed)
-            }
-            Declaration::Length(slots, length) => slots.iter().fold(false, |changed, slot| {
-                set_length(layout, *slot, length) | changed
-            }),
-            _ => false,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Style {
-    pub text_color: Option<Ink>,
-    pub text_size: Option<f32>,
-    pub text_font: Option<Cow<'static, str>>,
-    pub text_weight: Option<f32>,
-    pub text_italic: Option<bool>,
-    pub text_strikethrough: Option<bool>,
-    pub text_line_height: Option<f32>,
+    pub text: TextProperties,
     pub background: Option<Fill>,
     pub ground: Option<Fill>,
     pub border_color: Ink,
@@ -276,13 +198,7 @@ pub(crate) struct Style {
 impl Default for Style {
     fn default() -> Self {
         Style {
-            text_color: None,
-            text_size: None,
-            text_font: None,
-            text_weight: None,
-            text_italic: None,
-            text_strikethrough: None,
-            text_line_height: None,
+            text: TextProperties::default(),
             background: None,
             ground: None,
             border_color: Ink::Color(Color::BLACK),
@@ -297,26 +213,78 @@ impl Default for Style {
 }
 
 impl Style {
-    pub(crate) fn apply(&mut self, declaration: &Declaration) {
-        match declaration {
-            Declaration::Display(display) => self.hidden = *display == Display::None,
-            Declaration::Overflow(overflow) => self.clips = *overflow != Overflow::Visible,
-            Declaration::TextColor(color) => self.text_color = Some(*color),
-            Declaration::TextSize(size) => self.text_size = Some(*size),
-            Declaration::Font(font) => self.text_font = Some(font.clone()),
-            Declaration::FontWeight(weight) => self.text_weight = Some(*weight),
-            Declaration::Italic(italic) => self.text_italic = Some(*italic),
-            Declaration::Strikethrough(struck) => self.text_strikethrough = Some(*struck),
-            Declaration::LineHeight(height) => self.text_line_height = Some(*height),
-            Declaration::Background(color) => self.background = Some(*color),
-            Declaration::Ground(fill) => self.ground = Some(*fill),
-            Declaration::BorderColor(color) => self.border_color = *color,
-            Declaration::Rounded(radii) => self.corner_radii = *radii,
-            Declaration::Shadows(shadows) => self.shadows = Rc::clone(shadows),
-            Declaration::Invisible(invisible) => self.invisible = *invisible,
-            Declaration::Pose(prop, MotionProp::Value(value)) => self.pose[*prop as usize] = *value,
-            _ => {}
+    pub(crate) fn apply<'a>(
+        &mut self,
+        declaration: &Declaration,
+        layout: impl FnOnce() -> &'a mut Layout,
+    ) -> bool {
+        match *declaration {
+            Declaration::Display(display) => {
+                self.hidden = display == Display::None;
+                return set(&mut layout().display, display);
+            }
+            Declaration::Overflow(overflow) => {
+                self.clips = overflow != Overflow::Visible;
+                return set(
+                    &mut layout().overflow,
+                    Axes {
+                        x: overflow,
+                        y: overflow,
+                    },
+                );
+            }
+            Declaration::FlexDirection(direction) => {
+                return set(&mut layout().flex_direction, direction);
+            }
+            Declaration::FlexWrap(wrap) => return set(&mut layout().flex_wrap, wrap),
+            Declaration::FlexGrow(grow) => return set(&mut layout().flex_grow, grow),
+            Declaration::FlexShrink(shrink) => return set(&mut layout().flex_shrink, shrink),
+            Declaration::AlignItems(align) => return set(&mut layout().align_items, align),
+            Declaration::AlignSelf(align) => return set(&mut layout().align_self, Some(align)),
+            Declaration::JustifyContent(justify) => {
+                return set(&mut layout().justify_content, justify);
+            }
+            Declaration::Position(position) => return set(&mut layout().position, position),
+            Declaration::AspectRatio(ratio) => return set(&mut layout().aspect_ratio, Some(ratio)),
+            Declaration::GridColumns(count) => {
+                return set(
+                    &mut layout().grid_template_columns,
+                    evenly_sized_tracks(count),
+                );
+            }
+            Declaration::ColumnSpan(count) => {
+                return set(&mut layout().grid_column.end, span(count));
+            }
+            Declaration::ColumnStart(column) => {
+                let start = i16::try_from(column)
+                    .ok()
+                    .filter(|column| *column > 0)
+                    .map_or(GridPlacement::Auto, line);
+                return set(&mut layout().grid_column.start, start);
+            }
+            Declaration::Length(slots, length) => {
+                let layout = layout();
+                return slots
+                    .iter()
+                    .fold(false, |changed, slot| slot.set(layout, length) | changed);
+            }
+            Declaration::TextColor(color) => self.text.color = Some(color),
+            Declaration::TextSize(size) => self.text.size = Some(size),
+            Declaration::Font(ref font) => self.text.family = Some(font.clone()),
+            Declaration::FontWeight(weight) => self.text.weight = Some(weight),
+            Declaration::Italic(italic) => self.text.italic = Some(italic),
+            Declaration::Strikethrough(struck) => self.text.strikethrough = Some(struck),
+            Declaration::LineHeight(height) => self.text.line_height = Some(height),
+            Declaration::Background(fill) => self.background = Some(fill),
+            Declaration::Ground(fill) => self.ground = Some(fill),
+            Declaration::BorderColor(color) => self.border_color = color,
+            Declaration::Rounded(radii) => self.corner_radii = radii,
+            Declaration::Shadows(ref shadows) => self.shadows = Rc::clone(shadows),
+            Declaration::Invisible(invisible) => self.invisible = invisible,
+            Declaration::Pose(prop, MotionProp::Value(value)) => self.pose[prop as usize] = value,
+            Declaration::Pose(..) => (),
         }
+        false
     }
 
     pub(crate) fn rests(&self) -> bool {
@@ -331,14 +299,23 @@ impl Style {
         self.ground.or(self.background)
     }
 
-    pub(crate) fn same_box(&self, other: &Self) -> bool {
-        self.background == other.background
-            && self.border_color == other.border_color
-            && self.corner_radii == other.corner_radii
-            && self.shadows == other.shadows
-            && self.invisible == other.invisible
-            && self.hidden == other.hidden
-            && self.clips == other.clips
+    pub(crate) fn changes(&self, old: &Self, flat: bool) -> Dirty {
+        if self.border_color != old.border_color
+            || self.shadows != old.shadows
+            || self.invisible != old.invisible
+            || self.background.is_some() != old.background.is_some()
+            || (flat && self.transparent() != old.transparent())
+        {
+            Dirty::Paint
+        } else if self.background != old.background
+            || self.corner_radii != old.corner_radii
+            || self.hidden != old.hidden
+            || self.clips != old.clips
+        {
+            if flat { Dirty::Paint } else { Dirty::Composite }
+        } else {
+            Dirty::None
+        }
     }
 }
 
@@ -355,33 +332,33 @@ pub(crate) fn base_layout() -> Layout {
 
 macro_rules! text_properties {
     ($($field:ident: $ty:ty),* $(,)?) => {
-        #[derive(Clone, Default)]
-        pub(crate) struct TextProperties { $(pub $field: Option<$ty>,)* }
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub(crate) struct TextProperties {
+            pub color: Option<Ink>,
+            $(pub $field: Option<$ty>,)*
+        }
 
         impl TextProperties {
-            pub(crate) fn inherit(&mut self, style: &Style) {
-                $(if self.$field.is_none() { self.$field.clone_from(&style.$field); })*
+            pub(crate) fn inherit(&mut self, parent: &Self) {
+                self.color = self.color.or(parent.color);
+                $(if self.$field.is_none() { self.$field.clone_from(&parent.$field); })*
             }
 
-            pub(crate) fn cascade(&self, style: &Style) -> Self {
-                Self { $($field: style.$field.as_ref().or(self.$field.as_ref()).cloned(),)* }
-            }
-
-            pub(crate) fn same(a: &Style, b: &Style) -> bool {
-                $(a.$field == b.$field)&&*
+            pub(crate) fn apply(&self, style: &mut TextStyle) {
+                let defaults = TextStyle::default();
+                $(style.$field = self.$field.clone().unwrap_or(defaults.$field);)*
             }
         }
     };
 }
 
 text_properties! {
-    text_color: Ink,
-    text_size: f32,
-    text_font: Cow<'static, str>,
-    text_weight: f32,
-    text_italic: bool,
-    text_strikethrough: bool,
-    text_line_height: f32,
+    size: f32,
+    family: Cow<'static, str>,
+    weight: f32,
+    italic: bool,
+    strikethrough: bool,
+    line_height: f32,
 }
 
 macro_rules! props {
@@ -396,6 +373,14 @@ macro_rules! lengths {
     ($($name:ident: $($slot:ident),+;)*) => {
         props! { $($name(Length) => |length| Declaration::Length(&[$(Slot::$slot),+], length);)* }
     };
+}
+
+macro_rules! variants {
+    ($($name:ident => $state:path;)*) => {$(
+        fn $name(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
+            self.restyle($state.into(), f(StyleDelta::default()))
+        }
+    )*};
 }
 
 macro_rules! flags {
@@ -446,32 +431,17 @@ pub trait Styled: Sized {
 
     fn access_label<T>(self, label: impl IntoProp<String, T>) -> Self;
 
-    fn hover(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::Hover.into(), f(StyleDelta::default()))
-    }
-
-    fn active(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::Active.into(), f(StyleDelta::default()))
-    }
-
-    fn selected(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::Selected.into(), f(StyleDelta::default()))
-    }
-
-    fn checked(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::Checked.into(), f(StyleDelta::default()))
-    }
-
-    fn focus(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::Focus.into(), f(StyleDelta::default()))
-    }
-
-    fn focus_visible(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::FocusVisible.into(), f(StyleDelta::default()))
-    }
-
-    fn disabled(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(Interaction::Disabled.into(), f(StyleDelta::default()))
+    variants! {
+        hover => Interaction::Hover;
+        active => Interaction::Active;
+        selected => Interaction::Selected;
+        checked => Interaction::Checked;
+        focus => Interaction::Focus;
+        focus_visible => Interaction::FocusVisible;
+        disabled => Interaction::Disabled;
+        compact => StyleState::Compact;
+        touch => StyleState::Touch;
+        pointer => StyleState::Pointer;
     }
 
     fn group_hover(
@@ -483,18 +453,6 @@ pub trait Styled: Sized {
             StyleState::GroupHover(name.into()),
             f(StyleDelta::default()),
         )
-    }
-
-    fn compact(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(StyleState::Compact, f(StyleDelta::default()))
-    }
-
-    fn touch(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(StyleState::Touch, f(StyleDelta::default()))
-    }
-
-    fn pointer(self, f: impl FnOnce(StyleDelta) -> StyleDelta) -> Self {
-        self.restyle(StyleState::Pointer, f(StyleDelta::default()))
     }
 
     flags! {
@@ -577,32 +535,8 @@ pub trait Styled: Sized {
         self.translate_x(x).translate_y(y)
     }
 
+    single_lengths!();
     lengths! {
-        w: Width;
-        h: Height;
-        min_w: MinWidth;
-        min_h: MinHeight;
-        max_w: MaxWidth;
-        max_h: MaxHeight;
-        flex_basis: Basis;
-        gap_x: GapX;
-        gap_y: GapY;
-        pt: PaddingTop;
-        pr: PaddingRight;
-        pb: PaddingBottom;
-        pl: PaddingLeft;
-        mt: MarginTop;
-        mr: MarginRight;
-        mb: MarginBottom;
-        ml: MarginLeft;
-        top: Top;
-        right: Right;
-        bottom: Bottom;
-        left: Left;
-        border_t: BorderTop;
-        border_r: BorderRight;
-        border_b: BorderBottom;
-        border_l: BorderLeft;
         size: Width, Height;
         gap: GapX, GapY;
         px: PaddingLeft, PaddingRight;

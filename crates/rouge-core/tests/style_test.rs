@@ -43,7 +43,7 @@ fn ten_props_changed_in_one_batch_resolve_the_element_once() -> TestResult {
 #[rouge_core::test]
 fn declarations_apply_in_the_order_they_are_written() -> TestResult {
     let wide = signal(20.0);
-    let ui = TestUi::new(move || {
+    let mut ui = TestUi::new(move || {
         div()
             .flex()
             .child(
@@ -61,13 +61,88 @@ fn declarations_apply_in_the_order_they_are_written() -> TestResult {
                     .child(div().size(10.0)),
             )
     });
-    let width = |id| ui.bounds_of(id).map(|bounds| bounds.size.width);
-    assert_eq!(width("static-last"), Some(18.0), "the later p overrides px");
-    assert_eq!(
-        width("dynamic-last"),
-        Some(50.0),
-        "the later px overrides p"
-    );
+    for value in [20.0, 30.0] {
+        wide.set(value);
+        ui.advance(0.0);
+        assert_eq!(ui.rect_of("static-last")?.size.width, 18.0);
+        assert_eq!(ui.rect_of("dynamic-last")?.size.width, 10.0 + 2.0 * value);
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn reactive_shorthands_only_update_the_edges_they_still_control() -> TestResult {
+    let (all, left) = (signal(2.0), signal(8.0));
+    let mut ui = TestUi::new(move || {
+        div()
+            .p(all)
+            .pl(left)
+            .pr(5.0)
+            .child(div().size(10.0).test_id("child"))
+    });
+    for (padding, inset) in [(4.0, 8.0), (4.0, 12.0), (6.0, 12.0)] {
+        left.set(inset);
+        all.set(padding);
+        ui.advance(0.0);
+        assert_eq!(ui.rect_of("child")?.origin, Point::new(inset, padding));
+    }
+    Ok(())
+}
+
+#[rouge_core::test]
+fn conditions_override_interactions_in_order_regardless_of_binding_order() -> TestResult {
+    let (warn, selected, width) = (signal(false), signal(false), signal(50.0));
+    let mut ui = TestUi::canvas(move || {
+        div()
+            .size(20.0)
+            .test_id("box")
+            .when(warn, |s| s.w(width))
+            .selected(|s| s.w(40.0))
+            .hover(|s| s.w(30.0))
+            .is_selected(selected)
+            .when(move || warn.get() && selected.get(), |s| s.w(60.0))
+    });
+    ui.hover_on("box")?;
+    assert_eq!(ui.rect_of("box")?.size.width, 30.0);
+    selected.set(true);
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("box")?.size.width, 40.0);
+    warn.set(true);
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("box")?.size.width, 60.0);
+    width.set(70.0);
+    selected.set(false);
+    ui.advance(0.0);
+    assert_eq!(ui.rect_of("box")?.size.width, 70.0);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn earlier_reactive_styles_cannot_displace_later_overrides() -> TestResult {
+    let (fill, width) = (signal(Color::RED), signal(20.0));
+    let mut ui = TestUi::canvas(move || {
+        div()
+            .w(width)
+            .h(20.0)
+            .bg(fill)
+            .w(40.0)
+            .bg(Color::BLUE)
+            .hover(|s| s.bg(fill))
+            .hover(|s| s.bg(Color::GREEN))
+    });
+    let ((), hidden) = ui.measure(|_| {
+        fill.set(Color::GREEN);
+        width.set(60.0);
+    })?;
+    hidden.at_most(&[("layouts", 0), ("paints", 0)])?;
+    assert_eq!(ui.pixel(30, 10)?, BLUE);
+    ui.pointer_moved(Point::new(30.0, 10.0));
+    fill.set(Color::RED);
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(30, 10)?, GREEN);
+    ui.pointer_left();
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(30, 10)?, BLUE);
     Ok(())
 }
 
@@ -268,13 +343,14 @@ fn unstyled_leaves_fall_back_to_the_reactive_theme() -> TestResult {
 
 #[rouge_core::test]
 fn named_hover_groups_restyle_nested_elements_and_revert_on_leave() -> TestResult {
-    let mut ui = TestUi::canvas(|| {
+    let enabled = signal(true);
+    let mut ui = TestUi::canvas(move || {
         div()
             .group("row")
             .test_id("row")
             .size(80.0)
             .child(
-                div().p(10.0).child(
+                div().p(10.0).enabled(enabled).child(
                     div()
                         .test_id("child")
                         .size(20.0)
@@ -292,6 +368,12 @@ fn named_hover_groups_restyle_nested_elements_and_revert_on_leave() -> TestResul
     });
     assert_eq!(ui.pixel(15, 15)?, RED);
     ui.pointer_moved(Point::new(70.0, 70.0));
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(15, 15)?, BLUE);
+    enabled.set(false);
+    ui.advance(0.0);
+    assert_eq!(ui.pixel(15, 15)?, RED);
+    enabled.set(true);
     ui.advance(0.0);
     assert_eq!(ui.pixel(15, 15)?, BLUE);
     ui.pointer_left();
@@ -371,8 +453,9 @@ fn hover_variants_track_reactive_values_and_revert_on_leave() -> TestResult {
             .hover(move |s| s.bg(hover))
     });
     assert_eq!(ui.pixel(10, 10)?, RED);
-    hover.set(Color::GREEN);
-    ui.advance(0.0);
+    let ((), inactive) = ui.measure(|_| hover.set(Color::GREEN))?;
+    assert_eq!(inactive.frame.style_resolutions, 0);
+    inactive.at_most(&[("layouts", 0), ("paints", 0)])?;
     assert_eq!(ui.pixel(10, 10)?, RED);
     ui.hover_on("box")?;
     assert_eq!(ui.pixel(10, 10)?, GREEN);
@@ -387,18 +470,20 @@ fn hover_variants_track_reactive_values_and_revert_on_leave() -> TestResult {
 
 #[rouge_core::test]
 fn hover_variants_override_layout_until_leave_while_base_changes_still_apply() -> TestResult {
-    let height = signal(20.0);
+    let (width, height) = (signal(60.0), signal(20.0));
     let mut ui = TestUi::canvas(move || {
         div()
             .test_id("box")
-            .w(40.0)
+            .w(width)
             .h(height)
             .bg(Color::RED)
-            .hover(|s| s.w(60.0).p(2.0))
+            .hover(|s| s.w(60.0))
     });
     let size = |ui: &mut TestUi| ui.bounds_of("box").map(|bounds| bounds.size);
-    assert_eq!(size(&mut ui), Some(Size::new(40.0, 20.0)));
+    assert_eq!(size(&mut ui), Some(Size::new(60.0, 20.0)));
     ui.hover_on("box")?;
+    let ((), masked) = ui.measure(|_| width.set(40.0))?;
+    masked.at_most(&[("layouts", 0), ("paints", 0)])?;
     assert_eq!(size(&mut ui), Some(Size::new(60.0, 20.0)));
     height.set(30.0);
     ui.advance(0.0);

@@ -1,9 +1,11 @@
-use super::layers::Slot;
-use super::{Element, ElementId, Interaction, Kind, PendingStyle, STATES, Tree, Trigger, Walk};
+use super::layers::{Bindings, Slot};
+use super::{
+    Element, ElementId, Extras, Interaction, Kind, PendingStyle, Rule, Tree, Trigger, Walk,
+};
 use crate::motion::MotionProp;
-use crate::style::{Declaration, Dirty, TextProperties};
-use crate::text::TextStyle;
+use crate::style::{Declaration, Dirty, Style, TextProperties};
 use crate::theme::{Fill, Ink};
+use std::iter::successors;
 use std::mem::{replace, take};
 
 impl Tree {
@@ -19,11 +21,25 @@ impl Tree {
         Some(element)
     }
 
-    pub(crate) fn update_style(&mut self, id: ElementId, declaration: Declaration) {
+    pub(crate) fn update_style(
+        &mut self,
+        id: ElementId,
+        index: Option<usize>,
+        declaration: Declaration,
+    ) {
         let Some(element) = self.touch(id) else {
             return;
         };
-        element.style.apply(&declaration);
+        if let Some(index) = index
+            && let Some(rule) = element
+                .extras
+                .as_deref_mut()
+                .and_then(|extras| extras.rules.last_mut())
+            && matches!(rule.trigger, Trigger::Base)
+        {
+            rule.declarations[index] = declaration;
+            return;
+        }
         if let Declaration::Pose(prop, value) = declaration {
             let binds = !matches!(value, MotionProp::Value(_));
             if binds || (element.extras()).is_some_and(|extras| !extras.motions.is_empty()) {
@@ -32,17 +48,17 @@ impl Tree {
                 motions.extend(binds.then_some((prop, value)));
             }
         }
-        if !declaration.is_layout() {
-            return;
-        }
+        let element = &mut self.elements[id];
         let base = element
             .extras
             .as_deref_mut()
             .and_then(|extras| extras.layout.as_deref_mut());
-        if let Some(base) = base {
-            declaration.lay_out(base);
-        } else if declaration.lay_out(&mut self.layouts[id].style)
-            && let Some(pending) = self.elements[id].pending.as_deref_mut()
+        let direct = base.is_none();
+        if element
+            .style
+            .apply(&declaration, || base.unwrap_or(&mut self.layouts[id].style))
+            && direct
+            && let Some(pending) = element.pending.as_deref_mut()
         {
             pending.relayout = true;
         }
@@ -51,19 +67,28 @@ impl Tree {
     pub(crate) fn update_variant(
         &mut self,
         id: ElementId,
-        slot: usize,
+        rule: usize,
         index: usize,
         declaration: Declaration,
     ) {
-        let Some(element) = self.touch(id) else {
+        let Some(extras) = self
+            .elements
+            .get_mut(id)
+            .and_then(|e| e.extras.as_deref_mut())
+        else {
             return;
         };
-        let variant = element
-            .extras
-            .as_deref_mut()
-            .and_then(|extras| extras.variant_mut(slot));
-        if let Some(entry) = variant.and_then(|variant| variant.get_mut(index)) {
-            *entry = declaration;
+        let values = &mut extras.rules[rule].declarations;
+        if index == values.len() {
+            values.push(declaration);
+            return;
+        }
+        values[index] = declaration;
+        if self.elements[id]
+            .extras()
+            .is_some_and(|extras| self.matches_rule(id, &extras.rules[rule].trigger))
+        {
+            self.touch(id);
         }
     }
 
@@ -86,7 +111,32 @@ impl Tree {
         }
     }
 
-    pub(crate) fn resolve_new(&mut self, id: ElementId) {
+    pub(crate) fn resolve_new(&mut self, id: ElementId, ordered: Vec<Declaration>) {
+        let overlaps = ordered
+            .iter()
+            .enumerate()
+            .any(|(i, value)| ordered[..i].iter().any(|earlier| value.overlaps(earlier)));
+        if overlaps {
+            self.touch(id);
+            self.elements[id]
+                .extras
+                .get_or_insert_default()
+                .rules
+                .push(Rule {
+                    trigger: Trigger::Base,
+                    declarations: ordered,
+                });
+        } else {
+            for declaration in ordered {
+                self.update_style(id, None, declaration);
+            }
+        }
+        if self.elements[id]
+            .extras()
+            .is_some_and(Extras::follows_input)
+        {
+            self.touch(id);
+        }
         self.resolve(id, true);
     }
 
@@ -105,7 +155,7 @@ impl Tree {
         let mut parent = self.elements.get(id).and_then(|element| element.parent);
         while let Some(id) = parent {
             let element = &self.elements[id];
-            inherited.inherit(element.effective_style());
+            inherited.inherit(&element.effective_style().text);
             parent = element.parent;
         }
         self.refresh_text(id, &inherited);
@@ -116,8 +166,8 @@ impl Tree {
             .elements
             .get_mut(id)
             .and_then(|element| element.extras.as_deref_mut())
-            .and_then(|extras| extras.triggers.get_mut(index));
-        if let Some((Trigger::When(current), _)) = trigger
+            .map(|extras| &mut extras.rules[index].trigger);
+        if let Some(Trigger::When(current)) = trigger
             && *current != on
         {
             *current = on;
@@ -160,8 +210,10 @@ impl Tree {
             .get(id)
             .and_then(Element::extras)
             .is_some_and(|extras| {
-                !extras.triggers.is_empty()
-                    || extras.variants.iter().any(|variant| !variant.is_empty())
+                extras
+                    .rules
+                    .iter()
+                    .any(|r| !matches!(r.trigger, Trigger::Base))
             });
         if varies {
             self.touch(id);
@@ -175,66 +227,79 @@ impl Tree {
             }
             return;
         };
-        let PendingStyle { old, mut relayout } = *pending;
-        let old = &old;
+        let PendingStyle { old, relayout } = *pending;
         self.stats.style_resolutions += 1;
-        let active = self.active_variants(id);
-        let element = &mut self.elements[id];
-        if let Some(extras) = element.extras.as_deref_mut()
-            && extras.layout.is_none()
-            && active
-                .iter()
-                .filter_map(|slot| extras.variant(*slot))
-                .flatten()
-                .any(Declaration::is_layout)
-        {
-            extras.layout = Some(Box::new(self.layouts[id].style.clone()));
-        }
-        let extras = element.extras.as_deref();
-        let declarations = || {
-            active
-                .iter()
-                .filter_map(|slot| extras.and_then(|extras| extras.variant(*slot)))
-                .flatten()
-        };
-        let resolved = (!active.is_empty()).then(|| {
-            let mut style = element.style.clone();
-            declarations().for_each(|declaration| style.apply(declaration));
-            Box::new(style)
-        });
-        if let Some(base) = extras.and_then(|extras| extras.layout.as_deref()) {
-            let mut layout = base.clone();
-            declarations().for_each(|declaration| {
-                declaration.lay_out(&mut layout);
-            });
-            if self.layouts[id].style != layout {
-                self.layouts[id].style = layout;
-                relayout = true;
-            }
-        }
-        let mut bound = [None; 5];
-        if let Some(extras) = extras {
-            let base = extras.motions.iter().map(|(prop, value)| (*prop, *value));
-            let varied = declarations().filter_map(|declaration| match declaration {
-                Declaration::Pose(prop, value) => Some((*prop, *value)),
-                _ => None,
-            });
-            for (prop, value) in base.chain(varied) {
-                bound[prop as usize] = value.binding().or(bound[prop as usize]);
-            }
-        }
-        element.resolved = resolved;
+        let (bound, changed) = self.resolve_rules(id);
+        let relayout = relayout || changed;
         if relayout {
             self.invalidate_layout(id);
         }
-        self.sync_pose(id, old, fresh, bound);
+        self.sync_pose(id, &old, fresh, bound);
         if fresh {
             self.sync_backing(id);
             return;
         }
+        self.invalidate_style(id, &old, relayout);
+    }
+
+    fn resolve_rules(&mut self, id: ElementId) -> (Bindings, bool) {
+        let mut bound = Bindings::default();
+        let element = &self.elements[id];
+        let Some(extras) = element.extras() else {
+            return (bound, false);
+        };
+        let mut active: Vec<_> = extras
+            .rules
+            .iter()
+            .filter(|rule| self.matches_rule(id, &rule.trigger))
+            .collect();
+        active.sort_by_key(|rule| match rule.trigger {
+            Trigger::Base => 0,
+            Trigger::Interaction(which) => 1 + which as usize,
+            _ => usize::MAX,
+        });
+        for &(prop, value) in &extras.motions {
+            bound[prop as usize] = value.binding();
+        }
+        let current = &self.layouts[id].style;
+        let mut layout = extras.layout.as_deref().cloned();
+        let mut resolved = None;
+        for rule in active {
+            let style = resolved.get_or_insert_with(|| Box::new(element.style.clone()));
+            for declaration in &rule.declarations {
+                style.apply(declaration, || {
+                    layout.get_or_insert_with(|| current.clone())
+                });
+                if let Declaration::Pose(prop, value) = declaration {
+                    let slot = &mut bound[*prop as usize];
+                    *slot = if matches!(rule.trigger, Trigger::Base) {
+                        value.binding()
+                    } else {
+                        value.binding().or(*slot)
+                    };
+                }
+            }
+        }
+        let element = &mut self.elements[id];
+        element.resolved = resolved;
+        let changed = layout.is_some_and(|next| {
+            let current = &mut self.layouts[id].style;
+            let previous = replace(current, next);
+            let changed = previous != *current;
+            element
+                .extras
+                .get_or_insert_default()
+                .layout
+                .get_or_insert_with(|| Box::new(previous));
+            changed
+        });
+        (bound, changed)
+    }
+
+    fn invalidate_style(&mut self, id: ElementId, old: &Style, relayout: bool) {
         let element = &self.elements[id];
         let new = element.effective_style();
-        let text = !TextProperties::same(new, old);
+        let text = new.text != old.text;
         let reinked = new.grounding() != old.grounding() && {
             let outer = self.backdrop_at(id);
             let within = |fill: Option<Fill>| fill.map_or(outer, |fill| outer.on(fill));
@@ -244,17 +309,8 @@ impl Tree {
         let flat = element.layer(Slot::Own).is_none();
         let dirty = if relayout {
             Dirty::Layout
-        } else if new.same_box(old) && !(flat && new.transparent() != old.transparent()) {
-            Dirty::None
-        } else if new.border_color != old.border_color
-            || new.shadows != old.shadows
-            || new.invisible != old.invisible
-            || new.background.is_some() != old.background.is_some()
-            || flat
-        {
-            Dirty::Paint
         } else {
-            Dirty::Composite
+            new.changes(old, flat)
         };
         if dirty != Dirty::None {
             self.mark_element(id, dirty);
@@ -294,73 +350,41 @@ impl Tree {
         }
     }
 
-    fn active_variants(&self, id: ElementId) -> Vec<usize> {
+    fn matches_rule(&self, id: ElementId, trigger: &Trigger) -> bool {
         let element = &self.elements[id];
-        let Some(extras) = element.extras() else {
-            return Vec::new();
-        };
-        let disabled = element.disabled();
-        let mut active: Vec<usize> = (0..STATES)
-            .filter(|slot| element.states[*slot] && !extras.variants[*slot].is_empty())
-            .filter(|slot| !disabled || !Interaction::ALL[*slot].pointer())
-            .collect();
-        if extras.triggers.is_empty() {
-            return active;
-        }
-        let disabled = self.is_disabled(id);
-        for (index, (trigger, _)) in extras.triggers.iter().enumerate() {
-            let name = match trigger {
-                Trigger::When(on) => {
-                    if *on {
-                        active.push(STATES + index);
-                    }
-                    continue;
-                }
-                Trigger::Input(input, kind) => {
-                    let seen = self.inputs.iter().find(|(seen, _)| seen == input);
-                    if seen.is_some_and(|(_, seen)| seen == kind) {
-                        active.push(STATES + index);
-                    }
-                    continue;
-                }
-                Trigger::GroupHover(_) if disabled => continue,
-                Trigger::GroupHover(name) => name,
-            };
-            let mut parent = element.parent;
-            while let Some(id) = parent {
-                let ancestor = &self.elements[id];
-                let group = ancestor.extras().and_then(|extras| extras.group.as_ref());
-                if group == Some(name)
-                    && ancestor.states[Interaction::Hover as usize]
-                    && !ancestor.disabled()
-                {
-                    active.push(STATES + index);
-                    break;
-                }
-                parent = ancestor.parent;
+        match trigger {
+            Trigger::Base => true,
+            Trigger::Interaction(which) => {
+                element.states[*which as usize] && !(element.disabled() && which.pointer())
+            }
+            Trigger::When(on) => *on,
+            Trigger::Input(input, kind) => self
+                .inputs
+                .iter()
+                .any(|(source, current)| source == input && current == kind),
+            Trigger::GroupHover(name) => {
+                !self.is_disabled(id)
+                    && successors(element.parent, |&id| self.elements[id].parent).any(|id| {
+                        let ancestor = &self.elements[id];
+                        ancestor.states[Interaction::Hover as usize]
+                            && ancestor.extras().and_then(|extras| extras.group.as_ref())
+                                == Some(name)
+                    })
             }
         }
-        active
     }
 
     fn refresh_text(&mut self, id: ElementId, inherited: &TextProperties) {
         let Some(element) = self.elements.get(id) else {
             return;
         };
-        let properties = inherited.cascade(element.effective_style());
+        let mut properties = element.effective_style().text.clone();
+        properties.inherit(inherited);
         let children = element.children.clone();
         if let Some(text) = element.kind.text() {
-            let default = TextStyle::default();
             let mut style = text.style.clone();
-            style.size = properties.text_size.unwrap_or(default.size);
-            style.family = properties.text_font.clone().unwrap_or(default.family);
-            style.weight = properties.text_weight.unwrap_or(default.weight);
-            style.italic = properties.text_italic.unwrap_or(default.italic);
-            style.strikethrough = properties
-                .text_strikethrough
-                .unwrap_or(default.strikethrough);
-            style.line_height = properties.text_line_height.unwrap_or(default.line_height);
-            let color = properties.text_color.unwrap_or(Ink::Text);
+            properties.apply(&mut style);
+            let color = properties.color.unwrap_or(Ink::Text);
             let dirty = if style != text.style {
                 Dirty::Layout
             } else if color != text.color {
@@ -375,10 +399,10 @@ impl Tree {
                 });
             }
         } else if let Kind::Canvas(canvas) = &element.kind
-            && canvas.text_color != properties.text_color
+            && canvas.text_color != properties.color
         {
             if let Some(Kind::Canvas(canvas)) = self.elements.get_mut(id).map(|e| &mut e.kind) {
-                canvas.text_color = properties.text_color;
+                canvas.text_color = properties.color;
             }
             self.mark_element(id, Dirty::Paint);
         }

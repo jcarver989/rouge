@@ -20,7 +20,7 @@ use crate::text::{SpanStyle, TextAlign, TextStyle, TextSystem, TextWrap, WrapInd
 use crate::theme::{Ink, Theme};
 use crate::tree::edit::EditOp;
 use crate::tree::{
-    ElementId, ElementSpec, Event, FocusSpec, Interaction, Kind, Node, On, STATES, Tree, Trigger,
+    ElementId, ElementSpec, Event, FocusSpec, Interaction, Kind, Node, On, Rule, Tree, Trigger,
 };
 use crate::window::Sent;
 use rouge_editor::BlockId;
@@ -30,7 +30,7 @@ use rouge_reactive::{
 };
 use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect};
 use std::any::{Any, TypeId};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::mem::{replace, take};
 use std::ops::Range;
@@ -44,7 +44,7 @@ pub(crate) enum TextOp {
 }
 
 pub(crate) enum Op {
-    Style(Declaration),
+    Style(Option<usize>, Declaration),
     Variant(usize, usize, Declaration),
     Text(TextOp),
     Content(String),
@@ -62,7 +62,7 @@ pub(crate) enum Op {
 impl Op {
     pub(crate) fn apply(self, id: ElementId, tree: &mut Tree) {
         match self {
-            Op::Style(declaration) => tree.update_style(id, declaration),
+            Op::Style(index, declaration) => tree.update_style(id, index, declaration),
             Op::Variant(slot, index, declaration) => {
                 tree.update_variant(id, slot, index, declaration);
             }
@@ -102,7 +102,7 @@ pub(crate) enum Patch {
 impl Op {
     fn name(&self) -> &'static str {
         match self {
-            Op::Style(_) => "style",
+            Op::Style(..) => "style",
             Op::Variant(..) => "variant style",
             Op::Text(_) => "text style",
             Op::Content(_) => "content",
@@ -298,6 +298,7 @@ impl FocusPolicy {
 pub struct Div {
     pub(crate) spec: ElementSpec,
     writes: Vec<Write>,
+    live_styles: usize,
     children: Vec<AnyView>,
     provided: Vec<Box<dyn FnOnce(ElementId)>>,
     effects: usize,
@@ -415,20 +416,12 @@ impl Div {
         condition: impl IntoProp<bool, T>,
         f: impl FnOnce(StyleDelta) -> StyleDelta,
     ) -> Self {
-        let triggers = &mut self.spec.extras().triggers;
-        triggers.push((Trigger::When(false), Vec::new()));
-        let index = triggers.len() - 1;
-        self.variant(STATES + index, f(StyleDelta::default()))
+        let index = self.spec.extras().rules.len();
+        self.variant(Trigger::When(false), f(StyleDelta::default()))
             .bind(condition, move |on| Op::Condition(index, on))
     }
 
-    fn follow_input(&mut self, kind: InputKind) -> usize {
-        let triggers = &mut self.spec.extras().triggers;
-        triggers.push((Trigger::Input(input(), kind), Vec::new()));
-        STATES + triggers.len() - 1
-    }
-
-    fn variant(mut self, slot: usize, delta: StyleDelta) -> Self {
+    fn variant(mut self, trigger: Trigger, delta: StyleDelta) -> Self {
         assert!(
             delta.states.is_empty(),
             "rouge-core: a state or condition style cannot nest another state style"
@@ -437,28 +430,18 @@ impl Div {
             delta.test_id.is_none() && delta.access_label.is_none(),
             "rouge-core: a state or condition style cannot set a test id or access label"
         );
-        let offset = self
-            .spec
-            .extras()
-            .variant_mut(slot)
-            .map_or(0, |variant| variant.len());
+        let rule = self.spec.extras().rules.len();
         let mut declarations = Vec::with_capacity(delta.declarations.len());
-        for (index, declaration) in (offset..).zip(delta.declarations) {
-            let compute = match declaration {
-                Prop::Static(declaration) => {
-                    declarations.push(declaration);
-                    continue;
-                }
-                Prop::Dynamic(compute) => compute,
-            };
-            declarations.push(Declaration::Invisible(false));
-            self = self.write(Prop::Dynamic(compute), move |declaration| {
-                Some(Op::Variant(slot, index, declaration))
-            });
+        for (index, prop) in delta.declarations.into_iter().enumerate() {
+            match prop {
+                Prop::Static(value) if index == declarations.len() => declarations.push(value),
+                _ => self = self.bind(prop, move |value| Op::Variant(rule, index, value)),
+            }
         }
-        if let Some(variant) = self.spec.extras().variant_mut(slot) {
-            variant.extend(declarations);
-        }
+        self.spec.extras().rules.push(Rule {
+            trigger,
+            declarations,
+        });
         self
     }
 
@@ -470,37 +453,23 @@ impl Div {
     }
 
     fn bind<T: PartialEq + Clone + 'static, U>(
-        self,
+        mut self,
         value: impl IntoProp<T, U>,
         mut op: impl FnMut(T) -> Op + 'static,
     ) -> Self {
-        match value.into_prop() {
-            Prop::Static(value) => self.write(Prop::Static(value), move |value| Some(op(value))),
-            value @ Prop::Dynamic(_) => {
+        self.writes.push(match value.into_prop() {
+            Prop::Static(value) => Write::Now(op(value)),
+            Prop::Dynamic(compute) => {
                 let mut last = None;
-                self.write(value, move |value| {
+                Write::Live(Box::new(move || {
+                    let value = compute();
                     (last.as_ref() != Some(&value)).then(|| {
                         last = Some(value.clone());
                         op(value)
                     })
-                })
+                }))
             }
-        }
-    }
-
-    fn write<T: 'static>(
-        mut self,
-        value: Prop<T>,
-        mut op: impl FnMut(T) -> Option<Op> + 'static,
-    ) -> Self {
-        let write = match value {
-            Prop::Static(value) => match op(value) {
-                Some(op) => Write::Now(op),
-                None => return self,
-            },
-            Prop::Dynamic(compute) => Write::Live(Box::new(move || op(compute()))),
-        };
-        self.writes.push(write);
+        });
         self
     }
 
@@ -851,25 +820,25 @@ impl Scrollable for Div {
 }
 
 impl Styled for Div {
-    fn declare(self, declaration: Prop<Declaration>) -> Self {
-        self.bind(declaration, Op::Style)
+    fn declare(mut self, declaration: Prop<Declaration>) -> Self {
+        let index = (self.live_styles > 0 || matches!(declaration, Prop::Dynamic(_))).then(|| {
+            self.live_styles += 1;
+            self.live_styles - 1
+        });
+        self.bind(declaration, move |value| Op::Style(index, value))
     }
 
-    fn restyle(mut self, state: StyleState, delta: StyleDelta) -> Self {
-        let slot = match state {
-            StyleState::Interaction(interaction) => interaction as usize,
-            StyleState::GroupHover(name) => {
-                let triggers = &mut self.spec.extras().triggers;
-                triggers.push((Trigger::GroupHover(name), Vec::new()));
-                STATES + triggers.len() - 1
-            }
+    fn restyle(self, state: StyleState, delta: StyleDelta) -> Self {
+        let trigger = match state {
+            StyleState::Interaction(which) => Trigger::Interaction(which),
+            StyleState::GroupHover(name) => Trigger::GroupHover(name),
             StyleState::Compact => {
                 return self.when(|| Container::current().is_compact().get(), |_| delta);
             }
-            StyleState::Touch => self.follow_input(InputKind::Touch),
-            StyleState::Pointer => self.follow_input(InputKind::Pointer),
+            StyleState::Touch => Trigger::Input(input(), InputKind::Touch),
+            StyleState::Pointer => Trigger::Input(input(), InputKind::Pointer),
         };
-        self.variant(slot, delta)
+        self.variant(trigger, delta)
     }
 
     fn test_id<T>(mut self, name: impl IntoProp<String, T>) -> Self {
@@ -917,15 +886,16 @@ impl Div {
             }
             if extras.scroll.is_some() {
                 let overflow = Declaration::Overflow(Overflow::Scroll);
-                self.writes.push(Write::Now(Op::Style(overflow)));
+                self = self.declare(Prop::Static(overflow));
             }
         }
         let autofocus = self.spec.flags.autofocus;
         let id = cx.tree.create_element(self.spec);
-        let mut first: Option<Rc<RefCell<Vec<Op>>>> = None;
+        let mut first: Option<Rc<Cell<Option<Op>>>> = None;
+        let mut ordered = Vec::new();
         for write in self.writes {
-            match write {
-                Write::Now(op) => op.apply(id, cx.tree),
+            let op = match write {
+                Write::Now(op) => op,
                 Write::Live(mut live) => {
                     let first = first.get_or_insert_default();
                     let (queue, mut pending) = (cx.queue.clone(), Some(first.clone()));
@@ -933,18 +903,20 @@ impl Div {
                         let first = pending.take();
                         let Some(op) = live() else { return };
                         match first {
-                            Some(first) => first.borrow_mut().push(op),
+                            Some(first) => first.set(Some(op)),
                             None => queue.push(Patch::Element(id, op)),
                         }
                     });
-                    let ops = take(&mut *first.borrow_mut());
-                    for op in ops {
-                        op.apply(id, cx.tree);
-                    }
+                    let Some(op) = first.take() else { continue };
+                    op
                 }
+            };
+            match op {
+                Op::Style(Some(_), value) if self.live_styles > 1 => ordered.push(value),
+                op => op.apply(id, cx.tree),
             }
         }
-        cx.tree.resolve_new(id);
+        cx.tree.resolve_new(id, ordered);
         if autofocus {
             cx.queue.push(Patch::Autofocus(id));
         }

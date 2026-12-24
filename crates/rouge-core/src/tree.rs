@@ -73,7 +73,7 @@ new_key_type! {
     pub(crate) struct ElementId;
 }
 
-pub(crate) const STATES: usize = 7;
+const STATES: usize = Interaction::Disabled as usize + 1;
 const GAUGES: [&str; 2] = ["layers", "elements"];
 
 fn backdrop_of(
@@ -118,16 +118,6 @@ pub enum Interaction {
 }
 
 impl Interaction {
-    pub(crate) const ALL: [Interaction; STATES] = [
-        Interaction::Hover,
-        Interaction::Active,
-        Interaction::Selected,
-        Interaction::Checked,
-        Interaction::Focus,
-        Interaction::FocusVisible,
-        Interaction::Disabled,
-    ];
-
     pub(crate) fn pointer(self) -> bool {
         matches!(
             self,
@@ -139,7 +129,14 @@ impl Interaction {
     }
 }
 
+pub(crate) struct Rule {
+    pub trigger: Trigger,
+    pub declarations: Vec<Declaration>,
+}
+
 pub(crate) enum Trigger {
+    Base,
+    Interaction(Interaction),
     GroupHover(String),
     When(bool),
     Input(ReadSignal<InputKind>, InputKind),
@@ -180,8 +177,7 @@ impl Kind {
 
 #[derive(Default)]
 pub(crate) struct Extras {
-    pub variants: [Vec<Declaration>; STATES],
-    pub triggers: Vec<(Trigger, Vec<Declaration>)>,
+    pub rules: Vec<Rule>,
     pub layout: Option<Box<Layout>>,
     pub listeners: Vec<(On, Listener)>,
     pub actions: Vec<(TypeId, ActionHandler)>,
@@ -255,18 +251,10 @@ struct PendingStyle {
 }
 
 impl Extras {
-    fn variant(&self, slot: usize) -> Option<&Vec<Declaration>> {
-        match slot.checked_sub(STATES) {
-            None => self.variants.get(slot),
-            Some(trigger) => self.triggers.get(trigger).map(|(_, variant)| variant),
-        }
-    }
-
-    pub(crate) fn variant_mut(&mut self, slot: usize) -> Option<&mut Vec<Declaration>> {
-        match slot.checked_sub(STATES) {
-            None => self.variants.get_mut(slot),
-            Some(trigger) => self.triggers.get_mut(trigger).map(|(_, variant)| variant),
-        }
+    fn follows_input(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|rule| matches!(rule.trigger, Trigger::Input(..)))
     }
 }
 
@@ -628,8 +616,8 @@ impl Tree {
     }
 
     fn watch_inputs(&mut self, extras: &Extras) {
-        for (trigger, _) in &extras.triggers {
-            if let Trigger::Input(input, _) = trigger
+        for rule in &extras.rules {
+            if let Trigger::Input(input, _) = &rule.trigger
                 && self.inputs.iter().all(|(seen, _)| seen != input)
             {
                 self.inputs.push((*input, input.get_untracked()));
@@ -650,12 +638,7 @@ impl Tree {
         if !changed {
             return;
         }
-        let follows = |element: &Element| {
-            let triggers = element
-                .extras()
-                .map_or_default(|extras| &extras.triggers[..]);
-            (triggers.iter()).any(|(trigger, _)| matches!(trigger, Trigger::Input(..)))
-        };
+        let follows = |element: &Element| element.extras().is_some_and(Extras::follows_input);
         let elements = self.elements.iter();
         let ids: Vec<_> = (elements.filter(|(_, element)| follows(element)))
             .map(|(id, _)| id)
