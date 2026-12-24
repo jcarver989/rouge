@@ -2,10 +2,10 @@ mod overlay;
 mod server;
 mod stage;
 
-pub(crate) use overlay::Overlay;
-
+use crate::app::RootFn;
 use crate::driver::Driver;
 use crate::platform::warn;
+use overlay::Overlay;
 use rouge_core::inspect::{Actor, InspectError, Journal, Step, Turn, perform};
 use rouge_core::{KeyConvention, Modifiers, Ui, WindowId};
 use rouge_inspect::{Command, Reply, Request, socket_dir};
@@ -34,6 +34,7 @@ const SETTLE: Duration = Duration::from_millis(250);
 const TYPING: Duration = Duration::from_millis(200);
 const LONGEST: f64 = 86_400.0;
 const NOBODY: &str = "nobody picked an element in time";
+const CLOSED: &str = "the window closed";
 const TOOK_OVER: &str = "interrupted: the user took over";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,6 +73,7 @@ struct Pane {
     pointer: Pointer,
     picking: Picking,
     picker: Option<Held>,
+    overlay: Option<Overlay>,
     seen: Option<u64>,
     waits: Vec<Waiting>,
 }
@@ -114,7 +116,7 @@ impl Pane {
     }
 
     fn mark(&self, pill: Option<&'static str>, ring: Option<Rect>) {
-        if let Some(overlay) = self.driver.borrow().overlay() {
+        if let Some(overlay) = self.overlay {
             overlay.mark(pill, ring);
         }
     }
@@ -175,6 +177,7 @@ pub(crate) struct Devtools {
     wake: Rc<Cell<Option<Instant>>>,
     notify: Notify,
     shots: PathBuf,
+    wrapped: Rc<Cell<Option<Overlay>>>,
 }
 
 impl Devtools {
@@ -201,16 +204,30 @@ impl Devtools {
             wake: Rc::default(),
             notify: Arc::new(notify),
             shots,
+            wrapped: Rc::default(),
         })
     }
 
-    pub(crate) fn opened(&mut self, window: &Arc<Window>, driver: &Rc<RefCell<Driver>>) {
-        let id = {
+    pub(crate) fn wrap(&self, root: RootFn) -> RootFn {
+        let wrapped = self.wrapped.clone();
+        Box::new(move || {
+            let (root, overlay) = Overlay::wrap(root());
+            wrapped.set(Some(overlay));
+            root
+        })
+    }
+
+    pub(crate) fn opened(
+        &mut self,
+        id: WindowId,
+        window: &Arc<Window>,
+        driver: &Rc<RefCell<Driver>>,
+    ) {
+        {
             let mut driver = driver.borrow_mut();
             driver.ui().record(Journal::new(JOURNAL).slack(SLACK));
             driver.ui().lift_input(true);
-            driver.window()
-        };
+        }
         self.panes.push(Pane {
             id,
             driver: driver.clone(),
@@ -219,15 +236,35 @@ impl Devtools {
             pointer: Pointer::Physical,
             picking: Picking::Off,
             picker: None,
+            overlay: self.wrapped.take(),
             seen: None,
             waits: Vec::new(),
         });
     }
 
     pub(crate) fn closed(&mut self, window: WindowId) {
-        self.active.take_if(|(active, ..)| *active == window);
-        self.jobs.retain(|(job, ..)| *job != window);
-        self.panes.retain(|pane| pane.id != window);
+        let Some(index) = self.panes.iter().position(|pane| pane.id == window) else {
+            return;
+        };
+        let mut pane = self.panes.remove(index);
+        pane.journal(|journal, ui| {
+            if journal.is_open() {
+                journal.note(CLOSED);
+                journal.close(ui);
+            }
+        });
+        let active = self.active.take_if(|(active, ..)| *active == window);
+        let waits = take(&mut pane.waits).into_iter().map(|wait| wait.held);
+        for held in waits.chain(active.map(|(_, _, held, _)| held)) {
+            pane.release(held, None);
+        }
+        let jobs = take(&mut self.jobs).into_iter();
+        let (jobs, kept): (VecDeque<_>, _) = jobs.partition(|(job, ..)| *job == window);
+        self.jobs = kept;
+        let jobs = jobs.into_iter().map(|(_, _, held, _)| held);
+        for held in jobs.chain(pane.picker.take()) {
+            pane.release(held, Some(CLOSED.to_owned()));
+        }
     }
 
     pub(crate) fn turn(&mut self) -> Option<Instant> {
@@ -235,10 +272,6 @@ impl Devtools {
         let mut deadline = None;
         let mut sooner =
             |at: Instant| deadline = Some(deadline.map_or(at, |due: Instant| due.min(at)));
-        let finished = |pane: &&Pane| pane.driver.borrow().finished();
-        while let Some(gone) = self.panes.iter().find(finished) {
-            self.closed(gone.id);
-        }
         let (driven, lifting) = (self.driven(), self.lifting());
         for pane in &mut self.panes {
             if let Picking::Choosing(Some(at)) = pane.picking {
@@ -475,6 +508,7 @@ impl Devtools {
             wake: self.wake.clone(),
             notify: self.notify.clone(),
             shots: self.shots.clone(),
+            overlay: pane.overlay,
             frames: 0,
         };
         self.active = Some((window, Box::pin(batch(stage, steps, user)), held, user));

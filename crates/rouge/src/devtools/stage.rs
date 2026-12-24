@@ -1,7 +1,7 @@
-use super::overlay::around;
+use super::overlay::{Overlay, around};
 use crate::driver::Driver;
 use rouge_core::inspect::{InspectError, Journal, Shot, Stage};
-use rouge_core::{Ui, Wake};
+use rouge_core::{Message, Ui, Wake};
 use rouge_render::headless::Image;
 use rouge_render::{Rect, Size};
 use std::cell::{Cell, RefCell, RefMut};
@@ -52,6 +52,7 @@ pub(crate) struct LiveStage {
     pub(crate) wake: Rc<Cell<Option<Instant>>>,
     pub(crate) notify: Notify,
     pub(crate) shots: PathBuf,
+    pub(crate) overlay: Option<Overlay>,
     pub(crate) frames: usize,
 }
 
@@ -69,9 +70,11 @@ impl LiveStage {
 
     fn refresh(&mut self) {
         let mut driver = self.driver.borrow_mut();
-        driver.settle();
+        driver.ui().flush();
+        driver.ui().update();
+        driver.credit.require();
         let ring = driver.ui().pointer().map(around);
-        if let Some(overlay) = driver.overlay() {
+        if let Some(overlay) = self.overlay {
             overlay.mark(Some("agent"), ring);
         }
         self.window.request_redraw();
@@ -101,15 +104,17 @@ impl LiveStage {
     async fn frame(&mut self, area: Option<Rect>) -> Result<Image, InspectError> {
         let deadline = Instant::now() + FLUSH;
         self.refresh();
-        while !self.driver.borrow().settled() && Instant::now() < deadline {
+        while !self.driver.borrow().credit.settled() && Instant::now() < deadline {
             self.sleep(POLL).await;
         }
         let (reply, captured) = channel();
         let notify = self.notify.clone();
-        self.driver.borrow().capture(Box::new(move |image| {
+        let reply = Box::new(move |image| {
             let _ = reply.send(image);
             notify();
-        }));
+        });
+        let now = self.driver.borrow_mut().ui().time();
+        (self.driver.borrow()).tell(|id| Message::Capture(id, now, reply));
         let deadline = Instant::now() + CAPTURE;
         let image = loop {
             match captured.try_recv() {
@@ -145,7 +150,7 @@ impl LiveStage {
     }
 
     fn hide(&self, hidden: bool) {
-        if let Some(overlay) = self.driver.borrow().overlay() {
+        if let Some(overlay) = self.overlay {
             overlay.hide(hidden);
         }
     }
