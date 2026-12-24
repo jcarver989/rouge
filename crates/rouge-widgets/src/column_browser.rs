@@ -7,119 +7,42 @@ use crate::typography::UiStyles;
 use crate::util::{Slotted, TestId};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, FocusHandle, FocusPolicy, Ink, IntoProp, Key, KeyEvent,
-    MenuItem, Pose, Prop, StyleDelta, Styled, View, anchor, component, div, dynamic, each,
-    focus_handle, motion, pct, px, scroll, show, text, view,
+    Apply, BuildCx, FocusHandle, FocusPolicy, Ink, Key, KeyEvent, MenuItem, Pose, Prop, StyleDelta,
+    Styled, View, anchor, component, div, dynamic, each, focus_handle, motion, pct, px, scroll,
+    show, text, view,
 };
 use rouge_reactive::{Callback, effect, memo, selector, signal, spawn, untrack};
 use rouge_theme::SelectionState;
 use std::rc::Rc;
 
 type Source = Rc<dyn Fn(Option<&str>) -> Vec<PickerItem>>;
-type Menu = Rc<dyn Fn(&str) -> Vec<MenuItem>>;
 type Level = (usize, Option<String>, String);
 
+#[component]
 pub struct ColumnBrowser {
     path: Prop<Vec<String>>,
+    #[prop(default = Prop::Static(Vec::new()))]
     open: Prop<Vec<String>>,
-    items: Source,
+    items: Rc<dyn Fn(Option<&str>) -> Vec<PickerItem>>,
+    #[prop(default)]
     on_select: Callback<(Vec<String>,)>,
+    #[prop(default)]
     on_open: Callback<(Vec<String>,)>,
-    menu: Option<Menu>,
+    menu: Option<Rc<dyn Fn(&str) -> Vec<MenuItem>>>,
+    #[prop(flag)]
     autofocus: bool,
+    #[prop(flag)]
     vim_keys: bool,
     focus: Option<FocusHandle>,
+    #[prop(default = Prop::Static(MAX_COLUMNS))]
     max_columns: Prop<usize>,
+    #[prop(default = COLUMN_WIDTH)]
     column_width: f32,
+    #[prop(flag)]
     fill: bool,
+    #[prop(default = "Nothing here yet".to_owned())]
     empty: String,
     style: StyleDelta,
-}
-
-#[component]
-pub fn column_browser<T>(
-    path: impl IntoProp<Vec<String>, T>,
-    items: impl Fn(Option<&str>) -> Vec<PickerItem> + 'static,
-) -> ColumnBrowser {
-    ColumnBrowser {
-        path: path.into_prop(),
-        open: Prop::Static(Vec::new()),
-        items: Rc::new(items),
-        on_select: Callback::default(),
-        on_open: Callback::default(),
-        menu: None,
-        autofocus: false,
-        vim_keys: false,
-        focus: None,
-        max_columns: Prop::Static(MAX_COLUMNS),
-        column_width: COLUMN_WIDTH,
-        fill: false,
-        empty: "Nothing here yet".to_owned(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl ColumnBrowser {
-    pub fn open<T>(mut self, open: impl IntoProp<Vec<String>, T>) -> Self {
-        self.open = open.into_prop();
-        self
-    }
-
-    pub fn on_select(mut self, on_select: impl Into<Callback<(Vec<String>,)>>) -> Self {
-        self.on_select = on_select.into();
-        self
-    }
-
-    pub fn on_open(mut self, on_open: impl Into<Callback<(Vec<String>,)>>) -> Self {
-        self.on_open = on_open.into();
-        self
-    }
-
-    pub fn menu(mut self, menu: impl Fn(&str) -> Vec<MenuItem> + 'static) -> Self {
-        self.menu = Some(Rc::new(menu));
-        self
-    }
-
-    pub fn vim_keys(mut self) -> Self {
-        self.vim_keys = true;
-        self
-    }
-
-    pub fn focus(mut self, focus: FocusHandle) -> Self {
-        self.focus = Some(focus);
-        self
-    }
-
-    pub fn autofocus(mut self) -> Self {
-        self.autofocus = true;
-        self
-    }
-
-    pub fn max_columns<T>(mut self, max_columns: impl IntoProp<usize, T>) -> Self {
-        self.max_columns = max_columns.into_prop();
-        self
-    }
-
-    pub fn fill(mut self) -> Self {
-        self.fill = true;
-        self
-    }
-
-    pub fn column_width(mut self, width: f32) -> Self {
-        self.column_width = width;
-        self
-    }
-
-    pub fn empty(mut self, empty: impl Into<String>) -> Self {
-        self.empty = empty.into();
-        self
-    }
-}
-
-impl DelegateStyle for ColumnBrowser {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 fn levels(items: &Source, path: &[String]) -> Vec<Level> {

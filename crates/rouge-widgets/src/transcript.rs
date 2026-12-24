@@ -8,9 +8,9 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Align, AnyView, Apply, BuildCx, Color, DelegateStyle, Div, FocusPolicy, Ink, IntoProp, Prop,
-    ScrollAxis, StyleDelta, Styled, View, VirtualItems, VirtualListHandle, component, div, dynamic,
-    pct, show, text, view, virtual_list, virtual_list_handle, window_focused,
+    Align, AnyView, Apply, BuildCx, Color, Div, FocusPolicy, Ink, Prop, ScrollAxis, StyleDelta,
+    Styled, View, VirtualItems, VirtualListHandle, component, div, dynamic, pct, show, text, view,
+    virtual_list, virtual_list_handle, window_focused,
 };
 use rouge_markdown::MarkdownStream;
 use rouge_reactive::{Callback, KeyedList, ReadSignal, Signal, effect, memo, signal, untrack};
@@ -66,94 +66,31 @@ impl Earlier {
     pub const ALL: [Earlier; 3] = [Earlier::None, Earlier::More, Earlier::Loading];
 }
 
-type Row<U> = Rc<dyn Fn(&U) -> AnyView>;
-
-pub struct Transcript<T: 'static, U: 'static> {
+#[component]
+pub struct Transcript<T: Eq + Hash + Clone + 'static, U: 'static> {
     messages: KeyedList<T, U>,
-    message: Row<U>,
+    message: Rc<dyn Fn(&U) -> AnyView>,
     handle: Option<VirtualListHandle>,
     following: Option<Signal<bool>>,
+    #[prop(default)]
     unread: Prop<usize>,
+    #[prop(default = Prop::Static(Earlier::None))]
     earlier: Prop<Earlier>,
+    #[prop(default)]
     on_load_earlier: Callback,
     reveal: Option<Signal<Option<T>>>,
+    #[prop(default)]
     on_read: Callback,
     empty: Option<Rc<dyn Fn() -> AnyView>>,
+    #[prop(manual = (0.0, 0.0))]
     content_insets: (f32, f32),
     style: StyleDelta,
 }
 
-#[component]
-pub fn transcript<T: Eq + Hash + Clone + 'static, U: 'static, V: View>(
-    messages: KeyedList<T, U>,
-    message: impl Fn(&U) -> V + 'static,
-) -> Transcript<T, U> {
-    Transcript {
-        messages,
-        message: Rc::new(move |row| message(row).into_any()),
-        handle: None,
-        following: None,
-        unread: Prop::Static(0),
-        earlier: Prop::Static(Earlier::None),
-        on_load_earlier: Callback::default(),
-        reveal: None,
-        on_read: Callback::default(),
-        empty: None,
-        content_insets: (0.0, 0.0),
-        style: StyleDelta::default(),
-    }
-}
-
-impl<T, U> Transcript<T, U> {
-    pub fn handle(mut self, handle: VirtualListHandle) -> Self {
-        self.handle = Some(handle);
-        self
-    }
-
-    pub fn following(mut self, following: Signal<bool>) -> Self {
-        self.following = Some(following);
-        self
-    }
-
-    pub fn unread<V>(mut self, unread: impl IntoProp<usize, V>) -> Self {
-        self.unread = unread.into_prop();
-        self
-    }
-
-    pub fn earlier<V>(mut self, earlier: impl IntoProp<Earlier, V>) -> Self {
-        self.earlier = earlier.into_prop();
-        self
-    }
-
-    pub fn on_load_earlier(mut self, on_load_earlier: impl Into<Callback>) -> Self {
-        self.on_load_earlier = on_load_earlier.into();
-        self
-    }
-
-    pub fn reveal(mut self, key: Signal<Option<T>>) -> Self {
-        self.reveal = Some(key);
-        self
-    }
-
-    pub fn on_read(mut self, on_read: impl Into<Callback>) -> Self {
-        self.on_read = on_read.into();
-        self
-    }
-
-    pub fn empty<V: View>(mut self, empty: impl Fn() -> V + 'static) -> Self {
-        self.empty = Some(Rc::new(move || empty().into_any()));
-        self
-    }
-
+impl<T: Eq + Hash + Clone + 'static, U: 'static> Transcript<T, U> {
     pub fn content_insets(mut self, top: f32, bottom: f32) -> Self {
         self.content_insets = (top, bottom);
         self
-    }
-}
-
-impl<T, U> DelegateStyle for Transcript<T, U> {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

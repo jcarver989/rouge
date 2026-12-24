@@ -5,8 +5,8 @@ use crate::util::{TestId, focus_ring};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::component;
 use rouge_core::{
-    AnyView, Apply, BuildCx, Cursor, DelegateStyle, Div, DragPhase, Ground, Ink, Key, StyleDelta,
-    Styled, View, VirtualItems, VirtualSource, div, text, view, virtual_list, virtual_list_handle,
+    AnyView, Apply, BuildCx, Cursor, Div, DragPhase, Ground, Ink, Key, StyleDelta, Styled, View,
+    VirtualItems, div, text, view, virtual_list, virtual_list_handle,
 };
 use rouge_reactive::{Callback, Signal, selector, signal, untrack};
 use std::marker::PhantomData;
@@ -61,54 +61,24 @@ impl<T> Column<T> {
     }
 }
 
-pub struct DataTable<T, U: VirtualSource> {
+#[component]
+pub struct DataTable<T, U: VirtualItems<T> + Clone> {
     rows: U,
+    #[prop(manual)]
     columns: Vec<Column<T>>,
     selection: Option<Signal<Option<U::Key>>>,
     sort: Option<Signal<Option<Sort>>>,
+    #[prop(default)]
     on_open: Callback<(U::Key,)>,
     style: StyleDelta,
+    #[prop(manual)]
     row: PhantomData<T>,
 }
 
-#[component]
-pub fn data_table<T, U: VirtualItems<T> + Clone>(rows: U) -> DataTable<T, U> {
-    DataTable {
-        rows,
-        columns: Vec::new(),
-        selection: None,
-        sort: None,
-        on_open: Callback::default(),
-        style: StyleDelta::default(),
-        row: PhantomData,
-    }
-}
-
-impl<T, U: VirtualSource> DataTable<T, U> {
+impl<T, U: VirtualItems<T> + Clone> DataTable<T, U> {
     pub fn column(mut self, column: Column<T>) -> Self {
         self.columns.push(column);
         self
-    }
-
-    pub fn selection(mut self, selection: Signal<Option<U::Key>>) -> Self {
-        self.selection = Some(selection);
-        self
-    }
-
-    pub fn sort(mut self, sort: Signal<Option<Sort>>) -> Self {
-        self.sort = Some(sort);
-        self
-    }
-
-    pub fn on_open(mut self, on_open: impl Into<Callback<(U::Key,)>>) -> Self {
-        self.on_open = on_open.into();
-        self
-    }
-}
-
-impl<T, U: VirtualSource> DelegateStyle for DataTable<T, U> {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

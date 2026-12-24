@@ -7,8 +7,8 @@ use crate::{
 };
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, Apply, BuildCx, DelegateStyle, Div, FocusPolicy, Ink, IntoProp, Prop, StyleDelta,
-    Styled, View, component, div, text, view,
+    AnyView, Apply, BuildCx, Div, FocusPolicy, Ink, Prop, StyleDelta, Styled, View, component, div,
+    text, view,
 };
 use rouge_reactive::Callback;
 use rouge_theme::SelectionState;
@@ -24,90 +24,27 @@ pub fn tree_branch(depth: usize) -> Div {
     view! { <div flex col ml={indent(depth) + chevron} pl={TREE_INDENT + ICON_SIZE / 2.0} divider_l/> }
 }
 
+#[component]
 pub struct TreeRow {
     label: String,
+    #[prop(default)]
     depth: usize,
     expanded: Option<Prop<bool>>,
     icon: Option<IconName>,
+    #[prop(default = Prop::Static(Ink::Muted))]
     icon_color: Prop<Ink>,
+    #[prop(default = Prop::Static(Ink::Text))]
     label_color: Prop<Ink>,
     leading: Option<AnyView>,
+    #[prop(manual)]
     children: Vec<AnyView>,
+    #[prop(default = Prop::Static(SelectionState::None))]
     selection: Prop<SelectionState>,
+    #[prop(default)]
     on_click: Callback,
+    #[prop(default)]
     on_toggle: Callback,
     style: StyleDelta,
-}
-
-#[component]
-pub fn tree_row(#[prop(into)] label: String) -> TreeRow {
-    TreeRow {
-        label,
-        depth: 0,
-        expanded: None,
-        icon: None,
-        icon_color: Prop::Static(Ink::Muted),
-        label_color: Prop::Static(Ink::Text),
-        leading: None,
-        children: Vec::new(),
-        selection: Prop::Static(SelectionState::None),
-        on_click: Callback::default(),
-        on_toggle: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl TreeRow {
-    pub fn depth(mut self, depth: usize) -> Self {
-        self.depth = depth;
-        self
-    }
-
-    pub fn expanded<T>(mut self, expanded: impl IntoProp<bool, T>) -> Self {
-        self.expanded = Some(expanded.into_prop());
-        self
-    }
-
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn icon_color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
-        self.icon_color = color.into_prop();
-        self
-    }
-
-    pub fn label_color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
-        self.label_color = color.into_prop();
-        self
-    }
-
-    pub fn leading(mut self, leading: impl View) -> Self {
-        self.leading = Some(leading.into_any());
-        self
-    }
-
-    pub fn selection<T>(mut self, selection: impl IntoProp<SelectionState, T>) -> Self {
-        self.selection = selection.into_prop();
-        self
-    }
-
-    pub fn on_click(mut self, on_click: impl Into<Callback>) -> Self {
-        self.on_click = on_click.into();
-        self
-    }
-
-    pub fn on_toggle(mut self, on_toggle: impl Into<Callback>) -> Self {
-        self.on_toggle = on_toggle.into();
-        self
-    }
-}
-
-impl DelegateStyle for TreeRow {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl Slotted for TreeRow {

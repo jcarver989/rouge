@@ -16,10 +16,10 @@ pub use fuzzy::fuzzy_filter;
 use fuzzy::fuzzy_ranges;
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    AnyView, Apply, BuildCx, Color, DelegateStyle, Div, ImageSource, IntoProp, Key, Length, Prop,
-    ScrollHandle, Scrollable, SpanStyle, StyleDelta, Styled, Text, View, VirtualItems,
-    VirtualSource, component, div, dynamic, each, editable, image, pct, px, scroll, show, text,
-    view, virtual_list, virtual_list_handle,
+    AnyView, Apply, BuildCx, Color, Div, ImageSource, IntoProp, Key, Length, Prop, ScrollHandle,
+    Scrollable, SpanStyle, StyleDelta, Styled, Text, View, VirtualItems, VirtualSource, component,
+    div, dynamic, each, editable, image, pct, px, scroll, show, text, view, virtual_list,
+    virtual_list_handle,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Callback, Memo, Signal, batch, effect, memo, signal};
@@ -215,55 +215,19 @@ impl PickerItem {
     }
 }
 
+#[component]
 pub struct PickerList {
     items: Vec<PickerItem>,
+    #[prop(default)]
     highlighted: Prop<Option<usize>>,
     empty: Option<String>,
+    #[prop(manual)]
     scroll: Option<ScrollHandle>,
+    #[prop(default)]
     on_choose: Callback<(usize,)>,
+    #[prop(default)]
     on_hover: Callback<(usize,)>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn picker_list(items: Vec<PickerItem>) -> PickerList {
-    PickerList {
-        items,
-        highlighted: Prop::Static(None),
-        empty: None,
-        scroll: None,
-        on_choose: Callback::default(),
-        on_hover: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl PickerList {
-    pub fn highlighted<T>(mut self, highlighted: impl IntoProp<Option<usize>, T>) -> Self {
-        self.highlighted = highlighted.into_prop();
-        self
-    }
-
-    pub fn empty(mut self, empty: impl Into<String>) -> Self {
-        self.empty = Some(empty.into());
-        self
-    }
-
-    pub fn on_choose(mut self, on_choose: impl Into<Callback<(usize,)>>) -> Self {
-        self.on_choose = on_choose.into();
-        self
-    }
-
-    pub fn on_hover(mut self, on_hover: impl Into<Callback<(usize,)>>) -> Self {
-        self.on_hover = on_hover.into();
-        self
-    }
-}
-
-impl DelegateStyle for PickerList {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl Scrollable for PickerList {
@@ -760,69 +724,31 @@ impl SearchPickerHandle {
     }
 }
 
+#[component]
 pub struct SearchPicker {
     handle: SearchPickerHandle,
     searchable: Option<String>,
+    #[prop(flag)]
     passive: bool,
     title: Option<String>,
     footer: Option<AnyView>,
     empty: Option<String>,
+    #[prop(manual)]
     max_list_height: Option<Length>,
+    #[prop(manual)]
     preview: Option<Preview>,
     status: Option<Signal<Option<String>>>,
+    #[prop(flag)]
     spotlight: bool,
+    #[prop(manual)]
     scopes: Option<(Signal<usize>, Vec<String>)>,
     accessory: Option<AnyView>,
+    #[prop(default)]
     material: Material,
     style: StyleDelta,
 }
 
-#[component]
-pub fn search_picker(handle: SearchPickerHandle) -> SearchPicker {
-    SearchPicker {
-        handle,
-        searchable: None,
-        passive: false,
-        title: None,
-        footer: None,
-        empty: None,
-        max_list_height: None,
-        preview: None,
-        status: None,
-        spotlight: false,
-        scopes: None,
-        accessory: None,
-        material: Material::default(),
-        style: StyleDelta::default(),
-    }
-}
-
 impl SearchPicker {
-    pub fn searchable(mut self, hint: impl Into<String>) -> Self {
-        self.searchable = Some(hint.into());
-        self
-    }
-
-    pub fn passive(mut self) -> Self {
-        self.passive = true;
-        self
-    }
-
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    pub fn footer(mut self, footer: impl View) -> Self {
-        self.footer = Some(footer.into_any());
-        self
-    }
-
-    pub fn empty(mut self, empty: impl Into<String>) -> Self {
-        self.empty = Some(empty.into());
-        self
-    }
-
     pub fn max_list_height(mut self, height: impl Into<Length>) -> Self {
         self.max_list_height = Some(height.into());
         self
@@ -833,21 +759,6 @@ impl SearchPicker {
         self
     }
 
-    pub fn status(mut self, status: Signal<Option<String>>) -> Self {
-        self.status = Some(status);
-        self
-    }
-
-    pub fn material(mut self, material: Material) -> Self {
-        self.material = material;
-        self
-    }
-
-    pub fn spotlight(mut self) -> Self {
-        self.spotlight = true;
-        self
-    }
-
     pub fn scopes<T: Into<String>>(
         mut self,
         selected: Signal<usize>,
@@ -855,17 +766,6 @@ impl SearchPicker {
     ) -> Self {
         self.scopes = Some((selected, labels.into_iter().map(Into::into).collect()));
         self
-    }
-
-    pub fn accessory(mut self, accessory: impl View) -> Self {
-        self.accessory = Some(accessory.into_any());
-        self
-    }
-}
-
-impl DelegateStyle for SearchPicker {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
