@@ -5,37 +5,16 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, entry, entry_frame};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Cursor, DelegateStyle, Editable, Ink, Key, StyleDelta, Styled, Theme, View,
-    component, div, each, focus_handle, text, view,
+    Apply, BuildCx, Cursor, Editable, Ink, Key, StyleDelta, Styled, Theme, View, component, div,
+    each, focus_handle, text, view,
 };
 use rouge_reactive::{KeyedList, signal};
 
+#[component]
 pub struct TagInput {
     tags: KeyedList<String, String>,
     placeholder: Option<String>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn tag_input(tags: KeyedList<String, String>) -> TagInput {
-    TagInput {
-        tags,
-        placeholder: None,
-        style: StyleDelta::default(),
-    }
-}
-
-impl TagInput {
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-}
-
-impl DelegateStyle for TagInput {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for TagInput {

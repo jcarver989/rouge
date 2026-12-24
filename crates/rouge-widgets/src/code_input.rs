@@ -2,44 +2,23 @@ use crate::tokens::{BAR_HEIGHT, GROUP_HEIGHT, Pace, Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::{TestId, control_edge, field_name};
 use rouge_core::{
-    BuildCx, Color, Cursor, DelegateStyle, Ground, StyleDelta, Styled, View, component, div,
-    editable, focus_handle, text, view,
+    BuildCx, Color, Cursor, Ground, StyleDelta, Styled, View, component, div, editable,
+    focus_handle, text, view,
 };
 use rouge_reactive::{Callback, Signal, effect};
 
+#[component]
 pub struct CodeInput {
     value: Signal<String>,
     length: usize,
+    #[prop(default)]
     on_complete: Callback<(String,)>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn code_input(value: Signal<String>, length: usize) -> CodeInput {
-    CodeInput {
-        value,
-        length: length.max(1),
-        on_complete: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl CodeInput {
-    pub fn on_complete(mut self, on_complete: impl Into<Callback<(String,)>>) -> Self {
-        self.on_complete = on_complete.into();
-        self
-    }
-}
-
-impl DelegateStyle for CodeInput {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
-}
-
 impl View for CodeInput {
     fn build(mut self, cx: &mut BuildCx<'_>) {
-        let (value, length, on_complete) = (self.value, self.length, self.on_complete);
+        let (value, length, on_complete) = (self.value, self.length.max(1), self.on_complete);
         let (focus, id) = (focus_handle(), self.style.test_id.clone());
         effect(move || {
             let typed = value.get();

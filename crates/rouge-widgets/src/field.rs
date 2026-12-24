@@ -3,46 +3,18 @@ use crate::typography::UiStyles;
 use crate::util::{FieldLabel, Invalid, TestId};
 use rouge_core::view;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Ink, IntoProp, Prop, StyleDelta, Styled, View, component, div,
-    show, text,
+    AnyView, BuildCx, Ink, Prop, StyleDelta, Styled, View, component, div, show, text,
 };
 use rouge_reactive::memo;
 
+#[component]
 pub struct Field {
     label: String,
-    control: AnyView,
+    children: AnyView,
     hint: Option<String>,
+    #[prop(default)]
     error: Prop<Option<String>>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn field(#[prop(into)] label: String, children: impl View) -> Field {
-    Field {
-        label,
-        control: children.into_any(),
-        hint: None,
-        error: Prop::Static(None),
-        style: StyleDelta::default(),
-    }
-}
-
-impl Field {
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
-    }
-
-    pub fn error<T>(mut self, error: impl IntoProp<Option<String>, T>) -> Self {
-        self.error = error.into_prop();
-        self
-    }
-}
-
-impl DelegateStyle for Field {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for Field {
@@ -78,7 +50,7 @@ impl View for Field {
         let root = view! {
             <div flex col gap=Space::X1>
                 <text label color=Ink::Text>{self.label.clone()}</text>
-                <div provide=Invalid(invalid) provide=FieldLabel(self.label)>{self.control}</div>
+                <div provide=Invalid(invalid) provide=FieldLabel(self.label)>{self.children}</div>
                 {note}
             </div>
         };

@@ -6,39 +6,18 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch, focus_ring, hit_box};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    BuildCx, Color, DelegateStyle, IntoProp, Prop, StyleDelta, Styled, View, component, div,
-    motion, text, view,
+    BuildCx, Color, Prop, StyleDelta, Styled, View, component, div, motion, text, view,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, effect, signal};
 use std::cell::Cell;
 
+#[component]
 pub struct Toggle {
     checked: Signal<bool>,
+    #[prop(default)]
     disabled: Prop<bool>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn toggle(checked: Signal<bool>) -> Toggle {
-    Toggle {
-        checked,
-        disabled: Prop::Static(false),
-        style: StyleDelta::default(),
-    }
-}
-
-impl Toggle {
-    pub fn disabled<T>(mut self, disabled: impl IntoProp<bool, T>) -> Self {
-        self.disabled = disabled.into_prop();
-        self
-    }
-}
-
-impl DelegateStyle for Toggle {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for Toggle {
@@ -87,41 +66,14 @@ const POINTER: (f32, f32) = (36.0, 16.0);
 const TOUCH: (f32, f32) = (52.0, 28.0);
 const STRETCH: f32 = 4.0;
 
-pub struct Radio<T> {
+#[component]
+pub struct Radio<T: Clone + PartialEq + 'static> {
     selected: Signal<T>,
     value: T,
     label: Option<String>,
+    #[prop(default)]
     disabled: Prop<bool>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn radio<T: Clone + PartialEq + 'static>(selected: Signal<T>, value: T) -> Radio<T> {
-    Radio {
-        selected,
-        value,
-        label: None,
-        disabled: Prop::Static(false),
-        style: StyleDelta::default(),
-    }
-}
-
-impl<T> Radio<T> {
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    pub fn disabled<U>(mut self, disabled: impl IntoProp<bool, U>) -> Self {
-        self.disabled = disabled.into_prop();
-        self
-    }
-}
-
-impl<T> DelegateStyle for Radio<T> {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl<T: Clone + PartialEq + 'static> View for Radio<T> {

@@ -4,59 +4,28 @@ use crate::popover::POPPED;
 use crate::tokens::{CONTROL_HEIGHT_LARGE, GROUP_HEIGHT, Pace, Space};
 use crate::util::{TestId, entry, entry_frame, is_touch};
 use rouge_core::{
-    Apply, BuildCx, DelegateStyle, Editable, Ink, KeyEvent, StyleDelta, Styled, View, component,
-    div, focus_handle, show, view,
+    Apply, BuildCx, Editable, Ink, KeyEvent, StyleDelta, Styled, View, component, div,
+    focus_handle, show, view,
 };
 use rouge_reactive::{Callback, Signal, memo};
 use rouge_theme::ButtonVariant;
 use std::rc::Rc;
 
-type KeyHandler = Rc<dyn Fn(&KeyEvent)>;
-
+#[component]
 pub struct SearchField {
     value: Signal<String>,
     placeholder: Option<String>,
+    #[prop(manual)]
     scopes: Option<(Signal<usize>, Rc<[String]>)>,
+    #[prop(default)]
     on_submit: Callback<(String,)>,
-    on_key_down: Option<KeyHandler>,
+    on_key_down: Option<Rc<dyn Fn(&KeyEvent)>>,
+    #[prop(flag)]
     autofocus: bool,
     style: StyleDelta,
 }
 
-#[component]
-pub fn search_field(value: Signal<String>) -> SearchField {
-    SearchField {
-        value,
-        placeholder: None,
-        scopes: None,
-        on_key_down: None,
-        autofocus: false,
-        on_submit: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
 impl SearchField {
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    pub fn on_submit(mut self, on_submit: impl Into<Callback<(String,)>>) -> Self {
-        self.on_submit = on_submit.into();
-        self
-    }
-
-    pub fn on_key_down(mut self, on_key_down: impl Fn(&KeyEvent) + 'static) -> Self {
-        self.on_key_down = Some(Rc::new(on_key_down));
-        self
-    }
-
-    pub fn autofocus(mut self) -> Self {
-        self.autofocus = true;
-        self
-    }
-
     pub fn scopes<T: Into<String>>(
         mut self,
         selected: Signal<usize>,
@@ -64,12 +33,6 @@ impl SearchField {
     ) -> Self {
         self.scopes = Some((selected, labels.into_iter().map(Into::into).collect()));
         self
-    }
-}
-
-impl DelegateStyle for SearchField {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

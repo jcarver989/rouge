@@ -1,7 +1,7 @@
 use crate::tokens::Space;
 use crate::util::TestId;
 use crate::wheel::{Wheel, wheel};
-use rouge_core::{Apply, BuildCx, DelegateStyle, StyleDelta, Styled, View, component, div, view};
+use rouge_core::{Apply, BuildCx, StyleDelta, Styled, View, component, div, view};
 use rouge_reactive::{Signal, effect, signal};
 use std::ops::RangeInclusive;
 
@@ -42,42 +42,21 @@ impl Date {
     }
 }
 
+#[component]
 pub struct DatePicker {
     value: Signal<Date>,
-    years: RangeInclusive<i32>,
+    years: Option<RangeInclusive<i32>>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn date_picker(value: Signal<Date>) -> DatePicker {
-    let year = value.get_untracked().year;
-    DatePicker {
-        value,
-        years: year - YEARS_AROUND..=year + YEARS_AROUND,
-        style: StyleDelta::default(),
-    }
-}
-
-impl DatePicker {
-    pub fn years(mut self, years: RangeInclusive<i32>) -> Self {
-        self.years = years;
-        self
-    }
-}
-
-impl DelegateStyle for DatePicker {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for DatePicker {
     fn build(self, cx: &mut BuildCx<'_>) {
         let (value, id) = (self.value, self.style.test_id.clone());
-        let (first, last) = (
-            *self.years.start(),
-            (*self.years.end()).max(*self.years.start()),
-        );
+        let years = self.years.unwrap_or_else(|| {
+            let year = value.get_untracked().year;
+            year - YEARS_AROUND..=year + YEARS_AROUND
+        });
+        let (first, last) = (*years.start(), *years.end().max(years.start()));
         let slot = move |date: Date| {
             (
                 usize::from(date.month - 1),

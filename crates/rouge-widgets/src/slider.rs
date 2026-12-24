@@ -7,8 +7,8 @@ use crate::typography::UiStyles;
 use crate::util::{TestId, by_touch, field_name, focus_ring, step_actions};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    Apply, BuildCx, Color, Cursor, DelegateStyle, Div, Key, PointerButton, Prop, StyleDelta,
-    Styled, View, component, div, pct, show, text, view,
+    Apply, BuildCx, Color, Cursor, Div, Key, PointerButton, Prop, StyleDelta, Styled, View,
+    component, div, pct, show, text, view,
 };
 use rouge_core::{Ground, Ink};
 use rouge_reactive::{Signal, signal};
@@ -21,47 +21,22 @@ const HEIGHT_TOUCH: f32 = 44.0;
 const BORDER: f32 = 1.0;
 const TIP_GAP: f32 = 4.0;
 
+#[component]
 pub struct Slider {
     value: Signal<f32>,
+    #[prop(manual = (0.0, 1.0))]
     range: (f32, f32),
     step: Option<f32>,
-    format: Option<Format>,
+    format: Option<Rc<dyn Fn(f32) -> String>>,
     style: StyleDelta,
 }
 
 type Format = Rc<dyn Fn(f32) -> String>;
 
-#[component]
-pub fn slider(value: Signal<f32>) -> Slider {
-    Slider {
-        value,
-        range: (0.0, 1.0),
-        step: None,
-        format: None,
-        style: StyleDelta::default(),
-    }
-}
-
 impl Slider {
     pub fn range(mut self, (min, max): (f32, f32)) -> Self {
         self.range = (min, max);
         self
-    }
-
-    pub fn step(mut self, step: f32) -> Self {
-        self.step = Some(step);
-        self
-    }
-
-    pub fn format(mut self, format: impl Fn(f32) -> String + 'static) -> Self {
-        self.format = Some(Rc::new(format));
-        self
-    }
-}
-
-impl DelegateStyle for Slider {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
