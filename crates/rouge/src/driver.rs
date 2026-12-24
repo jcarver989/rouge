@@ -103,7 +103,7 @@ pub(crate) struct Driver {
     config: WindowConfig,
     ui: Ui,
     pub(crate) credit: Credit,
-    pub(crate) fingers: PrimaryTouch,
+    fingers: PrimaryTouch,
     pub(crate) pixels: (u32, u32),
     scale: f32,
     pub(crate) limit: u32,
@@ -203,6 +203,9 @@ impl Driver {
     }
 
     pub(crate) fn show(&mut self, visible: bool) {
+        if !visible {
+            self.cancel_touch();
+        }
         self.ui.set_visible(visible);
         self.configure(|config| config.visible = visible);
     }
@@ -210,8 +213,21 @@ impl Driver {
     pub(crate) fn focus(&mut self, focused: bool) {
         if focused {
             refresh_on_focus(&mut self.ui);
+        } else {
+            self.fingers = PrimaryTouch::default();
         }
         self.ui.set_focused(focused);
+    }
+
+    pub(crate) fn touching(&self) -> bool {
+        self.fingers != PrimaryTouch::default()
+    }
+
+    pub(crate) fn cancel_touch(&mut self) {
+        if self.touching() {
+            self.fingers = PrimaryTouch::default();
+            self.ui.touch(TouchPhase::Cancel, Point::ZERO);
+        }
     }
 
     pub(crate) fn touch(

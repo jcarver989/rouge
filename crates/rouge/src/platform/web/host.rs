@@ -13,7 +13,7 @@ use crate::changes::{TextInput, Tracked};
 use crate::compositing::Compositing;
 use crate::driver::{Driver, Output, Setup};
 use crate::platform::solo::Solo;
-use crate::platform::{LINE_SCROLL, PrimaryTouch, css_cursor, system_locale, warn, web_engine};
+use crate::platform::{LINE_SCROLL, css_cursor, system_locale, warn, web_engine};
 use crate::profile::{ProfileSettings, subscribe};
 use crate::shell::Shell;
 use js_sys::{Array, Function};
@@ -631,7 +631,6 @@ impl Host {
             return;
         }
         self.input.set_value("");
-        state.solo.driver.fingers = PrimaryTouch::default();
         state.solo.driver.focus(false);
         if take(&mut state.composing) {
             state.ui().ime(ImeEvent::Preedit {
@@ -716,7 +715,7 @@ impl Host {
         let touch = event
             .dyn_ref::<PointerEvent>()
             .is_some_and(|event| event.pointer_type() == "touch");
-        if !touch && state.solo.driver.fingers == PrimaryTouch::default() {
+        if !touch && !state.solo.driver.touching() {
             state.ui().pointer_left();
         }
     }
@@ -774,7 +773,7 @@ impl Host {
         };
         let driver = &mut state.solo.driver;
         if phase == TouchPhase::Start && event.is_primary() {
-            driver.fingers = PrimaryTouch::default();
+            driver.cancel_touch();
         }
         let id = u64::from(event.pointer_id().cast_unsigned());
         let Some(phase) = driver.touch(id, phase, position) else {

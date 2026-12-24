@@ -5,7 +5,7 @@ use crate::driver::{Driver, Output, Setup, connect};
 use crate::platform::editing::{Editing, Previous, selected};
 use crate::platform::solo::Solo;
 use crate::platform::threaded::Assist;
-use crate::platform::{PrimaryTouch, system_locale, warn, web_engine};
+use crate::platform::{system_locale, warn, web_engine};
 use crate::profile::from_env;
 use crate::shell::Shell;
 use accesskit_android::InjectingAdapter;
@@ -397,8 +397,6 @@ impl Window {
 
     fn detach(&mut self) {
         let driver = &mut self.solo.driver;
-        driver.ui().touch(TouchPhase::Cancel, Point::ZERO);
-        driver.fingers = PrimaryTouch::default();
         driver.show(false);
         let (reply, detached) = channel();
         driver.tell(|id| Message::Detach(id, reply));
