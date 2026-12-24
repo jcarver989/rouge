@@ -72,6 +72,8 @@ pub(crate) type Handed = ((u32, u32), Box<dyn FnOnce(bool) + Send>);
 pub(crate) trait WinitPlatform: Platform + Sized {
     type Input: Input;
 
+    const MOBILE: bool = false;
+
     fn presenter(
         _surface: &Surface<'static>,
         _frames: Sender<Handed>,

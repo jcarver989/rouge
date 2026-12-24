@@ -2,30 +2,27 @@ use super::{
     Handed, Input, UserEvent, Wheel, WheelGesture, WinitPlatform, appearance, cursor_icon,
     logical_point, modifiers, named_key, pointer_button, touch_phase, window_command,
 };
-use crate::app::{App, AppError, Identity, RootFn, WindowOptions};
+use crate::app::{App, AppError, RootFn, WindowOptions};
 use crate::changes::Tracked;
+use crate::compositing::Compositing;
 #[cfg(devtools)]
 use crate::devtools::Devtools;
-use crate::driver::{Compositing, Driver, Setup, connect};
-use crate::platform::{
-    Current, Platform, PrimaryTouch, default_menus, locale::refresh_on_focus, web_engine,
-    window_root,
-};
-use crate::profile::{ProfileSettings, trace};
+use crate::driver::{Driver, Output, Setup, connect};
+use crate::platform::threaded::{Assist, Transport};
+use crate::platform::{Current, web_engine};
+use crate::profile::from_env;
+use crate::shell::Shell;
 use accesskit_winit::{Adapter, WindowEvent as AccessEvent};
 use pollster::block_on;
 use rouge_core::access::TreeUpdate;
 use rouge_core::{
-    CompositorEvent, Decorations, FileDropPhase, Font, ImeEvent, InputKind, Key, KeyConvention,
-    KeyEvent, Menu, Modifiers, Pacing, Ui, WindowCommand, WindowId as LinkWindow,
+    CompositorEvent, Decorations, FileDropPhase, ImeEvent, InputKind, Key, KeyConvention, KeyEvent,
+    Message, Modifiers, Pacing, Ui, WindowCommand, WindowId as LinkWindow,
 };
-#[cfg(feature = "tokio-rt")]
-use rouge_reactive::set_tokio;
-use rouge_reactive::{Runtime, provide_context};
-use rouge_render::{Color, Gpu, Handoff, Point, Presenter, Presenting, TargetFrame, Warmup};
+use rouge_reactive::Runtime;
+use rouge_render::{Color, Gpu, Handoff, Point, Presenter, Presenting, TargetFrame};
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::env::var;
 use std::mem::take;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -48,48 +45,30 @@ use winit::window::{Icon, Window, WindowId};
 const SETTLE_TIMEOUT: Duration = Duration::from_millis(500);
 const PROOF_GUTTER: Color = Color::new(1.0, 0.0, 1.0, 1.0);
 
-pub(crate) fn run(app: App) -> Result<(), AppError> {
-    let bar = !app.menus.is_empty();
+pub(crate) fn run(mut app: App) -> Result<(), AppError> {
     let event_loop = EventLoop::with_user_event().build()?;
-    let menus = default_menus(app.menus);
+    let icon = app.icon.take();
+    let (profile, trace) = from_env();
+    let (shell, pending) = Shell::new(app, profile);
     let waker = event_loop.create_proxy();
-    let platform = Current::new(&menus, &waker)?;
-    let proxy = waker.clone();
-    let runtime = Runtime::with_waker(move || {
-        let _ = proxy.send_event(None);
-    });
+    let platform = Current::new(&shell.menus, &waker)?;
+    let runtime = Runtime::with_waker(wake(&waker));
     #[cfg(devtools)]
-    let devtools = {
-        let proxy = waker.clone();
-        Devtools::start(move || {
-            let _ = proxy.send_event(None);
-        })
-    };
+    let devtools = Devtools::start(wake(&waker));
     let _entered = runtime.enter();
-    #[cfg(feature = "tokio-rt")]
-    if let Some(handle) = app.tokio {
-        set_tokio(handle);
-    }
     event_loop.set_control_flow(ControlFlow::Wait);
-    let profile = ProfileSettings::read(|name| var(name.to_ascii_uppercase()).ok());
     let mut runner = Runner {
-        identity: app.identity,
+        shell,
         platform,
-        _trace: trace(&profile),
+        _trace: trace,
         waker,
         gpu: None,
         compositor: None,
         next_window: 0,
         closing: Vec::new(),
-        pending: app.windows,
-        pending_icon: app.icon,
+        pending,
+        pending_icon: icon,
         window_icon: None,
-        menus,
-        bar,
-        fonts: app.fonts,
-        system_fonts: app.system_fonts,
-        warmup: app.warmup,
-        profile,
         windows: Vec::new(),
         commands: Vec::new(),
         error: None,
@@ -103,8 +82,15 @@ pub(crate) fn run(app: App) -> Result<(), AppError> {
     runner.error.map_or(closed, Err)
 }
 
+fn wake(waker: &EventLoopProxy<UserEvent>) -> impl Fn() + Clone + Send + Sync + 'static {
+    let waker = waker.clone();
+    move || {
+        let _ = waker.send_event(None);
+    }
+}
+
 struct Runner {
-    identity: Option<Identity>,
+    shell: Shell,
     platform: Current,
     _trace: Option<FlushGuard>,
     waker: EventLoopProxy<UserEvent>,
@@ -115,12 +101,6 @@ struct Runner {
     pending: Vec<(WindowOptions, RootFn)>,
     pending_icon: Option<Cow<'static, [u8]>>,
     window_icon: Option<Icon>,
-    menus: Vec<Menu>,
-    bar: bool,
-    fonts: Vec<Font>,
-    system_fonts: bool,
-    warmup: Warmup,
-    profile: ProfileSettings,
     windows: Vec<WindowState>,
     commands: Vec<WindowCommand>,
     error: Option<AppError>,
@@ -135,6 +115,7 @@ impl Runner {
         options: WindowOptions,
         root: RootFn,
     ) -> Result<(), AppError> {
+        let shell = &self.shell;
         let mut attributes = Window::default_attributes()
             .with_visible(false)
             .with_title(options.title.clone())
@@ -142,7 +123,7 @@ impl Runner {
             .with_decorations(options.decorations == Decorations::Server)
             .with_resizable(options.resizable)
             .with_window_icon(self.window_icon.clone());
-        if let Some(identity) = &self.identity {
+        if let Some(identity) = &shell.identity {
             attributes = Current::identify(attributes, identity);
         }
         if !Current::MOBILE {
@@ -162,155 +143,130 @@ impl Runner {
                 display,
             ))
         };
-        let connecting = connect(&mut self.gpu, instance, window.clone(), &self.warmup);
+        let connecting = connect(&mut self.gpu, instance, window.clone(), &shell.warmup);
         let (gpu, surface) = block_on(connecting)?;
+        let profile = &shell.profile;
         let (handed, frames) = channel();
-        let gutter = self.profile.proof.then_some(PROOF_GUTTER);
-        let inner = Current::presenter(&surface, handed, self.profile.resize_sync, gutter);
-        let waker = self.waker.clone();
-        let wake = move || {
-            let _ = waker.send_event(None);
-        };
+        let gutter = profile.proof.then_some(PROOF_GUTTER);
+        let inner = Current::presenter(&surface, handed, profile.resize_sync, gutter);
         let compositor = match &self.compositor {
             Some(compositor) => compositor,
-            None => (self.compositor).insert(Compositing::open(&gpu, wake)?),
+            None => (self.compositor).insert(Compositing::open(&gpu, wake(&self.waker))?),
         };
         let physical = Current::surface_size(&window);
         let chrome = !Current::MOBILE
             && (options.decorations == Decorations::Client || !window.is_decorated());
-        let bar = if self.bar {
-            self.menus.clone()
-        } else {
-            Vec::new()
-        };
-        let title = options.title;
-        let engine = web_engine(window.clone());
-        let identity = self.identity.clone();
         let monitor = monitor_interval(&window);
-        let interval = monitor.unwrap_or(Duration::from_secs_f64(1.0 / 60.0));
         let text_scale = self.platform.text_scale(&window);
         let (appearance, locale) = self.platform.system_settings();
+        let engine = web_engine(window.clone());
+        let root = shell.root(options.title, locale, chrome, root, engine);
+        #[cfg(devtools)]
+        let root = match &self.devtools {
+            Some(devtools) => devtools.wrap(root),
+            None => root,
+        };
+        let pixels = (physical.width, physical.height);
+        let output = Output::new(&gpu, surface, pixels, profile.present_mode, None)?;
         let setup = Setup {
-            pixels: (physical.width, physical.height),
+            pixels: output.target.size(),
+            limit: output.limit,
+            environment: output.environment,
             scale: (window.scale_factor() * text_scale) as f32,
-            interval,
+            interval: monitor.unwrap_or(Duration::from_secs_f64(1.0 / 60.0)),
             pacing: Pacing::Compositor,
-            epoch: compositor.epoch,
             appearance: appearance.unwrap_or_else(|| Current::appearance(&window)),
-            locale,
             input: if Current::MOBILE {
                 InputKind::Touch
             } else {
                 InputKind::Pointer
             },
             convention: KeyConvention::default(),
-            menus: &self.menus,
-            fonts: &self.fonts,
-            system_fonts: self.system_fonts,
-            profile: &self.profile,
-            #[cfg(devtools)]
-            inspected: self.devtools.is_some(),
         };
         let id = LinkWindow(self.next_window);
         self.next_window += 1;
-        let (driver, target) = Driver::open(
-            id,
-            &gpu,
-            surface,
-            setup,
-            compositor.messages.clone(),
-            Current::clipboard(),
-            move || {
-                if let Some(identity) = identity {
-                    provide_context(identity);
-                }
-                window_root(title, bar, chrome, root, engine)
-            },
-        )?;
-        let presenter = HostPresenter {
-            delay: self.profile.present_delay,
-            notify: (!compositor.threaded()).then(|| window.clone()),
+        let driver = Driver::new(id, shell, compositor, setup, Current::clipboard(), root);
+        let threaded = matches!(compositor.transport, Transport::Thread(_));
+        driver.attach(output.target.with_presenter(HostPresenter {
+            delay: profile.present_delay,
+            notify: (!threaded).then(|| window.clone()),
             inner,
-        };
-        driver.attach(target.with_presenter(presenter));
+        }));
         let driver = Rc::new(RefCell::new(driver));
         #[cfg(devtools)]
         if let Some(devtools) = &mut self.devtools {
-            devtools.opened(&window, &driver);
+            devtools.opened(id, &window, &driver);
         }
         let input = <Current as WinitPlatform>::Input::attach(&window, &driver, &self.waker);
-        self.windows.push(WindowState {
+        let mut state = WindowState {
+            id,
             window,
             text_scale,
             driver,
             tracked: Tracked::default(),
             input,
             access,
-            occluded: false,
             known_interval: monitor.is_some(),
             wheel: Wheel::default(),
-            touch: PrimaryTouch::default(),
             modifiers: Modifiers::NONE,
-            delay: self.profile.layout_delay,
+            delay: profile.layout_delay,
             frames,
-        });
-        if let Some(state) = self.windows.last_mut() {
-            state.sync_environment();
-        }
+        };
+        state.sync_environment();
+        self.windows.push(state);
         Ok(())
+    }
+
+    fn close(&mut self, gone: impl Fn(&WindowState) -> bool) {
+        for state in self.windows.extract_if(.., |state| gone(state)) {
+            #[cfg(devtools)]
+            if let Some(devtools) = &mut self.devtools {
+                devtools.closed(state.id);
+            }
+            self.closing.push((state.id, state.window));
+        }
     }
 
     fn pump(&mut self, in_transaction: bool) -> bool {
         let (windows, closing, mut applied) = (&mut self.windows, &mut self.closing, false);
         if let Some(compositor) = &self.compositor {
-            compositor.drain(|id, event| {
-                applied |= deliver(windows, closing, (id, event), in_transaction);
-            });
+            for event in compositor.events.try_iter() {
+                applied |= deliver(windows, closing, event, in_transaction);
+            }
         }
         applied
     }
 
     fn resized(&mut self, id: WindowId) {
         self.pump(true);
-        let Some(state) = self
-            .windows
-            .iter_mut()
-            .find(|state| state.window.id() == id)
-        else {
+        let Some(index) = (self.windows.iter()).position(|state| state.window.id() == id) else {
             return;
         };
-        if state.occluded {
+        let state = &mut self.windows[index];
+        if !state.driver.borrow().visible() {
             return state.window.request_redraw();
         }
         state.step();
-        let window = state.driver.borrow().window();
-        self.settle(window);
+        self.settle(index);
     }
 
-    fn settle(&mut self, window: LinkWindow) {
+    fn settle(&mut self, index: usize) {
         let Some(compositor) = &mut self.compositor else {
             return;
         };
-        let Some(index) = self
-            .windows
-            .iter()
-            .position(|state| state.driver.borrow().window() == window)
-        else {
-            return;
-        };
+        let window = self.windows[index].id;
         let began = Instant::now();
         let deadline = began + SETTLE_TIMEOUT;
         let waiting = {
             let driver = self.windows[index].driver.borrow();
-            driver.has_presented() && !driver.settled()
+            driver.frames > 0 && !driver.credit.settled()
         };
         let mut settled = !waiting;
         while !settled && let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            let due = compositor.turn();
-            let event = if compositor.threaded() {
-                compositor.events.recv_timeout(left).ok()
-            } else {
-                compositor.events.try_recv().ok()
+            let due = compositor.turn(Instant::now());
+            let event = match compositor.transport {
+                Transport::Thread(_) => compositor.events.recv_timeout(left).ok(),
+                Transport::Inline(_) => compositor.events.try_recv().ok(),
             };
             let Some(event) = event else {
                 match due.filter(|due| *due < deadline) {
@@ -325,7 +281,7 @@ impl Runner {
                 continue;
             }
             let state = &mut self.windows[index];
-            if state.driver.borrow().settled() {
+            if state.driver.borrow().credit.settled() {
                 settled = true;
             } else {
                 state.step();
@@ -334,37 +290,31 @@ impl Runner {
         if waiting {
             let waited = began.elapsed();
             trace!(target: "rouge::resize", ?window, ?waited, settled, "settle");
-            let state = &self.windows[index];
-            state.driver.borrow_mut().record_settle(waited, settled);
+            if let Some(profile) = &mut self.windows[index].driver.borrow_mut().profile {
+                profile.settled(waited, settled);
+            }
         }
         self.pump(true);
     }
 
     fn process_window_commands(&mut self, event_loop: &ActiveEventLoop, only: Option<WindowId>) {
-        let mut quit = false;
-        let commands = &mut self.commands;
-        let closing = &mut self.closing;
-        self.windows.retain_mut(|state| {
+        let (mut quit, mut closed) = (false, Vec::new());
+        for state in &self.windows {
             if only.is_some_and(|id| id != state.window.id()) {
-                return true;
+                continue;
             }
-            let mut open = true;
-            state.driver.borrow_mut().commands(commands);
-            for command in commands.drain(..) {
+            state.driver.borrow_mut().commands(&mut self.commands);
+            for command in self.commands.drain(..) {
                 match command {
-                    WindowCommand::Close => open = false,
+                    WindowCommand::Close => closed.push(state.id),
                     WindowCommand::Quit => quit = true,
                     WindowCommand::ClaimKeyboard => Current::claim_keyboard(&state.window),
                     command => window_command(&state.window, command),
                 }
             }
-            if !open {
-                state.close(closing);
-            }
-            open
-        });
+        }
+        self.close(|state| quit || closed.contains(&state.id));
         if quit || (self.windows.is_empty() && self.pending.is_empty()) {
-            self.windows.clear();
             event_loop.exit();
         }
     }
@@ -373,8 +323,8 @@ impl Runner {
 impl ApplicationHandler<UserEvent> for Runner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if Current::MOBILE {
-            for state in &mut self.windows {
-                state.driver.borrow_mut().ui().set_focused(true);
+            for state in &self.windows {
+                state.driver.borrow_mut().focus(true);
             }
         }
         if let Some(png) = self.pending_icon.take() {
@@ -391,21 +341,19 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         if Current::MOBILE {
-            for state in &mut self.windows {
-                state.driver.borrow_mut().ui().set_focused(false);
+            for state in &self.windows {
+                state.driver.borrow_mut().focus(false);
             }
         }
     }
 
     fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
         for state in &self.windows {
-            state.driver.borrow().trim();
+            state.driver.borrow().tell(Message::Trim);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.windows
-            .retain(|state| !state.driver.borrow().finished());
         if self.platform.poll_settings() {
             for state in &mut self.windows {
                 state.text_scale = self.platform.text_scale(&state.window);
@@ -425,17 +373,20 @@ impl ApplicationHandler<UserEvent> for Runner {
         for state in &mut self.windows {
             state.sync_environment();
         }
-        let mut deadline = self.compositor.as_mut().and_then(Compositing::turn);
+        let turn = |compositor: &mut Compositing| compositor.turn(Instant::now());
+        let mut deadline = self.compositor.as_mut().and_then(turn);
         if self.pump(false) {
-            deadline = self.compositor.as_mut().and_then(Compositing::turn);
+            deadline = self.compositor.as_mut().and_then(turn);
         }
+        self.close(|state| state.driver.borrow().finished);
         #[cfg(devtools)]
         if let Some(due) = self.devtools.as_mut().and_then(Devtools::turn) {
             deadline = Some(deadline.map_or(due, |at| at.min(due)));
         }
         let now = Instant::now();
-        for state in self.windows.iter_mut().filter(|state| !state.occluded) {
-            let due = state.driver.borrow_mut().frame_due(now);
+        for state in &self.windows {
+            let mut driver = state.driver.borrow_mut();
+            let due = driver.visible().then(|| driver.frame_due(now)).flatten();
             match due {
                 Some(due) if due <= now => state.window.request_redraw(),
                 Some(due) => deadline = Some(deadline.map_or(due, |at| at.min(due))),
@@ -465,7 +416,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             .menu_events(driver.as_mut().map(|driver| driver.ui()));
         drop(driver);
         if quit {
-            self.windows.clear();
+            self.close(|_| true);
         }
         self.process_window_commands(event_loop, None);
     }
@@ -485,31 +436,21 @@ impl ApplicationHandler<UserEvent> for Runner {
         let _event = trace_span!("event", ?event).entered();
         state.access.process_event(&state.window, &event);
         match event {
-            WindowEvent::CloseRequested => {
-                #[cfg(devtools)]
-                if let Some(devtools) = &mut self.devtools {
-                    devtools.closed(state.driver.borrow().window());
-                }
-                state.close(&mut self.closing);
-                self.windows.retain(|state| state.window.id() != id);
-            }
+            WindowEvent::CloseRequested => self.close(|state| state.window.id() == id),
             WindowEvent::RedrawRequested => {
                 if !state.known_interval {
                     state.refresh_interval();
                 }
-                if !state.occluded {
+                if state.driver.borrow().visible() {
                     state.step();
-                }
-                if state.driver.borrow().finished() {
-                    self.windows.clear();
                 }
             }
             event => {
                 #[cfg(devtools)]
-                let taken = self.devtools.as_mut().is_some_and(|devtools| {
-                    let window = state.driver.borrow().window();
-                    devtools.input(window, &event, state.modifiers)
-                });
+                let taken = self
+                    .devtools
+                    .as_mut()
+                    .is_some_and(|devtools| devtools.input(state.id, &event, state.modifiers));
                 #[cfg(not(devtools))]
                 let taken = false;
                 if !taken {
@@ -532,28 +473,21 @@ impl ApplicationHandler<UserEvent> for Runner {
 }
 
 struct WindowState {
+    id: LinkWindow,
     window: Arc<Window>,
     text_scale: f64,
     driver: Rc<RefCell<Driver>>,
     tracked: Tracked,
     input: <Current as WinitPlatform>::Input,
     access: Adapter,
-    occluded: bool,
     known_interval: bool,
     wheel: Wheel,
-    touch: PrimaryTouch,
     modifiers: Modifiers,
     delay: Option<Duration>,
     frames: Receiver<Handed>,
 }
 
 impl WindowState {
-    fn close(&self, closing: &mut Vec<(LinkWindow, Arc<Window>)>) {
-        let driver = self.driver.borrow();
-        driver.close();
-        closing.push((driver.window(), self.window.clone()));
-    }
-
     fn event(&mut self, event: WindowEvent) {
         match event {
             WindowEvent::Resized(size) => self.resize(size, self.window.scale_factor()),
@@ -577,12 +511,7 @@ impl WindowState {
         let ui = driver.ui();
         match event {
             WindowEvent::ThemeChanged(theme) => ui.set_appearance(appearance(Some(theme))),
-            WindowEvent::Focused(focused) => {
-                if focused {
-                    refresh_on_focus(ui);
-                }
-                ui.set_focused(focused);
-            }
+            WindowEvent::Focused(focused) => driver.focus(focused),
             WindowEvent::HoveredFile(path) => {
                 drag(&self.window, ui, FileDropPhase::Hover, path);
             }
@@ -611,10 +540,8 @@ impl WindowState {
                 ..
             } => ui.pointer_up(pointer_button(button)),
             WindowEvent::Touch(touch) if Current::MOBILE => {
-                if let Some(phase) = self.touch.input(touch.id, touch_phase(touch.phase)) {
-                    let position = logical_point(touch.location, ui.scale());
-                    ui.touch(phase, position);
-                }
+                let position = logical_point(touch.location, ui.scale());
+                driver.touch(touch.id, touch_phase(touch.phase), position);
             }
             WindowEvent::ModifiersChanged(changed) => {
                 self.modifiers = modifiers(changed.state());
@@ -625,11 +552,9 @@ impl WindowState {
             }
             WindowEvent::Ime(Ime::Commit(text)) => ui.ime(ImeEvent::Commit(text)),
             WindowEvent::Occluded(occluded) => {
-                self.occluded = occluded;
-                ui.set_visible(!occluded);
-                driver.configure(|config| config.visible = !occluded);
+                driver.show(!occluded);
                 if occluded && Current::MOBILE {
-                    driver.trim();
+                    driver.tell(Message::Trim);
                 }
                 if !occluded {
                     self.window.request_redraw();
@@ -699,15 +624,16 @@ impl WindowState {
         let driver = self.driver.borrow();
         let mut applied = false;
         for (size, apply) in self.frames.try_iter() {
-            let outcome = if driver.superseded(size) {
+            let superseded = driver.credit.due() || size != driver.pixels;
+            let outcome = if superseded {
                 drop(apply);
                 "dropped"
             } else {
                 apply(in_transaction);
                 timing
             };
-            trace!(target: "rouge::resize", window = ?driver.window(), ?size, outcome, "geometry frame");
-            driver.applied();
+            trace!(target: "rouge::resize", window = ?self.id, ?size, outcome, "geometry frame");
+            driver.tell(Message::Applied);
             applied = true;
         }
         applied
@@ -721,19 +647,14 @@ impl WindowState {
 
     fn assist(&mut self, request: AccessEvent) {
         let mut driver = self.driver.borrow_mut();
-        let ui = driver.ui();
-        match request {
-            AccessEvent::InitialTreeRequested => {
-                self.access.update_if_active(|| ui.accessibility_tree());
-            }
-            AccessEvent::ActionRequested(request) => {
-                ui.accessibility_action(request);
-            }
-            AccessEvent::AccessibilityDeactivated => ui.stop_accessibility(),
-        }
-        let update = self.occluded.then(|| driver.refresh()).flatten();
-        drop(driver);
-        self.publish(update);
+        let request = match request {
+            AccessEvent::InitialTreeRequested => Assist::Tree,
+            AccessEvent::ActionRequested(request) => Assist::Action(request),
+            AccessEvent::AccessibilityDeactivated => return driver.ui().stop_accessibility(),
+        };
+        driver.assist(request, &mut |update| {
+            self.access.update_if_active(|| update);
+        });
     }
 
     fn sync_environment(&mut self) {
@@ -804,10 +725,7 @@ fn deliver(
         closing.retain(|(window, _)| *window != id);
         return false;
     }
-    let Some(state) = windows
-        .iter_mut()
-        .find(|state| state.driver.borrow().window() == id)
-    else {
+    let Some(state) = windows.iter_mut().find(|state| state.id == id) else {
         return false;
     };
     let handed = matches!(

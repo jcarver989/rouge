@@ -36,7 +36,6 @@ pub(crate) struct Ios;
 impl Platform for Ios {
     type Options = Options;
 
-    const MOBILE: bool = true;
     const MENU_BAR: bool = false;
 
     fn run(app: App, _options: Self::Options) -> Result<(), AppError> {
@@ -56,21 +55,34 @@ impl Platform for Ios {
 
 #[cfg(feature = "open-url")]
 #[allow(unsafe_code)]
-pub(crate) fn open_url_with_result(url: &str, completion: impl Fn(bool) + 'static) -> Result<(), IoError> {
+pub(crate) fn open_url_with_result(
+    url: &str,
+    completion: impl Fn(bool) + 'static,
+) -> Result<(), IoError> {
     use block2::RcBlock;
     use objc2::runtime::Bool;
     use objc2_foundation::{NSDictionary, NSURL};
     use objc2_ui_kit::UIApplication;
 
-    let main = MainThreadMarker::new().ok_or_else(|| IoError::other("open URLs on the main thread"))?;
-    let url = NSURL::URLWithString(&NSString::from_str(url)).ok_or_else(|| IoError::other("invalid URL"))?;
+    let main =
+        MainThreadMarker::new().ok_or_else(|| IoError::other("open URLs on the main thread"))?;
+    let url = NSURL::URLWithString(&NSString::from_str(url))
+        .ok_or_else(|| IoError::other("invalid URL"))?;
     let done = RcBlock::new(move |opened: Bool| completion(opened.as_bool()));
-    unsafe { UIApplication::sharedApplication(main).openURL_options_completionHandler(&url, &NSDictionary::new(), Some(&done)); }
+    unsafe {
+        UIApplication::sharedApplication(main).openURL_options_completionHandler(
+            &url,
+            &NSDictionary::new(),
+            Some(&done),
+        );
+    }
     Ok(())
 }
 
 impl WinitPlatform for Ios {
     type Input = text_input::TextInput;
+
+    const MOBILE: bool = true;
 
     fn presenter(
         surface: &Surface<'static>,
