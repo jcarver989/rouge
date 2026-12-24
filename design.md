@@ -316,6 +316,18 @@ fn count_label(count: Signal<i32>) -> impl View {
 }
 ```
 
+A widget that callers configure is a struct. On a struct with named fields, `#[component]` writes the builder and leaves only `impl View`: a constructor and tag named after the struct in snake case, a setter for each field that is not required, and a `DelegateStyle` impl for its `StyleDelta`. A field with no attribute is a constructor argument, an `Option` starts empty, and `#[prop(default)]`, `#[prop(flag)]` and `#[prop(manual)]` give the others a starting value (`manual` leaves the setter to you). Setters convert by field type, as listed in the `rouge-macros` README. Write a constructor by hand only when it computes something from its arguments:
+
+```rust
+#[component]
+pub struct CountBadge {
+    count: Prop<usize>,
+    #[prop(flag)]
+    quiet: bool,
+    style: StyleDelta,
+}
+```
+
 ### 5.3 Styling, Variants, Theme, and Presentation
 
 All style methods live on `Styled` and lower to `Declaration`s, except an element's name: `test_id` and `access_label` are on `Styled` too but are kept beside the declarations rather than among them. Wrapper views implement `DelegateStyle` to forward the full styling API, names included, without boilerplate:

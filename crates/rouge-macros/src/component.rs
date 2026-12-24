@@ -1,10 +1,11 @@
+use crate::builder;
 use crate::view::{Children, Convert, Fallback, Param};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::punctuated::Punctuated;
 use syn::{
-    FnArg, GenericParam, Generics, Ident, ItemFn, Pat, PathArguments, Token, Type, TypeParamBound,
-    Visibility, WherePredicate,
+    FnArg, GenericParam, Generics, Ident, Item, ItemFn, Pat, PathArguments, Token, Type,
+    TypeParamBound, Visibility, WherePredicate,
 };
 
 pub(crate) fn component(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
@@ -14,7 +15,17 @@ pub(crate) fn component(args: TokenStream, item: TokenStream) -> syn::Result<Tok
             "`#[component]` takes no arguments",
         ));
     }
-    let mut function: ItemFn = syn::parse2(item)?;
+    match syn::parse2(item)? {
+        Item::Fn(item) => function(item),
+        Item::Struct(item) => builder::builder(item),
+        item => Err(syn::Error::new_spanned(
+            item,
+            "a component is a free function or a struct with named fields",
+        )),
+    }
+}
+
+pub(crate) fn function(mut function: ItemFn) -> syn::Result<TokenStream> {
     let name = function.sig.ident.clone();
     let mut params = Vec::new();
     let mut children = Children::None;

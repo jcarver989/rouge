@@ -18,6 +18,17 @@ JSX-style markup that expands directly to component function calls and builder c
 ### `#[component]`
 Turns a free function into a `view!`-callable component tag while keeping it callable as a normal Rust function. Supports `#[prop(into)]`, `#[prop(reactive)]`, `#[prop(default)]`, `#[prop(optional)]` (inferred for `Option<T>`), and a special `children` parameter (view, lazy closure, or value).
 
+On a struct with named fields it writes the builder, so only `impl View` is left to you. `struct CountBadge` gets a `count_badge(...)` constructor and tag, plus a setter for each field that is not required:
+
+- **Required**: a field with no attribute is a constructor argument, in declaration order.
+- **Optional**: an `Option<T>` field starts as `None`, and its setter takes a `T`.
+- **`#[prop(default)]`** or **`#[prop(default = value)]`**: the field starts at that value and gets a setter.
+- **`#[prop(flag)]`**: a `bool` that starts `false`, whose setter takes no argument.
+- **`#[prop(manual)]`** or **`#[prop(manual = value)]`**: the field starts at that value, and you write its setter.
+- **`StyleDelta`**: starts empty and receives every `Styled` method through `DelegateStyle`.
+
+Setters convert by field type: `String` and `Callback` take `impl Into`, `Prop<T>` takes `impl IntoProp<T>`, and `AnyView` takes `impl View`. `Rc<dyn Fn(...) -> T>` and `Box<dyn Fn(...) -> T>` take the bare closure, which may return any `View` where the field returns an `AnyView`. A type alias hides these types from the macro, so spell them out. A setter keeps its field's doc comment.
+
 ### `#[rouge::test]`
 Marks a synchronous `#[test]` function and initializes a thread-local `rouge_reactive::Runtime` for the duration of the test body.
 

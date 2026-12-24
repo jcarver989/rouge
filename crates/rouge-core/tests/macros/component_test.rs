@@ -1,8 +1,12 @@
 use crate::common::row_widths;
 use rouge_core::testing::{TestResult, TestUi};
-use rouge_core::{Color, Div, IntoProp, Prop, Styled, View, component, div, text, view};
-use rouge_reactive::signal;
+use rouge_core::{
+    AnyView, BuildCx, Color, Div, IntoProp, Prop, Size, StyleDelta, Styled, View, component, div,
+    text, view,
+};
+use rouge_reactive::{Callback, signal};
 use std::panic::Location;
+use std::rc::Rc;
 
 #[rouge_core::test]
 fn attributes_matching_parameters_become_arguments_in_declaration_order() -> TestResult {
@@ -170,6 +174,70 @@ fn components_see_their_call_site_as_the_caller() {
     assert_eq!(located().line(), line!());
 }
 
+#[rouge_core::test]
+fn a_struct_component_builds_from_its_required_fields_alone() {
+    let mut ui = TestUi::new(|| view! { <row><gauge name="plain" level=10.0/></row> });
+    assert_eq!(row_widths(&mut ui), [10.0]);
+    assert_eq!(ui.bounds_of("plain").map(|b| b.size.height), Some(10.0));
+}
+
+#[rouge_core::test]
+fn a_struct_component_has_a_setter_for_each_field_that_is_not_required() -> TestResult {
+    let (level, clicks) = (signal(10.0), signal(0));
+    let mut ui = TestUi::new(|| {
+        gauge("full".to_owned(), level)
+            .scale(2.0)
+            .thickness(15.0)
+            .doubled()
+            .note("noted")
+            .leading(div().size(5.0).test_id("leading"))
+            .on_click(move || clicks.update(|count| *count += 1))
+    });
+    assert_eq!(ui.rect_of("full")?.size, Size::new(40.0, 15.0));
+    assert!(ui.bounds_of("noted").is_some());
+    assert!(ui.bounds_of("leading").is_some());
+    level.set(20.0);
+    ui.update();
+    assert_eq!(ui.rect_of("full")?.size.width, 80.0, "a prop stays live");
+    ui.click_on("full")?;
+    assert_eq!(clicks.get(), 1);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_struct_component_forwards_styles_and_keeps_handwritten_setters() -> TestResult {
+    let mut ui = TestUi::new(|| {
+        view! {
+            <row>
+                <gauge name="styled" level=10.0 doubled at_most=15.0 ml=5.0/>
+            </row>
+        }
+    });
+    let styled = ui.rect_of("styled")?;
+    assert_eq!((styled.origin.x, styled.size.width), (5.0, 15.0));
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_struct_component_may_be_generic() {
+    let mut ui = TestUi::new(|| view! { <row><measured side={|| 12.0} doubled/></row> });
+    assert_eq!(row_widths(&mut ui), [24.0]);
+}
+
+#[rouge_core::test]
+fn a_struct_component_boxes_the_closures_it_is_given() {
+    let mut ui = TestUi::new(|| {
+        view! {
+            <repeated times=2 grow={|side| side * 2.0} let:index>
+                <bar width={(index + 1) as f32 * 10.0} height=10.0/>
+            </repeated>
+        }
+        .footer(|| bar(7.0, 10.0))
+    });
+    assert_eq!(row_widths(&mut ui), [10.0, 20.0, 7.0]);
+    assert_eq!(ui.bounds_of("grown").map(|b| b.size.height), Some(20.0));
+}
+
 mod parts {
     use rouge_core::{Div, Styled, component, div};
 
@@ -238,4 +306,82 @@ fn tinted(#[prop(reactive)] shade: Option<Prop<Color>>) -> Div {
 #[component]
 fn owned(#[prop(into)] children: String) -> Div {
     div().test_id(children)
+}
+
+#[component]
+struct Gauge {
+    name: String,
+    level: Prop<f32>,
+    #[prop(default = Prop::Static(1.0))]
+    scale: Prop<f32>,
+    #[prop(default = 10.0)]
+    thickness: f32,
+    #[prop(flag)]
+    doubled: bool,
+    #[prop(manual = f32::MAX)]
+    limit: f32,
+    note: Option<String>,
+    leading: Option<AnyView>,
+    #[prop(default)]
+    on_click: Callback,
+    style: StyleDelta,
+}
+
+impl Gauge {
+    fn at_most(mut self, limit: f32) -> Self {
+        self.limit = limit.max(0.0);
+        self
+    }
+}
+
+impl View for Gauge {
+    fn build(self, cx: &mut BuildCx<'_>) {
+        let (level, scale, limit, on_click) = (self.level, self.scale, self.limit, self.on_click);
+        let factor = if self.doubled { 2.0 } else { 1.0 };
+        let root = div()
+            .flex_none()
+            .test_id(self.name)
+            .w(move || (level.get() * scale.get() * factor).min(limit))
+            .h(self.thickness)
+            .on_click(move |_| on_click.call())
+            .child(self.note.map(|note| div().test_id(note)))
+            .child(self.leading);
+        self.style.apply(root).build(cx);
+    }
+}
+
+#[component]
+struct Measured<T: Fn() -> f32 + 'static> {
+    side: T,
+    #[prop(flag)]
+    doubled: bool,
+}
+
+impl<T: Fn() -> f32 + 'static> View for Measured<T> {
+    fn build(self, cx: &mut BuildCx<'_>) {
+        let side = (self.side)() * if self.doubled { 2.0 } else { 1.0 };
+        bar(side, 10.0).build(cx);
+    }
+}
+
+#[component]
+struct Repeated {
+    times: usize,
+    children: Rc<dyn Fn(usize) -> AnyView>,
+    #[prop(default = Rc::new(|side| side))]
+    grow: Rc<dyn Fn(f32) -> f32>,
+    footer: Option<Box<dyn FnOnce() -> AnyView>>,
+}
+
+impl View for Repeated {
+    fn build(self, cx: &mut BuildCx<'_>) {
+        let height = (self.grow)(10.0);
+        div()
+            .flex()
+            .test_id("grown")
+            .h(height)
+            .children((0..self.times).map(|index| (self.children)(index)))
+            .child(self.footer.map(|footer| footer()))
+            .build(cx);
+    }
 }
