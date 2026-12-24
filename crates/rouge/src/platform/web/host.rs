@@ -595,6 +595,8 @@ impl Host {
     }
 
     fn place_input(&self, input: Option<(TextInput, InputKind)>, focus: bool) {
+        let autofocus = !self.editable.get()
+            && matches!(input, Some((TextInput::On { .. }, InputKind::Pointer)));
         if let Some((input, input_kind)) = input {
             self.editable.set(matches!(input, TextInput::On { .. }));
             if let TextInput::On { area } = input {
@@ -621,7 +623,11 @@ impl Host {
             (&self.input, &self.canvas)
         };
         let active = self.document.active_element();
-        if focus || active.is_some_and(|active| &active == from.as_ref()) {
+        if focus
+            || active.is_some_and(|active| {
+                &active == from.as_ref() || (autofocus && active.tag_name() == "BODY")
+            })
+        {
             let _ = to.focus();
         }
     }

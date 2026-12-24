@@ -8,10 +8,10 @@ use rouge::reactive::{effect, signal, sleep, spawn};
 use rouge::{App, WindowOptions};
 use std::time::Duration;
 use support::{click, container, document, drawn, next_frame, tap, until};
-use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
-use web_sys::{ClipboardEvent, ClipboardEventInit, DataTransfer};
+use web_sys::{ClipboardEvent, ClipboardEventInit, DataTransfer, HtmlElement};
 
 wasm_bindgen_test_configure!(run_in_browser);
 
@@ -95,6 +95,39 @@ async fn the_input_kind_follows_the_pointer_that_was_last_used() -> Result<(), J
     until("the touch", || document.title() == "input Touch").await?;
     click(&canvas)?;
     until("the mouse", || document.title() == "input Pointer").await
+}
+
+#[wasm_bindgen_test]
+async fn autofocus_moves_dom_focus_from_the_body_but_not_another_control() -> Result<(), JsValue> {
+    let document = document()?;
+    let button = document
+        .create_element("button")?
+        .dyn_into::<HtmlElement>()?;
+    document.body().ok_or("no body")?.append_child(&button)?;
+    for keep_focus in [false, true] {
+        button.focus()?;
+        if !keep_focus {
+            button.blur()?;
+        }
+        let container = container(&document, "autofocus-host")?;
+        let _mounted = App::new()
+            .window(WindowOptions::default().canvas("autofocus-host"), || {
+                editable(signal(String::new())).autofocus().size_full()
+            })
+            .mount()
+            .await
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        next_frame().await?;
+        let active = document.active_element().ok_or("no active element")?;
+        if keep_focus {
+            assert_eq!(active.dyn_into::<HtmlElement>()?, button);
+        } else {
+            assert_eq!(active.tag_name(), "TEXTAREA");
+        }
+        container.remove();
+    }
+    button.remove();
+    Ok(())
 }
 
 #[wasm_bindgen_test]
