@@ -5,54 +5,26 @@ use crate::tokens::{Radius, Space};
 use crate::typography::UiStyles;
 use crate::util::TestId;
 use rouge_core::access::Role as AccessRole;
-use rouge_core::{
-    Apply, BuildCx, DelegateStyle, StyleDelta, Styled, View, component, div, pct, text, view,
-};
+use rouge_core::{Apply, BuildCx, StyleDelta, Styled, View, component, div, pct, text, view};
 use rouge_reactive::Signal;
 use rouge_theme::ButtonVariant;
 use std::rc::Rc;
 
+#[component]
 pub struct Alert {
     open: Signal<bool>,
     title: String,
     message: Option<String>,
+    #[prop(manual)]
     actions: Vec<RowAction>,
     cancel: Option<String>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn alert(open: Signal<bool>, #[prop(into)] title: String) -> Alert {
-    Alert {
-        open,
-        title,
-        message: None,
-        actions: Vec::new(),
-        cancel: None,
-        style: StyleDelta::default(),
-    }
-}
-
 impl Alert {
-    pub fn message(mut self, message: impl Into<String>) -> Self {
-        self.message = Some(message.into());
-        self
-    }
-
     pub fn action(mut self, action: RowAction) -> Self {
         self.actions.push(action);
         self
-    }
-
-    pub fn cancel(mut self, cancel: impl Into<String>) -> Self {
-        self.cancel = Some(cancel.into());
-        self
-    }
-}
-
-impl DelegateStyle for Alert {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 

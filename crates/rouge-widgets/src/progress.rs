@@ -1,37 +1,18 @@
 use crate::tokens::{ICON_SIZE, ICON_SIZE_LARGE, MotionScale, RAIL_WIDTH, Radius};
 use rouge_core::access::Role as AccessRole;
 use rouge_core::{
-    BuildCx, DelegateStyle, Div, Ease, Fill, IntoProp, Keyframes, Path, Point, Prop, StyleDelta,
-    Styled, View, auto, canvas, component, div, pct, view,
+    BuildCx, Div, Ease, Fill, IntoProp, Keyframes, Path, Point, Prop, StyleDelta, Styled, View,
+    auto, canvas, component, div, pct, view,
 };
 use rouge_core::{Ground, Ink};
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::rc::Rc;
 
+#[component]
 pub struct Separator {
+    #[prop(flag)]
     vertical: bool,
     style: StyleDelta,
-}
-
-#[component]
-pub fn separator() -> Separator {
-    Separator {
-        vertical: false,
-        style: StyleDelta::default(),
-    }
-}
-
-impl Separator {
-    pub fn vertical(mut self) -> Self {
-        self.vertical = true;
-        self
-    }
-}
-
-impl DelegateStyle for Separator {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for Separator {
@@ -115,30 +96,11 @@ const RIPPLE_START: f32 = 0.12;
 const RIPPLE_SHOWN: f32 = 0.18;
 const RIPPLE_HALFWAY: f32 = 0.5;
 
+#[component]
 pub struct Spinner {
+    #[prop(default = Prop::Static(Ink::Accent))]
     color: Prop<Ink>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn spinner() -> Spinner {
-    Spinner {
-        color: Prop::Static(Ink::Accent),
-        style: StyleDelta::default(),
-    }
-}
-
-impl Spinner {
-    pub fn color<T>(mut self, color: impl IntoProp<Ink, T>) -> Self {
-        self.color = color.into_prop();
-        self
-    }
-}
-
-impl DelegateStyle for Spinner {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for Spinner {

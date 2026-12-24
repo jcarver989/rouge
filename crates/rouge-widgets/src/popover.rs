@@ -439,39 +439,15 @@ impl View for Tooltip {
     }
 }
 
+#[component]
 pub struct HoverCard {
     open: Box<dyn Fn() -> bool>,
     anchor: Prop<Rect>,
-    content: Rc<dyn Fn() -> AnyView>,
+    children: Rc<dyn Fn() -> AnyView>,
+    #[prop(default)]
     placement: Placement,
+    #[prop(default)]
     material: Material,
-}
-
-#[component]
-pub fn hover_card<T: View, U>(
-    open: impl Fn() -> bool + 'static,
-    anchor: impl IntoProp<Rect, U>,
-    children: impl Fn() -> T + 'static,
-) -> HoverCard {
-    HoverCard {
-        open: Box::new(open),
-        anchor: anchor.into_prop(),
-        content: Rc::new(move || children().into_any()),
-        placement: Placement::default(),
-        material: Material::default(),
-    }
-}
-
-impl HoverCard {
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
-    }
-
-    pub fn material(mut self, material: Material) -> Self {
-        self.material = material;
-        self
-    }
 }
 
 impl View for HoverCard {
@@ -479,7 +455,7 @@ impl View for HoverCard {
         let HoverCard {
             open,
             anchor,
-            content,
+            children,
             placement,
             material,
         } = self;
@@ -488,7 +464,7 @@ impl View for HoverCard {
             scroll()
                 .material(material)
                 .on_pointer_down(PointerEvent::stop_propagation)
-                .child(content())
+                .child(children())
         };
         overlay.hover(open, panel).build(cx);
     }

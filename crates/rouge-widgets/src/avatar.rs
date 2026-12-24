@@ -109,58 +109,22 @@ impl AvatarSize {
     }
 }
 
+#[component]
 pub struct Avatar {
     name: String,
-    image: Option<Prop<Option<ImageSource>>>,
+    picture: Option<Prop<Option<ImageSource>>>,
     identity: Option<String>,
     presence: Option<Prop<Presence>>,
-    size: AvatarSize,
+    #[prop(default)]
+    avatar_size: AvatarSize,
+    #[prop(manual)]
     covered: bool,
     style: StyleDelta,
-}
-
-#[component]
-pub fn avatar(#[prop(into)] name: String) -> Avatar {
-    Avatar {
-        name,
-        image: None,
-        identity: None,
-        presence: None,
-        size: AvatarSize::default(),
-        covered: false,
-        style: StyleDelta::default(),
-    }
 }
 
 impl Avatar {
     pub fn image<T>(self, source: impl IntoProp<ImageSource, T>) -> Self {
         self.picture(source.into_prop().map(Some))
-    }
-
-    pub fn picture<T>(mut self, source: impl IntoProp<Option<ImageSource>, T>) -> Self {
-        self.image = Some(source.into_prop());
-        self
-    }
-
-    pub fn avatar_size(mut self, size: AvatarSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn identity(mut self, id: impl Into<String>) -> Self {
-        self.identity = Some(id.into());
-        self
-    }
-
-    pub fn presence<T>(mut self, presence: impl IntoProp<Presence, T>) -> Self {
-        self.presence = Some(presence.into_prop());
-        self
-    }
-}
-
-impl DelegateStyle for Avatar {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
@@ -171,8 +135,8 @@ impl View for Avatar {
             Some(id) => identity_color(id),
             None => theme.color(Role::AccentInk),
         };
-        let size = self.size;
-        let face = match self.image {
+        let size = self.avatar_size;
+        let face = match self.picture {
             Some(source) => {
                 let name = self.name.clone();
                 switch(
@@ -322,7 +286,7 @@ impl View for AvatarGroup {
         let hidden = self.avatars.len().saturating_sub(self.max);
         let size = self
             .size
-            .or_else(|| self.avatars.first().map(|first| first.size))
+            .or_else(|| self.avatars.first().map(|first| first.avatar_size))
             .unwrap_or_default();
         let overflow_id = self.style.test_id.part("overflow");
         let overflow = (hidden > 0).then(|| {
@@ -345,7 +309,7 @@ impl View for AvatarGroup {
                 .take(self.max)
                 .enumerate()
                 .map(move |(index, mut avatar)| {
-                    avatar.size = size;
+                    avatar.avatar_size = size;
                     avatar.covered = index < last;
                     if index > 0 {
                         avatar.ml(-size.overlap())

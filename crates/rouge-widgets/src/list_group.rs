@@ -4,36 +4,15 @@ use crate::tokens::{Radius, Space, TINT_ALPHA};
 use crate::typography::UiStyles;
 use crate::util::Slotted;
 use rouge_core::{
-    AnyView, BuildCx, DelegateStyle, Div, Ground, Ink, StyleDelta, Styled, Theme, View, component,
-    div, text, view,
+    AnyView, BuildCx, Div, Ground, Ink, StyleDelta, Styled, Theme, View, component, div, text, view,
 };
 
+#[component]
 pub struct ListGroup {
     title: Option<String>,
+    #[prop(manual)]
     children: Vec<AnyView>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn list_group() -> ListGroup {
-    ListGroup {
-        title: None,
-        children: Vec::new(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl ListGroup {
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-}
-
-impl DelegateStyle for ListGroup {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl Slotted for ListGroup {
