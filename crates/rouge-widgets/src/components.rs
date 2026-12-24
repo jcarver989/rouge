@@ -526,51 +526,19 @@ impl CheckModel for Signal<CheckState> {
     }
 }
 
-pub struct Checkbox<T> {
-    model: T,
+#[component]
+pub struct Checkbox<T: CheckModel> {
+    checked: T,
     mark_color: Option<Color>,
     tooltip: Option<String>,
+    #[prop(default)]
     disabled: Prop<bool>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn checkbox<T: CheckModel>(checked: T) -> Checkbox<T> {
-    Checkbox {
-        model: checked,
-        mark_color: None,
-        tooltip: None,
-        disabled: Prop::Static(false),
-        style: StyleDelta::default(),
-    }
-}
-
-impl<T> Checkbox<T> {
-    pub fn mark_color(mut self, color: Color) -> Self {
-        self.mark_color = Some(color);
-        self
-    }
-
-    pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
-
-    pub fn disabled<U>(mut self, disabled: impl IntoProp<bool, U>) -> Self {
-        self.disabled = disabled.into_prop();
-        self
-    }
-}
-
-impl<T> DelegateStyle for Checkbox<T> {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
-}
-
 impl<T: CheckModel> View for Checkbox<T> {
     fn build(self, cx: &mut BuildCx<'_>) {
-        let (model, mark_color) = (self.model, self.mark_color);
+        let (model, mark_color) = (self.checked, self.mark_color);
         let mark = canvas(move |painter| {
             let size = painter.size();
             let at = |x: f32, y: f32| (size.width * x, size.height * y);
@@ -639,23 +607,15 @@ const MARK_SCALE: f32 = 0.5;
 #[derive(Clone, Copy)]
 struct SegmentIndicator(Spot, Ground);
 
+#[component]
 pub struct SegmentedControl {
+    #[prop(manual = StyleDelta::default().rounded(tokens::Radius::Inner).bg(Ground::Accent))]
     indicator: StyleDelta,
+    #[prop(manual = Ground::Accent)]
     ground: Ground,
+    #[prop(manual)]
     children: Vec<AnyView>,
     style: StyleDelta,
-}
-
-#[component]
-pub fn segmented_control() -> SegmentedControl {
-    SegmentedControl {
-        indicator: StyleDelta::default()
-            .rounded(tokens::Radius::Inner)
-            .bg(Ground::Accent),
-        ground: Ground::Accent,
-        children: Vec::new(),
-        style: StyleDelta::default(),
-    }
 }
 
 pub(crate) fn scope_bar(
@@ -695,12 +655,6 @@ impl Slotted for SegmentedControl {
     }
 }
 
-impl DelegateStyle for SegmentedControl {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
-}
-
 impl View for SegmentedControl {
     fn build(self, cx: &mut BuildCx<'_>) {
         let spot = Spot::new();
@@ -721,74 +675,21 @@ impl View for SegmentedControl {
     }
 }
 
+#[component]
 pub struct Segment {
     label: String,
     icon: Option<IconName>,
     detail: Option<Prop<String>>,
+    #[prop(flag)]
     labelled: bool,
     badge: Option<AnyView>,
+    #[prop(default)]
     selected: Prop<bool>,
+    #[prop(default)]
     disabled: Prop<bool>,
+    #[prop(default)]
     on_click: Callback,
     style: StyleDelta,
-}
-
-#[component]
-pub fn segment(#[prop(into)] label: String) -> Segment {
-    Segment {
-        label,
-        icon: None,
-        detail: None,
-        labelled: false,
-        badge: None,
-        selected: Prop::Static(false),
-        disabled: Prop::Static(false),
-        on_click: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl Segment {
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn detail<T>(mut self, detail: impl IntoProp<String, T>) -> Self {
-        self.detail = Some(detail.into_prop());
-        self
-    }
-
-    pub fn labelled(mut self) -> Self {
-        self.labelled = true;
-        self
-    }
-
-    pub fn badge(mut self, badge: impl View) -> Self {
-        self.badge = Some(badge.into_any());
-        self
-    }
-
-    pub fn selected<T>(mut self, selected: impl IntoProp<bool, T>) -> Self {
-        self.selected = selected.into_prop();
-        self
-    }
-
-    pub fn disabled<T>(mut self, disabled: impl IntoProp<bool, T>) -> Self {
-        self.disabled = disabled.into_prop();
-        self
-    }
-
-    pub fn on_click(mut self, on_click: impl Into<Callback>) -> Self {
-        self.on_click = on_click.into();
-        self
-    }
-}
-
-impl DelegateStyle for Segment {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for Segment {
@@ -868,36 +769,18 @@ impl View for Segment {
 
 const SEGMENT_TOUCH: f32 = 36.0;
 
+#[component]
 pub struct Disclosure {
     expanded: Prop<bool>,
+    #[prop(default)]
     on_toggle: Callback,
     body: Option<Rc<dyn Fn() -> AnyView>>,
+    #[prop(manual)]
     children: Vec<AnyView>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn disclosure<T>(expanded: impl IntoProp<bool, T>) -> Disclosure {
-    Disclosure {
-        expanded: expanded.into_prop(),
-        on_toggle: Callback::default(),
-        body: None,
-        children: Vec::new(),
-        style: StyleDelta::default(),
-    }
-}
-
 impl Disclosure {
-    pub fn on_toggle(mut self, on_toggle: impl Into<Callback>) -> Self {
-        self.on_toggle = on_toggle.into();
-        self
-    }
-
-    pub fn body<T: View>(mut self, body: impl Fn() -> T + 'static) -> Self {
-        self.body = Some(Rc::new(move || body().into_any()));
-        self
-    }
-
     pub fn accordion<T: Clone + PartialEq + 'static>(
         mut self,
         open: Signal<Option<T>>,
@@ -921,12 +804,6 @@ impl Disclosure {
 impl Slotted for Disclosure {
     fn slots(&mut self) -> &mut Vec<AnyView> {
         &mut self.children
-    }
-}
-
-impl DelegateStyle for Disclosure {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
@@ -983,74 +860,20 @@ pub fn muted_text(#[prop(into)] children: String) -> Text {
     text(children).small().muted()
 }
 
+#[component]
 pub struct SectionHeader {
     title: String,
+    #[prop(default = Prop::Static(true))]
     expanded: Prop<bool>,
     detail: Option<String>,
     icon: Option<IconName>,
     badge: Option<AnyView>,
     action: Option<AnyView>,
+    #[prop(flag)]
     actions_always_visible: bool,
+    #[prop(default)]
     on_toggle: Callback,
     style: StyleDelta,
-}
-
-#[component]
-pub fn section_header(#[prop(into)] title: String) -> SectionHeader {
-    SectionHeader {
-        title,
-        expanded: Prop::Static(true),
-        detail: None,
-        icon: None,
-        badge: None,
-        action: None,
-        actions_always_visible: false,
-        on_toggle: Callback::default(),
-        style: StyleDelta::default(),
-    }
-}
-
-impl SectionHeader {
-    pub fn expanded<T>(mut self, expanded: impl IntoProp<bool, T>) -> Self {
-        self.expanded = expanded.into_prop();
-        self
-    }
-
-    pub fn detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
-        self
-    }
-
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn badge(mut self, badge: impl View) -> Self {
-        self.badge = Some(badge.into_any());
-        self
-    }
-
-    pub fn action(mut self, action: impl View) -> Self {
-        self.action = Some(action.into_any());
-        self
-    }
-
-    pub fn actions_always_visible(mut self) -> Self {
-        self.actions_always_visible = true;
-        self
-    }
-
-    pub fn on_toggle(mut self, on_toggle: impl Into<Callback>) -> Self {
-        self.on_toggle = on_toggle.into();
-        self
-    }
-}
-
-impl DelegateStyle for SectionHeader {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
-    }
 }
 
 impl View for SectionHeader {
@@ -1219,85 +1042,35 @@ pub fn quick_list() -> Div {
     .provide(spot)
 }
 
+#[component]
 pub struct ListRow {
+    #[prop(default)]
     depth: usize,
+    #[prop(default = Prop::Static(SelectionState::None))]
     selection: Prop<SelectionState>,
+    #[prop(default)]
     on_click: Callback,
+    #[prop(manual)]
     actions: Vec<RowAction>,
-    leading: Option<AnyView>,
+    media: Option<AnyView>,
     detail: Option<String>,
     trailing: Option<AnyView>,
+    #[prop(flag)]
     chevron: bool,
     role: Option<AccessRole>,
-    focus: FocusPolicy,
+    #[prop(default = FocusPolicy::Tab)]
+    focus_policy: FocusPolicy,
     style: StyleDelta,
+    #[prop(manual)]
     children: Vec<AnyView>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Grouped;
 
-#[component]
-pub fn list_row() -> ListRow {
-    ListRow {
-        depth: 0,
-        selection: Prop::Static(SelectionState::None),
-        on_click: Callback::default(),
-        actions: Vec::new(),
-        leading: None,
-        detail: None,
-        trailing: None,
-        chevron: false,
-        role: None,
-        focus: FocusPolicy::Tab,
-        style: StyleDelta::default(),
-        children: Vec::new(),
-    }
-}
-
 impl ListRow {
-    pub fn role(mut self, role: AccessRole) -> Self {
-        self.role = Some(role);
-        self
-    }
-
-    pub fn focus_policy(mut self, focus: FocusPolicy) -> Self {
-        self.focus = focus;
-        self
-    }
-
     pub fn action(mut self, action: RowAction) -> Self {
         self.actions.push(action);
-        self
-    }
-
-    pub fn trailing(mut self, trailing: impl View) -> Self {
-        self.trailing = Some(trailing.into_any());
-        self
-    }
-
-    pub fn depth(mut self, depth: usize) -> Self {
-        self.depth = depth;
-        self
-    }
-
-    pub fn selection<T>(mut self, selection: impl IntoProp<SelectionState, T>) -> Self {
-        self.selection = selection.into_prop();
-        self
-    }
-
-    pub fn on_click(mut self, on_click: impl Into<Callback>) -> Self {
-        self.on_click = on_click.into();
-        self
-    }
-
-    pub fn detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
-        self
-    }
-
-    pub fn chevron(mut self) -> Self {
-        self.chevron = true;
         self
     }
 
@@ -1308,22 +1081,11 @@ impl ListRow {
             </div>
         })
     }
-
-    pub fn media(mut self, media: impl View) -> Self {
-        self.leading = Some(media.into_any());
-        self
-    }
 }
 
 impl Slotted for ListRow {
     fn slots(&mut self) -> &mut Vec<AnyView> {
         &mut self.children
-    }
-}
-
-impl DelegateStyle for ListRow {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
@@ -1383,7 +1145,7 @@ impl View for ListRow {
         let root = view! {
             <div flex items_center min_h=base pl={inset + indent(self.depth)} pr={inset} gap=gap
                  rounded=tokens::Radius::Control text_color=foreground>
-                {self.leading}
+                {self.media}
                 {body}
             </div>
         }
@@ -1402,7 +1164,7 @@ impl View for ListRow {
             activate(
                 root.children(trailing.map(resting)),
                 self.on_click,
-                self.focus,
+                self.focus_policy,
             )
         } else if is_touch() {
             swiped(
@@ -1411,7 +1173,13 @@ impl View for ListRow {
                 self.on_click,
             )
         } else {
-            hovered(root, trailing, self.actions, self.on_click, self.focus)
+            hovered(
+                root,
+                trailing,
+                self.actions,
+                self.on_click,
+                self.focus_policy,
+            )
         };
         self.style.apply(root).build(cx);
     }
@@ -1512,66 +1280,21 @@ const DETAIL_HEIGHT: f32 = 12.0;
 const SWIPE_RESISTANCE: f32 = 0.2;
 const SWIPE_PROJECTION: f32 = 0.2;
 
+#[component]
 pub struct Backdrop {
     open: Rc<dyn Fn() -> bool>,
+    #[prop(manual)]
     poured: bool,
+    #[prop(flag)]
     align_top: bool,
     anchor_below: Option<Anchor>,
+    #[prop(default = true)]
     dismiss_outside: bool,
+    #[prop(default)]
     on_dismiss: Callback,
     test_id: Option<Prop<String>>,
     access_label: Option<String>,
-    content: Rc<dyn Fn() -> AnyView>,
-}
-
-#[component]
-pub fn backdrop<T: View>(
-    open: impl Fn() -> bool + 'static,
-    children: impl Fn() -> T + 'static,
-) -> Backdrop {
-    Backdrop {
-        open: Rc::new(open),
-        poured: false,
-        align_top: false,
-        anchor_below: None,
-        dismiss_outside: true,
-        on_dismiss: Callback::default(),
-        test_id: None,
-        access_label: None,
-        content: Rc::new(move || children().into_any()),
-    }
-}
-
-impl Backdrop {
-    pub fn align_top(mut self) -> Self {
-        self.align_top = true;
-        self
-    }
-
-    pub fn anchor_below(mut self, anchor: Anchor) -> Self {
-        self.anchor_below = Some(anchor);
-        self
-    }
-
-    pub fn dismiss_outside(mut self, allow: bool) -> Self {
-        self.dismiss_outside = allow;
-        self
-    }
-
-    pub fn on_dismiss(mut self, on_dismiss: impl Into<Callback>) -> Self {
-        self.on_dismiss = on_dismiss.into();
-        self
-    }
-
-    pub fn test_id<T>(mut self, id: impl IntoProp<String, T>) -> Self {
-        self.test_id = Some(id.into_prop());
-        self
-    }
-
-    pub fn access_label(mut self, label: impl Into<String>) -> Self {
-        self.access_label = Some(label.into());
-        self
-    }
+    children: Rc<dyn Fn() -> AnyView>,
 }
 
 impl View for Backdrop {
@@ -1585,15 +1308,15 @@ impl View for Backdrop {
             on_dismiss,
             test_id,
             access_label,
-            content,
+            children,
         } = self;
         let scrim = move || {
-            let content = content.clone();
+            let children = children.clone();
             let panel = move || {
                 let panel = view! {
                     <div flex col min_h=0.0 max_h=pct(100.0) max_w=pct(100.0)
                          on_pointer_down=PointerEvent::stop_propagation>
-                        {content()}
+                        {children()}
                     </div>
                 };
                 match anchor_below {
@@ -1647,53 +1370,24 @@ fn modal_width(size: ModalSize) -> Length {
     })
 }
 
+#[component]
 pub struct Modal {
     open: Signal<bool>,
     title: String,
     hint: Option<String>,
-    size: ModalSize,
+    #[prop(default)]
+    modal_size: ModalSize,
+    #[prop(manual)]
     height: Option<Length>,
+    #[prop(flag)]
     align_top: bool,
-    content: Rc<dyn Fn() -> AnyView>,
+    children: Rc<dyn Fn() -> AnyView>,
     style: StyleDelta,
 }
 
-#[component]
-pub fn modal<T: View>(
-    open: Signal<bool>,
-    #[prop(into)] title: String,
-    children: impl Fn() -> T + 'static,
-) -> Modal {
-    Modal {
-        open,
-        title,
-        hint: None,
-        size: ModalSize::default(),
-        height: None,
-        align_top: false,
-        content: Rc::new(move || children().into_any()),
-        style: StyleDelta::default(),
-    }
-}
-
 impl Modal {
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
-    }
-
-    pub fn modal_size(mut self, size: ModalSize) -> Self {
-        self.size = size;
-        self
-    }
-
     pub fn height(mut self, height: impl Into<Length>) -> Self {
         self.height = Some(height.into());
-        self
-    }
-
-    pub fn align_top(mut self) -> Self {
-        self.align_top = true;
         self
     }
 
@@ -1709,7 +1403,7 @@ impl Modal {
                 <div flex col flex_1 min_h=0.0 gap=Space::X2 px=Space::X4 pb=Space::X4>
                     <text heading primary>{self.title.clone()}</text>
                     {hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
-                    <div flex col flex_1 min_h=0.0>{(self.content)()}</div>
+                    <div flex col flex_1 min_h=0.0>{(self.children)()}</div>
                 </div>
             }
             .into_any()
@@ -1725,7 +1419,7 @@ impl Modal {
                 <div flex col flex_1 gap=Space::X2 p=Space::X4 min_h=0.0 overflow_hidden>
                     <text heading primary>{self.title.clone()}</text>
                     {hint.map(|hint| view! { <muted_text>{hint}</muted_text> })}
-                    <div flex col min_h=0.0>{(self.content)()}</div>
+                    <div flex col min_h=0.0>{(self.children)()}</div>
                 </div>
             };
             let surface = div()
@@ -1735,7 +1429,7 @@ impl Modal {
             let panel = poured(Stream::LARGE, surface, || None, body)
                 .role(AccessRole::Dialog)
                 .access_label(self.title.clone())
-                .w(modal_width(self.size))
+                .w(modal_width(self.modal_size))
                 .max_w(pct(100.0))
                 .when_some(self.height, Div::h);
             self.style.clone().apply(panel)
@@ -1747,12 +1441,6 @@ impl Modal {
                 .on_dismiss(move || open.set(false))
                 .when_some(backdrop_id, Backdrop::test_id)
         }
-    }
-}
-
-impl DelegateStyle for Modal {
-    fn style_target(&mut self) -> &mut (impl Styled + Default) {
-        &mut self.style
     }
 }
 
