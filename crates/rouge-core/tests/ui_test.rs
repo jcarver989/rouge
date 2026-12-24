@@ -6,9 +6,9 @@ use rouge_core::testing::{
 use rouge_core::view;
 use rouge_core::{
     Anchor, Color, DragEvent, DragPhase, Edges, Key, KeyConvention, KeyEvent, Menu, MenuItem,
-    Modifiers, Point, PointerButton, Rect, Scrollable, Size, Styled, TouchPhase, Ui, UiPalette,
-    View, anchor, canvas, div, dynamic, keyboard_inset, modifiers, pct, safe_area, scroll,
-    scroll_handle, show, text, window_scope, window_size, zoom,
+    Modifiers, Point, PointerButton, PointerEvent, Rect, Scrollable, Size, Styled, TouchPhase, Ui,
+    UiPalette, View, anchor, canvas, div, dynamic, keyboard_inset, modifiers, pct, safe_area,
+    scroll, scroll_handle, show, text, window_scope, window_size, zoom,
 };
 use rouge_reactive::{
     Signal, effect, provide_context, resource, signal, spawn, spawn_blocking, use_context,
@@ -1031,6 +1031,43 @@ fn drag_cancellation_emits_cancel_only_after_activation() {
         events.get_untracked(),
         [DragPhase::Start, DragPhase::Move, DragPhase::Cancel]
     );
+}
+
+#[rouge_core::test]
+fn interrupting_a_held_drag_releases_capture_and_never_clicks() {
+    let (ready, events, clicks) = (signal(false), signal(Vec::new()), signal(0));
+    let mut ui = TestUi::new(move || {
+        div()
+            .size(100.0)
+            .touch_drag_when(ready.read_only())
+            .on_pointer_down(PointerEvent::capture)
+            .on_drag(move |event| events.update(|log| log.push(event.phase)))
+            .on_click(move |_| clicks.update(|n| *n += 1))
+    });
+    let start = Point::new(20.0, 20.0);
+    let interruptions: [fn(&mut TestUi); 4] = [
+        |ui| ui.touch(TouchPhase::Cancel, Point::ZERO),
+        |ui| ui.set_focused(false),
+        |ui| ui.pointer_cancel(),
+        |ui| ui.touch(TouchPhase::Start, Point::new(150.0, 20.0)),
+    ];
+    for interrupt in interruptions {
+        for (armed, active) in [(false, false), (true, false), (true, true)] {
+            ready.set(false);
+            ui.set_focused(true);
+            ui.touch(TouchPhase::Start, start);
+            ready.set(armed);
+            if active {
+                ui.touch(TouchPhase::Move, Point::new(40.0, 20.0));
+            }
+            interrupt(&mut ui);
+            ui.touch(TouchPhase::End, Point::new(150.0, 20.0));
+            let cancelled = [DragPhase::Start, DragPhase::Move, DragPhase::Cancel];
+            assert_eq!(events.get(), if active { &cancelled[..] } else { &[] });
+            assert_eq!(clicks.get(), 0);
+            events.set(Vec::new());
+        }
+    }
 }
 
 #[rouge_core::test]

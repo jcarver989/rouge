@@ -2,7 +2,7 @@ use crate::common::{counter, empty_field, lifting, settle};
 use rouge_core::access::Role;
 use rouge_core::inspect::{Actor, Journal, immediate, perform};
 use rouge_core::testing::{TestResult, TestUi};
-use rouge_core::{Key, KeyEvent, Point, Styled, div, scroll, text};
+use rouge_core::{Key, KeyEvent, Point, Styled, TouchPhase, div, scroll, text};
 
 #[rouge_core::test]
 fn each_step_done_by_hand_lifts_back_to_that_step() -> TestResult {
@@ -65,6 +65,20 @@ fn typing_gathers_until_it_pauses_and_backspace_takes_back_a_letter() -> TestRes
     settle(&mut ui, false);
     assert_eq!(lifted(&mut ui), ["type \"hi\""]);
     Ok(())
+}
+
+#[rouge_core::test]
+fn a_cancelled_press_and_a_pan_lift_only_the_scroll_before_the_next_tap() {
+    let mut ui = lifting(list());
+    let start = Point::new(50.0, 70.0);
+    ui.touch(TouchPhase::Start, start);
+    ui.touch(TouchPhase::Cancel, start);
+    ui.touch(TouchPhase::Start, start);
+    ui.touch(TouchPhase::Move, Point::new(50.0, 50.0));
+    ui.touch(TouchPhase::Move, Point::new(50.0, 30.0));
+    ui.touch(TouchPhase::End, Point::new(50.0, 30.0));
+    ui.tap(start);
+    assert_eq!(lifted(&mut ui), ["scroll \"Row 3\" 0 -40", "tap \"Row 5\""]);
 }
 
 #[rouge_core::test]
