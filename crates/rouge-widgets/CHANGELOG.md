@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.18.0...rouge-widgets-v0.19.0) - 2026-12-26
+
+### Added
+
+- *(widgets)* reserve space for bottom overlays in transcripts
+- *(widgets)* add retained tile layouts and liquid glass panels
+- *(widgets)* animate composer glass tint on focus
+
+### Other
+
+- *(widgets)* generate the shared component builders
+- *(widgets)* generate the composer and code editor builders
+- *(widgets)* generate the list and data builders
+- *(widgets)* generate the display and feedback builders
+- *(widgets)* generate the navigation and bar builders
+- *(widgets)* generate the form field builders
+- *(widgets)* generate the badge, chip and number field builders
+
 ## [0.18.0](https://github.com/jcarver989/rouge/compare/rouge-widgets-v0.17.0...rouge-widgets-v0.18.0) - 2026-12-23
 
 ### Added

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.6](https://github.com/jcarver989/rouge/compare/rouge-macros-v0.11.5...rouge-macros-v0.11.6) - 2026-12-26
+
+### Added
+
+- *(macros)* generate widget builders from structs
+
 ## [0.11.5](https://github.com/jcarver989/rouge/compare/rouge-macros-v0.11.4...rouge-macros-v0.11.5) - 2026-12-23
 
 ### Other
