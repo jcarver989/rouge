@@ -61,6 +61,10 @@ Running examples from the Rouge workspace checkout also requires `libwebkit2gtk-
 
 Install Python 3, the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` matching `wasm-bindgen` in `Cargo.lock`. After `mise run run todomvc web`, open `http://localhost:8000` (append `?rouge_backend=gl` to force WebGL2).
 
+To keep animations running while the UI thread is busy, build `rouge-compositor` for `wasm32-unknown-unknown` with `wasm-bindgen --target web`. Bundle `crates/rouge-compositor/worker.js` alongside `rouge_compositor.js` and pass the module worker URL to `WindowOptions::compositor_worker`. Ship the worker and page from the same build. Each worker owns an `OffscreenCanvas` behind the window's input canvas. It receives scene changes, not UI events, and runs its own animation frames. Register custom shaders with `App::effect` so the worker can look them up by index.
+
+The compositor stays inline for a custom canvas, an explicit present mode or `?rouge_compositor=inline`. It falls back to inline rendering if the worker fails, an effect isn't registered or a view attaches an in-process GPU surface. With `?rouge_profile=1`, look for `rouge:composite` in the worker's performance timeline and `rouge:update` on the page.
+
 **Smaller web bundles:**
 - Disable default features on `rouge` (`default-features = false`) and opt into only the features you use.
 - For selective syntax highlighting, add `rouge-syntax` with `default-features = false` and specific `lang-*` features (for example `lang-rust`).
