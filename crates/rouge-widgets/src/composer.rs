@@ -616,7 +616,7 @@ impl View for Composer {
         };
         let body = afloat(body, Radius::Panel, Aurora::new, move || {
             draft.editor.with(|_| ());
-            focus.is_focused()
+            self.material != Material::Bare && focus.is_focused()
         });
         let root = view! {
             <div relative flex col>

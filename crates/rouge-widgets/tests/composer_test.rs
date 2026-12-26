@@ -824,9 +824,13 @@ fn the_send_button_is_a_ghost_until_there_is_something_to_send_and_stays_lit_whi
         send.bounds.center().x + send.bounds.size.width * 0.36,
         send.bounds.center().y,
     );
-    let ghost = ui.pixel(rim.x as u32, rim.y as u32)?;
+    let resting = ui.pixel(rim.x as u32, rim.y as u32)?;
 
     ui.click_on("composer-input")?;
+    ui.run_until_idle()?;
+    let ghost = ui.pixel(rim.x as u32, rim.y as u32)?;
+    assert_ne!(ghost, resting, "focus changes the glass behind the button");
+
     ui.type_text("hello");
     ui.run_until_idle()?;
     let ready = ui

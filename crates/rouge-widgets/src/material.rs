@@ -1,10 +1,13 @@
 use crate::UiStyle;
 use crate::elevation::{Elevation, ElevationExt};
-use crate::tokens::Radius;
+use crate::tokens::{Pace, Radius};
 use crate::util::SCRIM_BLUR;
-use rouge_core::{Color, Div, Glass, Ground, Ink, Palette, Styled, Theme};
+use rouge_core::{Color, Div, Glass, Ground, Ink, Palette, Styled, Theme, motion};
+use rouge_reactive::effect;
 
-const SEA_GLASS_ALPHA: f32 = 0.62;
+pub(crate) const SEA_GLASS_ALPHA: f32 = 0.62;
+pub(crate) const SEA_GLASS_FROST: f32 = 22.0;
+pub(crate) const SEA_GLASS_HIGHLIGHT: (f32, f32) = (0.17, 0.28);
 const MIST_ALPHA: f32 = 0.35;
 const DEW_ALPHA: f32 = 0.07;
 
@@ -64,7 +67,20 @@ impl MaterialExt for Div {
     }
 
     fn focusable_glass(self, focused: impl Fn() -> bool + 'static) -> Self {
-        Materials::Water.apply(self, Material::SeaGlass, focused)
+        let theme = Theme::current();
+        let focus = motion(0.0);
+        effect(move || {
+            focus.animate_to(if focused() { 1.0 } else { 0.0 }, Pace::QuickMove);
+        });
+        self.rounded(Radius::Panel).backdrop(move || {
+            let level = focus.get();
+            let alpha = MIST_ALPHA + (SEA_GLASS_ALPHA - MIST_ALPHA) * level;
+            let (rest, lit) = SEA_GLASS.highlight;
+            SEA_GLASS
+                .glass
+                .tint(theme.with(|palette| palette.glass.with_alpha(alpha)))
+                .highlight(rest + (lit - rest) * level)
+        })
     }
 }
 
@@ -128,13 +144,15 @@ struct Water {
     lift: Option<Elevation>,
 }
 
-const FROSTED: Glass = Glass::frosted(22.0).edge_width(1.5).rim_light(0.0, 0.0);
+const FROSTED: Glass = Glass::frosted(SEA_GLASS_FROST)
+    .edge_width(1.5)
+    .rim_light(0.0, 0.0);
 
 const SEA_GLASS: Water = Water {
     radius: Some(Radius::Panel),
     glass: FROSTED.saturation(1.6).shadow(0.2),
     tint: |palette| palette.glass.with_alpha(SEA_GLASS_ALPHA),
-    highlight: (0.17, 0.28),
+    highlight: SEA_GLASS_HIGHLIGHT,
     solid: Ground::Elevated,
     lift: Some(Elevation::Floating),
 };
