@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/jcarver989/rouge/compare/rouge-compositor-v0.1.0...rouge-compositor-v0.1.1) - 2026-12-26
+
+### Other
+
+- updated the following local packages: rouge-core
+
 ## [0.1.0](https://github.com/jcarver989/rouge/releases/tag/rouge-compositor-v0.1.0) - 2026-12-23
 
 ### Other

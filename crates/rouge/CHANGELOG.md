@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.2](https://github.com/jcarver989/rouge/compare/rouge-v0.14.1...rouge-v0.14.2) - 2026-12-26
+
+### Added
+
+- *(widgets)* add retained tile layouts and liquid glass panels
+
+### Fixed
+
+- *(rouge)* reset primary touch tracking in the window driver
+- *(devtools)* answer clients when their window closes
+
+### Other
+
+- *(web)* explain compositor workers and Unicode symbol fallback
+- format modules declared inside cfg_select!
+- *(android)* run the host on the shared host types
+- *(web)* split the host and use typed listeners
+- *(native)* run windows on the shared host types
+- *(rouge)* split the driver into shared host types
+- *(android)* bind Java classes with bind_java_type!
+
 ## [0.14.1](https://github.com/jcarver989/rouge/compare/rouge-v0.14.0...rouge-v0.14.1) - 2026-12-23
 
 ### Added
