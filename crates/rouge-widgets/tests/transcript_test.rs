@@ -277,6 +277,30 @@ fn content_insets_keep_the_last_message_above_the_bottom_inset() -> TestResult {
     Ok(())
 }
 
+#[rouge_core::test]
+fn a_bottom_overlay_leaves_room_for_the_empty_state_latest_message_and_jump_button() -> TestResult {
+    let thread = keyed_list(|(id, _): &(usize, String)| *id);
+    let mut ui = component_test().size(400.0, 300.0).build(move || {
+        view! {
+            <div size_full flex col>
+                <transcript messages=thread message={|(_, said): &(usize, String)| text(said.clone())}
+                    content_insets=(0.0, 12.0) bottom_overlay=80.0 test_id="feed" flex_1
+                    empty={|| div().size(20.0).test_id("empty")}/>
+            </div>
+        }
+    });
+    ui.run_until_idle()?;
+    assert_eq!(ui.rect_of("empty")?.center().y, 110.0);
+    thread.extend((0..50).map(|id| (id, format!("message {id}"))));
+    ui.run_until_idle()?;
+    assert_eq!(ui.rect_of("feed-message-49")?.max().y, 208.0);
+    ui.pointer_moved(Point::new(200.0, 150.0));
+    ui.scroll(Point::new(0.0, 200.0));
+    ui.run_until_idle()?;
+    assert!(ui.rect_of("feed-jump")?.max().y < 220.0);
+    Ok(())
+}
+
 fn long_feed(earlier: Earlier) -> Result<(TestUi, Signal<bool>), TestError> {
     let thread = keyed_list(|(id, _): &(usize, String)| *id);
     thread.extend((0..500).map(|id| (id, format!("message {id}"))));

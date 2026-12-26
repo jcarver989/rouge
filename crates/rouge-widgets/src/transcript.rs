@@ -84,6 +84,8 @@ pub struct Transcript<T: Eq + Hash + Clone + 'static, U: 'static> {
     empty: Option<Rc<dyn Fn() -> AnyView>>,
     #[prop(manual = (0.0, 0.0))]
     content_insets: (f32, f32),
+    #[prop(default)]
+    bottom_overlay: f32,
     style: StyleDelta,
 }
 
@@ -104,9 +106,10 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         let count = memo(move || keys.with(|keys| keys.len()));
         let row_id = id.clone();
         let (inset_top, inset_bottom) = self.content_insets;
+        let overlay = self.bottom_overlay;
         let list = view! {
             <virtual_list rows=messages row_height=ROW_HEIGHT let:index handle=handle
-                 measure_rows follow_end=following content_insets=(inset_top, inset_bottom)
+                 measure_rows follow_end=following content_insets=(inset_top, inset_bottom + overlay)
                  scroll_axis=ScrollAxis::Vertical flex_1 min_h=0.0>
                 {
                     let row = untrack(|| messages.with_item(index, |message| read(message)));
@@ -170,7 +173,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
                 .focus_policy(FocusPolicy::Tab)
         };
         let jump = view! {
-            <div absolute right=Space::X4 bottom=Space::X4 flex>
+            <div absolute right=Space::X4 bottom={Space::X4.px() + overlay} flex>
                 <show when={move || !at_end.get() && count.get() > 0} children=jump
                      enter=(POPPED, Pace::Enter) exit=(POPPED, Pace::Exit)/>
             </div>
@@ -195,7 +198,7 @@ impl<T: Eq + Hash + Clone + 'static, U: 'static> View for Transcript<T, U> {
         };
         let empty = self.empty.map(|empty| {
             view! {
-                <div absolute inset=0.0 flex col items_center justify_center pass_through>
+                <div absolute inset=0.0 bottom=overlay flex col items_center justify_center pass_through>
                     <show when={move || count.get() == 0} children={move || empty()}/>
                 </div>
             }
