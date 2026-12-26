@@ -139,6 +139,32 @@ fn with_nothing_focused_keys_and_actions_reach_the_root_view_inside_its_hosts()
 }
 
 #[rouge_core::test]
+fn with_nothing_focused_keys_skip_a_hidden_host() -> TestResult {
+    let shown = signal(0);
+    let (first, press_first) = counter();
+    let (second, press_second) = counter();
+    let host = move |index: usize, press: Box<dyn Fn()>| {
+        div()
+            .size_full()
+            .root_host()
+            .when(move || shown.get() != index, Styled::hidden)
+            .child(div().size_full().on_key_down(move |_| press()))
+    };
+    let mut ui = TestUi::new(move || {
+        div()
+            .size_full()
+            .child(host(0, Box::new(press_first)))
+            .child(host(1, Box::new(press_second)))
+    });
+    ui.press("a");
+    shown.set(1);
+    ui.run_until_idle()?;
+    ui.press("a");
+    assert_eq!((first.get(), second.get()), (1, 1));
+    Ok(())
+}
+
+#[rouge_core::test]
 fn key_bindings_dispatch_typed_actions_along_the_focus_path() -> Result<(), ChordError> {
     let (cmd_s, escape): (Chord, Chord) = ("cmd-s".parse()?, "escape".parse()?);
     let saved = Rc::new(RefCell::new(Vec::new()));

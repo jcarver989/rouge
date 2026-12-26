@@ -48,7 +48,10 @@ impl Tree {
         while let Some(id) = view.take() {
             path.push(id);
             let mut children = self.elements[id].children.iter().copied();
-            if let Some(host) = children.find(|id| self.elements[*id].flags.root_host) {
+            if let Some(host) = children.find(|id| {
+                let element = &self.elements[*id];
+                element.flags.root_host && !element.unseen()
+            }) {
                 path.push(host);
                 view = self.elements[host].children.first().copied();
             }
