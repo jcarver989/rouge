@@ -907,3 +907,7 @@ The architecture is designed to accommodate these extensions without breaking co
 - **Devtools (`rouge-devtools`):** A visual element/layer inspector, pass-break and invalidation visualizers, and deterministic frame replay powered directly by `LayerDelta` streams, built as another client of the live session in §11.1. Live sessions in the browser, on a phone and on Windows, the source location of an element in `inspect`, and redacting text typed into a secure field (there is no such field yet) are still to do.
 - **Accessibility & text completeness:** Browser ARIA bridge, accessible canvas text, and COLRv1 color glyphs.
 - **Compositor & renderer expansions:** Clip-rect animation, non-uniform scale, backdrop effects inside rasterized groups, and GPU timestamp queries in benchmarks.
+
+## Retained tiles
+
+`rouge_widgets::Tiles` places local views in tabs, split panes or compact pages. The layout describes geometry, not ownership. Each mounted tile stays under a stable keyed host, including while hidden. Use `open` for ordinary views and `open_with` for content with a reactive caption, focus hook or dismissal handler. `restore` validates the layout and passes the old and fresh tile IDs to the content factory. See `crates/rouge/examples/tiles.rs`.

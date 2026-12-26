@@ -235,10 +235,11 @@ pub enum Pace {
     Tide,
     Slack,
     Ebb,
+    Surface,
 }
 
 impl Pace {
-    pub const ALL: [Pace; 22] = [
+    pub const ALL: [Pace; 23] = [
         Pace::Quick,
         Pace::QuickMove,
         Pace::QuickLayout,
@@ -261,6 +262,7 @@ impl Pace {
         Pace::Tide,
         Pace::Slack,
         Pace::Ebb,
+        Pace::Surface,
     ];
 
     pub const fn timing(self) -> Timing {
@@ -283,6 +285,7 @@ impl Pace {
             Pace::DrainLarge => tween(0.18, Ease::Linear),
             Pace::Tide => tween(0.24, Ease::cubic_bezier(0.18, 1.0, 0.32, 1.0)),
             Pace::Ebb => tween(0.2, Ease::cubic_bezier(0.4, 0.0, 0.2, 1.0)),
+            Pace::Surface => tween(0.26, Ease::cubic_bezier(0.7, 0.0, 0.6, 1.0)),
         }
     }
 

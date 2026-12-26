@@ -22,6 +22,8 @@ emoji-font = []
 webview = ["dep:rouge-webview"]
 
 [dependencies]
+serde.workspace = true
+thiserror.workspace = true
 rouge-core.workspace = true
 rouge-markdown = { workspace = true, default-features = false, features = ["editor"] }
 rouge-reactive.workspace = true
@@ -35,6 +37,7 @@ nucleo-matcher.workspace = true
 roxmltree.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 rouge-render.workspace = true
 zeno.workspace = true
 

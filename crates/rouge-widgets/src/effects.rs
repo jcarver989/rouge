@@ -1,3 +1,4 @@
+use crate::liquid::LiquidGlass;
 use crate::resizable_panel::Side;
 use crate::tokens::{Hold, MotionScale, Pace, Radius};
 use rouge_core::view;
@@ -27,9 +28,9 @@ const AURORA_DRIFT: f32 = 0.55;
 const AURORA_SETTLE: f32 = 1.6;
 const BEAD_REFRACTION: f32 = 0.8;
 const BEAD_DISPERSION: f32 = 0.1;
-const BEAD_GLINT: f32 = 0.55;
+pub(crate) const BEAD_GLINT: f32 = 0.55;
 const BEAD_SHADOW: f32 = 0.16;
-const BEAD_TINT: f32 = 0.05;
+pub(crate) const BEAD_TINT: f32 = 0.05;
 const POUR_SHADOW: f32 = 14.0;
 const POUR_OVERSHOOT: f32 = 170.0;
 const POUR_FOAM: f32 = 0.45;
@@ -429,6 +430,7 @@ pub fn bundled_effects(warmup: Warmup) -> Warmup {
         .effect::<Reveal>()
         .effect::<TideWave>()
         .effect::<Aurora>()
+        .effect::<LiquidGlass>()
 }
 
 pub fn poured(

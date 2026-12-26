@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+pub mod tiles;
+pub use tiles::Tiles;
 mod action_bar;
 mod alert;
 mod attachment;
@@ -34,6 +36,7 @@ mod interface_size;
 mod kbd;
 mod keyboard_bar;
 mod link_preview;
+mod liquid;
 mod list_group;
 #[cfg(feature = "markdown")]
 mod markdown;
@@ -124,6 +127,7 @@ pub use interface_size::{DEFAULT_INTERFACE_SIZE, InterfaceSize, SizeAction};
 pub use kbd::{kbd, key_hints};
 pub use keyboard_bar::{KeyboardBar, keyboard_bar};
 pub use link_preview::link_preview;
+pub use liquid::liquid;
 pub use list_group::{ListGroup, icon_tile, list_group};
 #[cfg(feature = "markdown")]
 pub use markdown::{Markdown, MarkdownPaint, MarkdownRow, MarkdownRows, MarkdownSource, markdown};

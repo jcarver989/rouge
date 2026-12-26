@@ -1,4 +1,5 @@
 mod common;
+mod tiles_test;
 
 mod action_bar_test;
 mod alert_test;
@@ -29,6 +30,7 @@ mod input_test;
 mod interface_size_test;
 mod keyboard_bar_test;
 mod link_preview_test;
+mod liquid_test;
 mod list_group_test;
 #[path = "macros/component_test.rs"]
 mod macros_component_test;
