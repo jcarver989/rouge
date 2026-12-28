@@ -103,7 +103,7 @@ impl EditTransaction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct EditorId(ElementId);
+pub struct EditorId(pub(crate) ElementId);
 
 pub struct Editor<'a> {
     tree: &'a Tree,
@@ -150,6 +150,14 @@ impl<'a> Editor<'a> {
 
     pub fn bounds(&self) -> Rect {
         self.tree.window_bounds(self.id)
+    }
+
+    pub fn visible_bounds(&self) -> Rect {
+        self.tree.paint_region(self.id).bounds
+    }
+
+    pub fn line_height(&self) -> f32 {
+        self.text.style.size * self.text.style.line_height
     }
 
     pub fn caret(&self, index: usize) -> Rect {
@@ -208,8 +216,23 @@ impl Tree {
 
     pub(crate) fn editor(&self) -> Option<Editor<'_>> {
         let id = self.focused.filter(|id| self.accepts_value(*id))?;
+        self.editor_at(id, self.head_leaf(id)?)
+    }
+
+    pub(crate) fn touch_editor(&self) -> Option<Editor<'_>> {
+        let focused = self.focused.filter(|id| self.accepts_value(*id));
+        self.touch_editors.iter().rev().find_map(|&id| {
+            if focused.is_some_and(|other| other != id) || !self.accepts_value(id) {
+                return None;
+            }
+            let editor = self.editor_at(id, id)?;
+            let rect = editor.visible_bounds();
+            (!rect.is_empty() && self.hit_test(rect.center()).contains(&id)).then_some(editor)
+        })
+    }
+
+    fn editor_at(&self, id: ElementId, leaf: ElementId) -> Option<Editor<'_>> {
         let scope = self.elements.get(id)?.edit_scope()?;
-        let leaf = self.head_leaf(id)?;
         let text = self.elements.get(leaf)?.kind.text()?;
         Some(Editor {
             tree: self,
