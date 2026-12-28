@@ -3,6 +3,7 @@ use rouge_reactive::{Memo, ReadSignal, Signal, expect_context, provide_context, 
 use rouge_render::Color;
 use rouge_theme::{
     ButtonVariant, ControlState, NoticeTone, Rgba, Role, SelectionState, SemanticStyle, UiPalette,
+    identity,
 };
 use std::ops::Deref;
 
@@ -88,6 +89,7 @@ pub enum Ink {
     BorderSubtle,
     Accent,
     Info,
+    Violet,
     Positive,
     Warning,
     Destructive,
@@ -199,6 +201,7 @@ impl Backdrop {
             Ink::BorderSubtle => tone(theme.border_subtle, BORDER_SUBTLE),
             Ink::Accent => hue(theme.accent_ink),
             Ink::Info => hue(theme.info),
+            Ink::Violet => hue(identity(6, Rgba::from(theme.canvas).is_dark()).into()),
             Ink::Positive => hue(theme.positive),
             Ink::Warning => hue(theme.warning),
             Ink::Destructive => hue(theme.destructive),
