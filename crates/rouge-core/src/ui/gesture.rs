@@ -43,7 +43,14 @@ impl Gesture {
     }
 
     pub(super) fn press(tree: &Tree, path: &[ElementId], start: Point, touch: bool) -> Self {
-        let Some(&(element, _)) = tree.listeners(path, On::Drag).first() else {
+        let Some((element, local_start)) =
+            tree.listeners(path, On::Drag)
+                .into_iter()
+                .find_map(|(element, _)| {
+                    tree.drag_start(element, start)
+                        .map(|local| (element, local))
+                })
+        else {
             return Self::press_without_drag(touch, start);
         };
         let now = tree.now();
@@ -51,7 +58,7 @@ impl Gesture {
             element,
             start,
             touch,
-            local_start: tree.to_local(element, start),
+            local_start,
             last: start,
             ticked: now,
             samples: Samples(VecDeque::from([(now, start)])),

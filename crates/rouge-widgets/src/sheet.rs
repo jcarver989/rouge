@@ -146,7 +146,14 @@ impl Presenter {
                     y.animate_to(rest(index), Pace::Gesture);
                 } else if matches!(now, Phase::Open(_) | Phase::Measuring) {
                     phase.set(Phase::Leaving);
-                    let left = y.animate_to(full.max(untrack(|| y.get())), Pace::Exit);
+                }
+            }
+        });
+        effect({
+            let full = full.clone();
+            move || {
+                if phase.get() == Phase::Leaving {
+                    let left = y.animate_to(untrack(|| full().max(y.get())), Pace::Exit);
                     spawn(async move {
                         if left.await && phase.get_untracked() == Phase::Leaving {
                             phase.set(Phase::Closed);
@@ -258,7 +265,7 @@ impl Presenter {
                             </div>
                         };
                         let surface = if fitted { surface } else { surface.h(sized) };
-                        let surface = style.clone().apply(surface);
+                        let surface = style.clone().apply(surface).drag_from(move |_, _| open.get_untracked());
                         let surface =
                             dragged(surface, DragAxis::Vertical, y, || (0.0, f32::INFINITY), settle);
                         dismiss_layer(view! { <div/> }, move || open.set(false))

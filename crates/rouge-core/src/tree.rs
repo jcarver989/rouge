@@ -24,7 +24,7 @@ use fragment::Fragment;
 use layers::{LayerState, Slot};
 use layout::{LayoutNode, root_layout};
 use rouge_reactive::{Memo, ReactiveStats, ReadSignal, Signal};
-use rouge_render::{Color, Edges, ImageData, Rect, Size, SurfaceId, write_counters};
+use rouge_render::{Color, Edges, ImageData, Point, Rect, Size, SurfaceId, write_counters};
 use rouge_theme::UiPalette;
 use rustc_hash::FxHashMap;
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
@@ -192,6 +192,7 @@ pub(crate) struct Extras {
     pub text_click: Option<HitListener>,
     pub theme: Option<Theme>,
     pub anchors: Vec<Anchor>,
+    pub drag_from: Option<Box<dyn Fn(Point, Size) -> bool>>,
     pub touch_drag_when: Option<ReadSignal<bool>>,
     pub drag_scroll_region: Option<Memo<Option<Rect>>>,
     pub focus_extension: Option<Anchor>,

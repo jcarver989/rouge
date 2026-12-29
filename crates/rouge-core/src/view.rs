@@ -28,7 +28,7 @@ use rouge_macros::component;
 use rouge_reactive::{
     ReadSignal, Scope, effect, observer, provide_context, run_in, signal, use_context,
 };
-use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect};
+use rouge_render::{BlendMode, EffectInstance, ImageData, Mask, Point, Rect, Size};
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -333,6 +333,11 @@ macro_rules! listeners {
 }
 
 impl Div {
+    pub fn drag_from(mut self, accepts: impl Fn(Point, Size) -> bool + 'static) -> Self {
+        self.spec.extras().drag_from = Some(Box::new(accepts));
+        self
+    }
+
     pub fn touch_drag_when(mut self, ready: ReadSignal<bool>) -> Self {
         self.spec.extras().touch_drag_when = Some(ready);
         self

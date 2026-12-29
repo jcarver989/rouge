@@ -293,6 +293,14 @@ impl Tree {
         })
     }
 
+    pub(crate) fn drag_start(&self, id: ElementId, position: Point) -> Option<Point> {
+        let local = self.to_local(id, position);
+        let accepts = self.elements.get(id)?.extras()?.drag_from.as_ref();
+        accepts
+            .is_none_or(|accepts| accepts(local, self.size_of(id)))
+            .then_some(local)
+    }
+
     pub(crate) fn touch_drag_when(&self, id: ElementId) -> Option<ReadSignal<bool>> {
         self.elements.get(id)?.extras()?.touch_drag_when
     }
