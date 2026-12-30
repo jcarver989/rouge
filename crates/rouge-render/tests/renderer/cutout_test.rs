@@ -40,7 +40,8 @@ fn a_cutout_takes_rounded_corners_opacity_and_its_scissor() -> TestResult {
 
 #[test]
 fn a_cutout_inside_groups_clears_everything_beneath_them() -> TestResult {
-    let cases: [(&str, fn(Vec<Draw>) -> Draw, [u8; 4]); 4] = [
+    type Case = (&'static str, fn(Vec<Draw>) -> Draw, [u8; 4]);
+    let cases: [Case; 4] = [
         ("plain", |draws| Draw::group(1, draws), CLEAR),
         ("faded", |draws| faded_group(1, draws), [128; 4]),
         (
