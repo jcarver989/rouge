@@ -7,7 +7,8 @@ mod records;
 use crate::effect::{EffectDraw, same_source};
 use crate::gpu::{PipelineDesc, begin_pass, create_pipeline};
 use crate::scene::{
-    BatchTexture, Command, DrawList, Group, Instance, LayerDraw, ListKey, Node, Scene, SurfaceDraw,
+    BatchTexture, Command, CutoutDraw, DrawList, Group, Instance, LayerDraw, ListKey, Node, Scene,
+    SurfaceDraw,
 };
 use crate::surface::{AlphaMode, BufferRef, Origin, SurfaceId, Surfaces};
 use crate::{Affine, AtlasUploads, AtlasWrite, Color, Corners, Gpu, ImageFormat, Rect};
@@ -36,12 +37,12 @@ use std::ptr;
 use std::rc::Rc;
 use wgpu::{
     BindGroup, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    BlendState, Buffer, BufferBindingType, BufferSize, Color as ClearColor, CommandEncoder,
-    CommandEncoderDescriptor, Device, FilterMode, LoadOp, PipelineLayout, PipelineLayoutDescriptor,
-    PollType, Queue, RenderPass, RenderPipeline, SamplerBindingType, SamplerDescriptor,
-    ShaderModule, ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureFormat,
-    TextureSampleType, TextureView, TextureViewDescriptor, TextureViewDimension,
-    VertexBufferLayout, VertexStepMode,
+    BlendComponent, BlendFactor, BlendOperation, BlendState, Buffer, BufferBindingType, BufferSize,
+    Color as ClearColor, CommandEncoder, CommandEncoderDescriptor, Device, FilterMode, LoadOp,
+    PipelineLayout, PipelineLayoutDescriptor, PollType, Queue, RenderPass, RenderPipeline,
+    SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderModuleDescriptor, ShaderSource,
+    ShaderStages, TextureFormat, TextureSampleType, TextureView, TextureViewDescriptor,
+    TextureViewDimension, VertexBufferLayout, VertexStepMode,
 };
 
 const COMMON_WGSL: &str = include_str!("shaders/common.wgsl");
@@ -142,6 +143,24 @@ impl<'a> Frame<'a> {
         Some((node, summary))
     }
 
+    fn cutout_summary(&self, draw: &CutoutDraw) -> Option<(&'a Node, Summary)> {
+        let node = self
+            .scene
+            .node(draw.node)
+            .filter(|node| node.opacity > 0.0)?;
+        let reach = device_rect(&node.transform, &draw.bounds, self.scale).inflate(1.0);
+        let extent = within(reach, node.scissor)?;
+        let mut hasher = FxHasher::default();
+        3u8.hash(&mut hasher);
+        draw.bounds.to_array().map(f32::to_bits).hash(&mut hasher);
+        node.hash_into(&mut hasher);
+        let summary = Summary {
+            fingerprint: hasher.finish(),
+            extent,
+        };
+        Some((node, summary))
+    }
+
     fn digest(&self, group: usize, contents: &mut [Option<Summary>]) {
         for index in (group..self.scene.next(group)).rev() {
             if let Command::Group(_) = self.scene.commands[index] {
@@ -204,6 +223,7 @@ impl<'a> Frame<'a> {
         match &self.scene.commands[index] {
             Command::Draw(draw) => self.resolve_layer(draw).map(|layer| layer.summary()),
             Command::Surface(draw) => self.surface_summary(draw).map(|(_, summary)| summary),
+            Command::Cutout(draw) => self.cutout_summary(draw).map(|(_, summary)| summary),
             Command::Group(group) => {
                 let content = contents[index]?;
                 if self.scene.direct(index) {
@@ -422,11 +442,15 @@ enum Sampled {
     Image(u64),
     Target(Attachment),
     Surface(SurfaceKey),
+    Cutout,
 }
 
 impl Sampled {
     fn quad(self) -> bool {
-        matches!(self, Sampled::Target(_) | Sampled::Surface(_))
+        matches!(
+            self,
+            Sampled::Target(_) | Sampled::Surface(_) | Sampled::Cutout
+        )
     }
 }
 
@@ -532,6 +556,63 @@ impl Plan {
         let instance = Instance::texture(mapping.region(), shown, Corners::ZERO, source, false);
         let layer = Layer::new(&Affine::IDENTITY, opacity, area, 1.0, Corners::ZERO);
         self.quad(layer, scissor, content, instance);
+    }
+
+    fn cutout(
+        &mut self,
+        frame: Frame<'_>,
+        draw: &CutoutDraw,
+        opacity: f32,
+        scissor: Scissor,
+        area: Area,
+    ) -> Option<Summary> {
+        let (node, summary) = frame.cutout_summary(draw)?;
+        let scissor = area.scissor(node.scissor)?.intersect(scissor)?;
+        let layer = Layer::new(
+            &node.transform,
+            node.opacity * opacity,
+            area,
+            frame.scale,
+            Corners::ZERO,
+        );
+        let instance = Instance::cutout(draw.bounds, node.radii);
+        self.quad(layer, scissor, Sampled::Cutout, instance);
+        Some(summary)
+    }
+
+    fn cut_through(
+        &mut self,
+        frame: Frame<'_>,
+        group: usize,
+        opacity: f32,
+        scissor: Scissor,
+        area: Area,
+    ) {
+        let mut index = group + 1;
+        while index < frame.scene.next(group) {
+            let direct = frame.scene.direct(index);
+            match &frame.scene.commands[index] {
+                Command::Cutout(draw) => {
+                    self.cutout(frame, draw, opacity, scissor, area);
+                }
+                Command::Group(inner) if !direct => {
+                    if let Some(node) = frame.scene.node(inner.node)
+                        && let Some(offset) = node.offset
+                        && let Some(own) = area.scissor(node.scissor)
+                        && let Some(scissor) = own.intersect(scissor)
+                    {
+                        let opacity = opacity * node.opacity;
+                        self.cut_through(frame, index, opacity, scissor, area.shifted(offset));
+                    }
+                }
+                _ => {}
+            }
+            index = if direct {
+                index + 1
+            } else {
+                frame.scene.next(index)
+            };
+        }
     }
 
     fn quad(&mut self, layer: Layer, scissor: Scissor, texture: Sampled, instance: Instance) {
@@ -666,6 +747,7 @@ pub struct Pipelines {
     records_layout: BindGroupLayout,
     effect_layout: PipelineLayout,
     primitive: RenderPipeline,
+    cutout: RenderPipeline,
     fullscreen: [RenderPipeline; 3],
     fill: RenderPipeline,
     blank: Target,
@@ -725,23 +807,29 @@ impl Pipelines {
         };
         let base_layout = pipeline_layout(&[Some(&layout), Some(&records_layout)]);
         let effect_layout = pipeline_layout(&[Some(&layout), Some(&records_layout), Some(&layout)]);
-        let blend = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let primitive_module = shader_module(device, "rouge primitive", PRIMITIVE_WGSL);
-        let primitive = create_pipeline(
-            device,
-            &PipelineDesc {
-                layout: &base_layout,
-                module: &primitive_module,
-                fragment: "fs_main",
-                format,
-                blend,
-                buffers: &[Some(VertexBufferLayout {
-                    array_stride: Instance::SIZE,
-                    step_mode: VertexStepMode::Instance,
-                    attributes: &Instance::ATTRIBUTES,
-                })],
-            },
-        );
+        let primitive = |blend| {
+            create_pipeline(
+                device,
+                &PipelineDesc {
+                    layout: &base_layout,
+                    module: &primitive_module,
+                    fragment: "fs_main",
+                    format,
+                    blend: Some(blend),
+                    buffers: &[Some(VertexBufferLayout {
+                        array_stride: Instance::SIZE,
+                        step_mode: VertexStepMode::Instance,
+                        attributes: &Instance::ATTRIBUTES,
+                    })],
+                },
+            )
+        };
+        let erase = BlendComponent {
+            src_factor: BlendFactor::Zero,
+            dst_factor: BlendFactor::OneMinusSrcAlpha,
+            operation: BlendOperation::Add,
+        };
         let fullscreen_module = shader_module(device, "rouge fullscreen", FULLSCREEN_WGSL);
         let fullscreen = |fragment| {
             create_pipeline(
@@ -766,7 +854,11 @@ impl Pipelines {
             textures,
             records_layout,
             effect_layout,
-            primitive,
+            primitive: primitive(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            cutout: primitive(BlendState {
+                color: erase,
+                alpha: erase,
+            }),
             fill: fullscreen("fs_fill"),
             fullscreen: ["fs_blit", "fs_down", "fs_up"].map(fullscreen),
             blank,
@@ -1033,6 +1125,9 @@ impl Renderer {
                     self.plan_layer(frame, draw, area, behind.as_deref_mut(), plan)
                 }
                 Command::Surface(draw) => self.plan_surface(frame, draw, area, plan),
+                Command::Cutout(draw) => {
+                    plan.cutout(frame, draw, 1.0, Scissor::full(area.size), area)
+                }
                 Command::Group(_) => {
                     self.plan_group(frame, index, area, behind.as_deref_mut(), plan)
                 }
@@ -1295,6 +1390,13 @@ impl Renderer {
             let range = geometry.passes(&source, kernel, slots, records, *scratch, blurs);
             passes.push(Pass::Blur(range));
         }
+        plan.cut_through(
+            frame,
+            index,
+            node.opacity,
+            scissor,
+            area.shifted(node.offset?),
+        );
         let shift = node.shift();
         mapping.map[0] += shift.x;
         mapping.map[1] += shift.y;
@@ -1590,7 +1692,7 @@ impl Renderer {
     fn texture(&self, sampled: Sampled) -> Option<&BindGroup> {
         let blank = &self.pipelines.blank;
         let target = match sampled {
-            Sampled::Nothing => Some(blank),
+            Sampled::Nothing | Sampled::Cutout => Some(blank),
             Sampled::Atlas(format) => self.atlas.get(format).as_ref(),
             Sampled::Image(id) => self.images.get(id),
             Sampled::Target(slot) => Some(self.attachment(slot).unwrap_or(blank)),
@@ -1645,10 +1747,15 @@ impl Renderer {
                     scissor,
                     batches,
                 } => {
-                    bound.pipeline(&mut pass, &self.pipelines.primitive);
-                    bound.page(&mut pass, records, record.page);
                     let batches = &plan.batches[batches.start as usize..batches.end as usize];
-                    let quads = batches.first().is_some_and(|batch| batch.texture.quad());
+                    let sampled = batches.first().map(|batch| batch.texture);
+                    let pipeline = match sampled {
+                        Some(Sampled::Cutout) => &self.pipelines.cutout,
+                        _ => &self.pipelines.primitive,
+                    };
+                    bound.pipeline(&mut pass, pipeline);
+                    bound.page(&mut pass, records, record.page);
+                    let quads = sampled.is_some_and(Sampled::quad);
                     let buffer = if quads {
                         self.quads.buffer()
                     } else {

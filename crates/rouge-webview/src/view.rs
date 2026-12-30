@@ -1,13 +1,13 @@
-use crate::engine::{PageScale, Placement};
+use crate::engine::{PageScale, Placement, WebEngine};
 use crate::error::WebViewError;
 use crate::page::WebPage;
 use rouge_core::access::Role;
-
 use rouge_core::{
     Anchor, AnyView, BuildCx, DelegateStyle, Div, FocusHandle, IntoProp, Prop, Rect, Size, Styled,
     View, anchor, component, device_scale, div, zoom,
 };
-
+use rouge_reactive::{memo, use_context};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 type Fallback = Box<dyn FnOnce(WebViewError) -> AnyView>;
@@ -27,7 +27,7 @@ pub struct WebView {
 #[component]
 pub fn web_view(page: WebPage) -> WebView {
     WebView {
-        div: div(),
+        div: div().relative(),
         page,
         interactive: Prop::Static(true),
         page_zoom: Prop::Static(1.0),
@@ -115,13 +115,31 @@ impl View for WebView {
             Some(size) => PageScale::Fit(size.get()),
             None => PageScale::Zoom(self.page_zoom.get()),
         };
-        page.attach(
+        let presence = page.attach(
             group,
             self.floating,
             track_placement(region, scale, self.interactive, self.page_opacity),
         );
-        self.div.anchor(region).build(cx);
+        let beneath = use_context::<Rc<dyn WebEngine>>().is_some_and(|engine| engine.beneath());
+        self.div
+            .anchor(region)
+            .child(
+                presence
+                    .filter(|_| beneath)
+                    .map(|presence| cutout(region, move || presence.get())),
+            )
+            .build(cx);
     }
+}
+
+pub(crate) fn cutout(region: Anchor, presence: impl Fn() -> f32 + 'static) -> Div {
+    let corners = memo(move || region.paint_region().corners);
+    div()
+        .absolute()
+        .inset(0.0)
+        .rounded(move || corners.get())
+        .opacity(presence)
+        .cutout()
 }
 
 pub(crate) fn track_placement(

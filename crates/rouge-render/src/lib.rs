@@ -30,8 +30,8 @@ pub use renderer::{
     Pipelines, RenderMemory, RenderStats, Renderer, Trim, Viewport, device_rect, write_counters,
 };
 pub use scene::{
-    Command, DrawList, DrawLists, Group, ImageQuad, LayerDraw, ListKey, Node, Pixels, Quad, Scene,
-    Shadow, Sprite, SurfaceDraw,
+    Command, CutoutDraw, DrawList, DrawLists, Group, ImageQuad, LayerDraw, ListKey, Node, Pixels,
+    Quad, Scene, Shadow, Sprite, SurfaceDraw,
 };
 pub use surface::{
     AlphaMode, BufferDesc, BufferRef, Frame, Origin, SharedBuffer, Sharing, SurfaceConfig,

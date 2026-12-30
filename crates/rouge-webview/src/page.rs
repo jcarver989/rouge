@@ -5,7 +5,9 @@ use crate::engine::{
 use crate::error::WebViewError;
 use crate::mounts::Presentation;
 use rouge_core::{Rect, zoom};
-use rouge_reactive::{Callback, ReadSignal, Signal, Stored, effect, signal, stored, use_context};
+use rouge_reactive::{
+    Callback, Memo, ReadSignal, Signal, Stored, effect, signal, stored, use_context,
+};
 use std::mem::take;
 use std::rc::Rc;
 
@@ -186,7 +188,7 @@ impl WebPage {
         group: Option<u64>,
         floating: bool,
         request: impl Fn() -> (Placement, Rect) + 'static,
-    ) {
+    ) -> Option<Memo<f32>> {
         let id = self.state.id();
         let mounts = self.with_inner(|inner| {
             inner
@@ -199,14 +201,14 @@ impl WebPage {
                 })
                 .mounts
         });
-        if let Some(mounts) = mounts {
+        mounts.map(|mounts| {
             mounts.attach(id, group, floating, move || {
                 let (mut placement, bounds) = request();
                 placement.crosshair =
                     placement.interactive && self.crosshair.is_some_and(|on| on.get());
                 (placement, bounds)
-            });
-        }
+            })
+        })
     }
 
     fn send(self, command: PageCommand) {

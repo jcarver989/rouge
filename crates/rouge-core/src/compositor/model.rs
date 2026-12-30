@@ -223,6 +223,7 @@ pub(crate) struct Core {
     transition: Option<Timing>,
     layout_transition: Option<LayoutTransition>,
     pub(crate) rasterize: bool,
+    pub(crate) cutout: bool,
     pub(crate) surface: Option<SurfaceId>,
     scroll: Option<ScrollState>,
     pub(crate) link: Option<(Lead, Link)>,
@@ -230,10 +231,21 @@ pub(crate) struct Core {
 }
 
 impl Core {
-    fn shape(&self) -> (Option<SurfaceId>, Option<Size>, bool, bool, bool) {
-        let size = self.surface.and(self.frame).map(|frame| frame.size);
+    pub(crate) fn fills(&self) -> bool {
+        self.surface.is_some() || self.cutout
+    }
+
+    fn shape(&self) -> (Option<SurfaceId>, bool, Option<Size>, bool, bool, bool) {
+        let size = self.frame.filter(|_| self.fills()).map(|frame| frame.size);
         let linked = self.link.is_some();
-        (self.surface, size, self.rasterize, self.exiting, linked)
+        (
+            self.surface,
+            self.cutout,
+            size,
+            self.rasterize,
+            self.exiting,
+            linked,
+        )
     }
 }
 
@@ -246,6 +258,7 @@ impl Default for Core {
             transition: None,
             layout_transition: None,
             rasterize: false,
+            cutout: false,
             surface: None,
             scroll: None,
             link: None,
@@ -1180,6 +1193,10 @@ impl LayerModel {
 
     pub(crate) fn set_rasterize(&mut self, id: LayerId, rasterize: bool) {
         self.edit(id, |core| core.rasterize = rasterize);
+    }
+
+    pub(crate) fn set_cutout(&mut self, id: LayerId, cutout: bool) {
+        self.edit(id, |core| core.cutout = cutout);
     }
 
     pub(crate) fn set_surface(&mut self, id: LayerId, surface: Option<SurfaceId>) {

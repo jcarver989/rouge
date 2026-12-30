@@ -7,7 +7,7 @@ use rouge_core::{Commit, CompositorEvent, Message, WindowId};
 use rouge_render::Warmup;
 use std::sync::mpsc::{Receiver, channel};
 use wasm_bindgen::prelude::*;
-use web_sys::HtmlCanvasElement;
+use web_sys::{HtmlCanvasElement, HtmlElement};
 use web_time::Instant;
 use wgpu::Backends;
 
@@ -25,6 +25,8 @@ extern "C" {
     ) -> Result<Connection, JsValue>;
     #[wasm_bindgen(method, getter)]
     fn limit(this: &Connection) -> u32;
+    #[wasm_bindgen(method, getter)]
+    fn layer(this: &Connection) -> HtmlElement;
     #[wasm_bindgen(method, catch)]
     fn send(this: &Connection, bytes: Vec<u8>) -> Result<(), JsValue>;
     #[wasm_bindgen(method)]
@@ -48,7 +50,7 @@ impl Worker {
         backends: Backends,
         warmup: &Warmup,
         profile: bool,
-    ) -> Result<(Compositing, u32), JsValue> {
+    ) -> Result<(Compositing, u32, HtmlElement), JsValue> {
         let (sender, messages) = channel();
         let (reply, events) = channel();
         let deliver = Closure::new(move |data: JsValue| {
@@ -62,7 +64,7 @@ impl Worker {
         let shaders = to_allocvec(warmup).map_err(JsError::from)?;
         let epoch = Instant::now();
         let connection = start(url, canvas, backends.bits(), shaders, profile, &deliver).await?;
-        let limit = connection.limit();
+        let (limit, layer) = (connection.limit(), connection.layer());
         let worker = Self {
             id,
             warmup: warmup.clone(),
@@ -77,7 +79,7 @@ impl Worker {
             epoch,
             transport: Transport::Worker(Box::new(worker)),
         };
-        Ok((compositor, limit))
+        Ok((compositor, limit, layer))
     }
 
     pub(crate) fn flush(&mut self) {

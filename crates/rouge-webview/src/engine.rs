@@ -107,6 +107,10 @@ impl Placement {
         !self.clip.is_empty() && self.opacity > 0.0
     }
 
+    pub(crate) fn presence(&self) -> f32 {
+        if self.visible() { self.opacity } else { 0.0 }
+    }
+
     pub fn layout(&self, unit: f32) -> Option<Layout> {
         let (frame, clip) = (self.frame, self.clip);
         let (left, top) = (
@@ -193,6 +197,10 @@ pub trait WebEngine: 'static {
         options: WebViewOptions,
         events: WebViewEvents,
     ) -> Result<Box<dyn EnginePage>, WebViewError>;
+
+    fn beneath(&self) -> bool {
+        false
+    }
 }
 
 pub fn provide_web_engine(engine: impl WebEngine) {

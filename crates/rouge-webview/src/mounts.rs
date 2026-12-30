@@ -31,7 +31,7 @@ impl Mounts {
         group: Option<u64>,
         floating: bool,
         request: impl Fn() -> (Placement, Rect) + 'static,
-    ) {
+    ) -> Memo<f32> {
         let request = memo(request);
         self.0.update(|mounts| {
             mounts.push(Mount {
@@ -45,6 +45,13 @@ impl Mounts {
             self.0
                 .try_update(|mounts| mounts.retain(|mount| mount.request != request));
         });
+        memo(move || {
+            if self.winner(page) == Some(request) {
+                request.get().0.presence()
+            } else {
+                0.0
+            }
+        })
     }
 
     fn winner(self, page: u64) -> Option<Request> {

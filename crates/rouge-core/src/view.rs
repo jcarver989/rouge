@@ -760,6 +760,11 @@ impl Div {
         self
     }
 
+    pub fn cutout(mut self) -> Self {
+        self.spec.layer.get_or_insert_default().cutout = true;
+        self
+    }
+
     pub fn effect<T>(mut self, effect: impl IntoProp<AnyEffect, T>) -> Self {
         let slot = EffectSlot::Content(self.effects);
         self.effects += 1;

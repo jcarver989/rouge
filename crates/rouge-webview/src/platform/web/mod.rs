@@ -23,6 +23,7 @@ const CONTAINER_STYLE: &str = "position:fixed;overflow:hidden;display:none;margi
 const FRAME_STYLE: &str =
     "position:absolute;border:0;margin:0;padding:0;transform-origin:0 0;background:#fff;";
 const SANDBOX: &str = "allow-scripts allow-forms allow-popups allow-modals allow-downloads";
+const PAGE_OPACITY: &str = "--rouge-page-opacity";
 const RELAYOUT_EVENTS: [&str; 2] = ["resize", "scroll"];
 
 #[wasm_bindgen(module = "/src/platform/web/sandbox.js")]
@@ -32,7 +33,9 @@ extern "C" {
     fn post(frame: &HtmlIFrameElement, text: &str);
 }
 
-impl VideoEngine for SystemEngine<HtmlCanvasElement> {
+type Host = (HtmlCanvasElement, Option<HtmlElement>);
+
+impl VideoEngine for SystemEngine<Host> {
     fn mount_video(
         &self,
         bytes: Arc<[u8]>,
@@ -59,6 +62,10 @@ impl VideoEngine for SystemEngine<HtmlCanvasElement> {
             dom.release_video();
             drop(url);
         });
+    }
+
+    fn beneath(&self) -> bool {
+        self.0.1.is_some()
     }
 }
 
@@ -134,7 +141,7 @@ impl Dom<HtmlVideoElement> {
     }
 }
 
-impl WebEngine for SystemEngine<HtmlCanvasElement> {
+impl WebEngine for SystemEngine<Host> {
     fn open(
         &self,
         options: WebViewOptions,
@@ -147,6 +154,10 @@ impl WebEngine for SystemEngine<HtmlCanvasElement> {
             .map(|page| Box::new(page) as Box<dyn EnginePage>)
             .map_err(|error| WebViewError::Create(format!("{error:?}")))
     }
+
+    fn beneath(&self) -> bool {
+        self.0.1.is_some()
+    }
 }
 
 struct Dom<T = HtmlIFrameElement> {
@@ -158,10 +169,7 @@ struct Dom<T = HtmlIFrameElement> {
 }
 
 impl<T: AsRef<HtmlElement>> Dom<T> {
-    fn mount(
-        canvas: &HtmlCanvasElement,
-        tag: &str,
-    ) -> Result<(Rc<Self>, Vec<EventListener>), JsValue>
+    fn mount((canvas, layer): &Host, tag: &str) -> Result<(Rc<Self>, Vec<EventListener>), JsValue>
     where
         T: JsCast + 'static,
     {
@@ -173,8 +181,10 @@ impl<T: AsRef<HtmlElement>> Dom<T> {
         let element: &HtmlElement = frame.as_ref();
         element.set_attribute("style", FRAME_STYLE)?;
         container.append_child(element)?;
-        let host = canvas
-            .parent_element()
+        let parent = layer
+            .clone()
+            .map(Into::into)
+            .or_else(|| canvas.parent_element())
             .or_else(|| document.body().map(Into::into))
             .ok_or("the canvas is not in the document")?;
         let dom = Rc::new(Dom {
@@ -191,7 +201,7 @@ impl<T: AsRef<HtmlElement>> Dom<T> {
                 EventListener::new(&window, name, move |_| dom.lay_out())
             })
             .collect();
-        host.append_child(&dom.container)?;
+        parent.append_child(&dom.container)?;
         Ok((dom, listeners))
     }
 
@@ -248,13 +258,9 @@ struct Page {
 }
 
 impl Page {
-    fn open(
-        canvas: &HtmlCanvasElement,
-        script: Option<String>,
-        events: WebViewEvents,
-    ) -> Result<Self, JsValue> {
+    fn open(host: &Host, script: Option<String>, events: WebViewEvents) -> Result<Self, JsValue> {
         let window = web_sys::window().ok_or("no window")?;
-        let (dom, mut listeners) = Dom::<HtmlIFrameElement>::mount(canvas, "iframe")?;
+        let (dom, mut listeners) = Dom::<HtmlIFrameElement>::mount(host, "iframe")?;
         let loaded = events.clone();
         let target = dom.clone();
         listeners.push(EventListener::new(&dom.frame, "load", move |_| {
@@ -342,8 +348,10 @@ impl EnginePage for Page {
                 self.content = Some(content);
             }
             PageCommand::Place(placement) => {
-                let _ = (self.dom.container.style())
-                    .set_property("opacity", &placement.opacity.to_string());
+                let _ = (self.dom.container.style()).set_property(
+                    "opacity",
+                    &format!("var({PAGE_OPACITY}, {})", placement.opacity),
+                );
                 self.dom.container.set_inert(!placement.interactive);
                 self.dom.placement.set(placement);
                 self.dom.lay_out();

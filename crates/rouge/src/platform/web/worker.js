@@ -15,15 +15,20 @@ export async function start(url, input, backends, warmup, profile, deliver) {
     });
     worker.onerror = worker.onmessageerror = () => deliver(null);
     worker.onmessage = ({ data }) => deliver(data);
-    input.before(output);
+    const layer = document.createElement('div');
+    layer.style.display = 'contents';
+    layer.style.setProperty('--rouge-page-opacity', '1');
+    input.after(layer, output);
     return {
       limit,
+      layer,
       send(bytes) {
         worker.postMessage(bytes, [bytes.buffer]);
       },
       stop() {
         worker.terminate();
         output.remove();
+        layer.style.removeProperty('--rouge-page-opacity');
       },
     };
   } catch (error) {

@@ -11,6 +11,7 @@ use std::mem::{replace, take};
 pub(crate) struct LayerSpec {
     pub keyframes: Option<Keyframes>,
     pub rasterize: bool,
+    pub cutout: bool,
     pub surface: Option<SurfaceId>,
 }
 
@@ -66,6 +67,7 @@ impl Tree {
             layers.animate(id, keyframes);
         }
         layers.set_rasterize(id, spec.rasterize);
+        layers.set_cutout(id, spec.cutout);
         layers.set_surface(id, spec.surface);
         drop(layers);
         LayerState {

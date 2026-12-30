@@ -20,8 +20,8 @@ use crate::shell::Shell;
 use js_sys::{Array, Function};
 use rouge_core::text::{byte_offset, utf16_offset};
 use rouge_core::{
-    EditAction, EditTransaction, EditorId, FileDropPhase, ImeEvent, InputKind, KeyEvent, Pacing,
-    Point, PointerButton, TouchPhase, Ui, WindowCommand, WindowId,
+    Color, EditAction, EditTransaction, EditorId, FileDropPhase, ImeEvent, InputKind, KeyEvent,
+    Pacing, Point, PointerButton, TouchPhase, Ui, WindowCommand, WindowId,
 };
 use rouge_reactive::Runtime;
 use rouge_render::{Gpu, Warmup};
@@ -220,6 +220,7 @@ pub(super) struct Host {
     present_mode: Option<PresentMode>,
     pub(super) device: Cell<Option<u64>>,
     worker: Cell<bool>,
+    background: Cell<Option<Color>>,
     _measured: Closure<dyn FnMut(Array)>,
     _listeners: Vec<Listener>,
 }
@@ -282,16 +283,16 @@ impl Host {
             input: input_kind(&window),
             convention: convention(&window),
         };
-        let (device, compositor, setup, target) = match (remote, local) {
-            (Some((compositor, limit)), _) => {
+        let (device, compositor, setup, layer, target) = match (remote, local) {
+            (Some((compositor, limit, layer)), _) => {
                 let setup = setup(pixels, limit, "Web worker".to_owned());
-                (id, compositor, setup, None)
+                (id, compositor, setup, Some(layer), None)
             }
             (None, Some((device, gpu, surface))) => {
                 let output = Output::new(&gpu, surface, pixels, profile.present_mode, None)?;
                 let compositor = Compositing::inline(&gpu, Instant::now(), move || wake(id));
                 let setup = setup(output.target.size(), output.limit, output.environment);
-                (device, compositor, setup, Some(output.target))
+                (device, compositor, setup, None, Some(output.target))
             }
             (None, None) => return Err(AppError::UnsupportedSurface),
         };
@@ -301,7 +302,7 @@ impl Host {
         let runtime = Runtime::with_waker(move || wake(id));
         let driver = {
             let _entered = runtime.enter();
-            let engine = web_engine(canvas.clone());
+            let engine = web_engine((canvas.clone(), layer));
             let root = shell.root(options.title, system_locale(), false, root, engine);
             let pasted = clipboard.clone();
             let mut driver = Driver::new(WindowId(0), shell, &compositor, setup, pasted, root);
@@ -362,6 +363,7 @@ impl Host {
             present_mode: profile.present_mode,
             device: Cell::new(Some(device)),
             worker: Cell::new(worker),
+            background: Cell::new(None),
             _measured: measured,
             _listeners: listeners,
         });
@@ -526,6 +528,15 @@ impl Host {
         self.schedule();
     }
 
+    fn paint_background(&self, state: &mut State) {
+        let color = state.ui().clear_color();
+        if self.worker.get() && self.background.replace(Some(color)) != Some(color) {
+            let [red, green, blue, _] = color.to_rgba8();
+            let css = format!("rgb({red} {green} {blue})");
+            let _ = self.canvas.style().set_property("background", &css);
+        }
+    }
+
     fn draw(&self, time: f64) {
         self.frame.set(None);
         if !self.live() || self.document.hidden() {
@@ -557,6 +568,7 @@ impl Host {
             }
         }
         self.commands(&mut state);
+        self.paint_background(&mut state);
         let (_, next_wake) = state.solo.turn(Instant::now(), target);
         if !self.warmed.get() && state.solo.driver.frames > 0 {
             self.warmed.set(true);
