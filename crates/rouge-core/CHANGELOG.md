@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.22.0...rouge-core-v0.23.0) - 2026-12-31
+
+### Added
+
+- *(macros)* generate widget builders from structs
+
+### Fixed
+
+- restore mobile editing and keep web previews within their bounds ([#88](https://github.com/jcarver989/rouge/pull/88))
+- *(core)* skip hidden root hosts when routing unfocused keys
+- *(input)* release interrupted pans and isolate trackpad scrolling
+- *(core)* preserve style precedence across reactive updates
+
+### Other
+
+- *(input)* capture drag cancellation and touch journal behavior
+
 ## [0.22.0](https://github.com/jcarver989/rouge/compare/rouge-core-v0.21.0...rouge-core-v0.22.0) - 2026-12-23
 
 ### Added
