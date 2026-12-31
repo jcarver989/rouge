@@ -120,6 +120,32 @@ fn opaque_layers_are_replayed_directly_unless_asked_to_rasterize() -> TestResult
 }
 
 #[rouge_core::test]
+fn a_cutout_scrolls_with_its_content() -> TestResult {
+    let handle = scroll_handle();
+    let mut ui = stage(move || {
+        scroll()
+            .scroll_handle(handle)
+            .size(80.0)
+            .bg(Color::RED)
+            .child(
+                div()
+                    .h(300.0)
+                    .child(div().relative().top(40.0).left(10.0).size(20.0).cutout()),
+            )
+    });
+    ui.run_until_idle()?;
+    let image = ui.render()?;
+    assert_eq!(image.pixel(20, 50), [0; 4]);
+    assert_eq!(image.pixel(20, 30), RED);
+    handle.scroll_to(Point::new(0.0, 20.0));
+    ui.run_until_idle()?;
+    let image = ui.render()?;
+    assert_eq!(image.pixel(20, 30), [0; 4], "it moved with the content");
+    assert_eq!(image.pixel(20, 50), RED, "and closed where it was");
+    Ok(())
+}
+
+#[rouge_core::test]
 fn nested_layers_are_clipped_by_their_parent() -> TestResult {
     let shift = signal(0.0_f32);
     let mut ui = stage(move || {
@@ -1360,6 +1386,7 @@ fn shape(commands: Vec<Command>) -> Vec<(char, u32, Option<u32>, u32)> {
         ),
         Command::Group(group) => ('g', group.node, group.effect, group.len),
         Command::Surface(surface) => ('s', surface.node, None, 0),
+        Command::Cutout(cutout) => ('c', cutout.node, None, 0),
     };
     commands.into_iter().map(shape).collect()
 }

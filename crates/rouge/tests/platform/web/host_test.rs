@@ -8,10 +8,12 @@ use rouge::reactive::{effect, signal, sleep, spawn};
 use rouge::{App, WindowOptions};
 use std::time::Duration;
 use support::{click, container, document, drawn, next_frame, tap, until};
-use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
-use web_sys::{ClipboardEvent, ClipboardEventInit, DataTransfer};
+use web_sys::{
+    ClipboardEvent, ClipboardEventInit, DataTransfer, Event, HtmlElement, HtmlTextAreaElement,
+};
 
 wasm_bindgen_test_configure!(run_in_browser);
 
@@ -95,6 +97,39 @@ async fn the_input_kind_follows_the_pointer_that_was_last_used() -> Result<(), J
     until("the touch", || document.title() == "input Touch").await?;
     click(&canvas)?;
     until("the mouse", || document.title() == "input Pointer").await
+}
+
+#[wasm_bindgen_test]
+async fn autofocus_moves_dom_focus_from_the_body_but_not_another_control() -> Result<(), JsValue> {
+    let document = document()?;
+    let button = document
+        .create_element("button")?
+        .dyn_into::<HtmlElement>()?;
+    document.body().ok_or("no body")?.append_child(&button)?;
+    for keep_focus in [false, true] {
+        button.focus()?;
+        if !keep_focus {
+            button.blur()?;
+        }
+        let container = container(&document, "autofocus-host")?;
+        let _mounted = App::new()
+            .window(WindowOptions::default().canvas("autofocus-host"), || {
+                editable(signal(String::new())).autofocus().size_full()
+            })
+            .mount()
+            .await
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        next_frame().await?;
+        let active = document.active_element().ok_or("no active element")?;
+        if keep_focus {
+            assert_eq!(active.dyn_into::<HtmlElement>()?, button);
+        } else {
+            assert_eq!(active.tag_name(), "TEXTAREA");
+        }
+        container.remove();
+    }
+    button.remove();
+    Ok(())
 }
 
 #[wasm_bindgen_test]
@@ -253,4 +288,79 @@ fn timed_title(title: &'static str) -> impl FnOnce() -> rouge::core::Div {
         });
         div().size_full()
     }
+}
+
+#[wasm_bindgen_test]
+async fn touch_editor_exposes_native_selection_and_pastes_over_it() -> Result<(), JsValue> {
+    let document = document()?;
+    let container = container(&document, "touch-editor")?;
+    let mounted = App::new()
+        .window(
+            WindowOptions::default()
+                .title("touch")
+                .canvas("touch-editor"),
+            || {
+                let value = signal(String::new());
+                let window = window_handle();
+                effect(move || window.set_title(format!("touch{}", value.get())));
+                div().size_full().child(div().h(40.0)).child(
+                    editable(value)
+                        .multiline()
+                        .native_touch_input()
+                        .w_full()
+                        .h(40.0),
+                )
+            },
+        )
+        .mount()
+        .await
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let canvas = drawn(&document, &container, "touch").await?;
+    let rect = canvas.get_bounding_client_rect();
+    let target =
+        || document.element_from_point(rect.left() as f32 + 30.0, rect.top() as f32 + 55.0);
+    assert_eq!(target(), Some(canvas.clone().into()));
+    tap(&canvas)?;
+    until("touch target", || {
+        target().is_some_and(|el| el.tag_name() == "TEXTAREA")
+    })
+    .await?;
+    let field = target()
+        .ok_or("missing input")?
+        .dyn_into::<HtmlTextAreaElement>()?;
+    let menu = Event::new("contextmenu")?;
+    menu.init_event_with_bubbles_and_cancelable("contextmenu", true, true);
+    assert!(field.dispatch_event(&menu)?);
+    field.focus()?;
+    let clipboard = |name: &str, text: &str| -> Result<String, JsValue> {
+        let init = ClipboardEventInit::new();
+        init.set_cancelable(true);
+        init.set_clipboard_data(Some(&DataTransfer::new()?));
+        let event = ClipboardEvent::new_with_event_init_dict(name, &init)?;
+        let data = event.clipboard_data().ok_or("no data")?;
+        data.set_data("text/plain", text)?;
+        field.dispatch_event(&event)?;
+        assert!(event.default_prevented());
+        data.get_data("text/plain")
+    };
+    clipboard("paste", "😀 hello")?;
+    until("paste into empty field", || field.value() == "😀 hello").await?;
+    field.set_selection_range(3, 8)?;
+    assert_eq!(clipboard("copy", "")?, "hello");
+    clipboard("paste", "world\nnext")?;
+    until("selection replacement", || {
+        document.title() == "touch😀 world next" && field.value() == "😀 world\nnext"
+    })
+    .await?;
+    field.set_selection_range(0, 2)?;
+    assert_eq!(clipboard("cut", "")?, "😀");
+    until("cut", || field.value() == " world\nnext").await?;
+    field.set_value("typed");
+    field.dispatch_event(&Event::new("input")?)?;
+    until("native input", || document.title() == "touchtyped").await?;
+    click(&canvas)?;
+    until("pointer mode", || target() == Some(canvas.clone().into())).await?;
+    drop(mounted);
+    container.remove();
+    Ok(())
 }

@@ -1,8 +1,8 @@
 use rouge_core::SurfaceStatus;
-use rouge_core::testing::{TestError, TestResult, TestUi, TestUiBuilder};
+use rouge_core::testing::{BLUE, RED, TestError, TestResult, TestUi, TestUiBuilder, assert_near};
 use rouge_core::{
-    Corners, Declaration, Point, Prop, Rect, Size, Styled, View, div, occlusions, scroll, show,
-    text, view, zoom,
+    Color, Corners, Declaration, Point, Prop, Rect, Size, Styled, View, div, occlusions, scroll,
+    show, text, view, zoom,
 };
 use rouge_reactive::{Scope, Signal, memo, signal};
 use rouge_webview::testing::FakeEngine;
@@ -13,6 +13,7 @@ use rouge_webview::{
 };
 use std::rc::Rc;
 
+const CLEAR: [u8; 4] = [0; 4];
 const SITE: &str = "https://example.com/";
 
 #[rouge_core::test]
@@ -501,6 +502,72 @@ fn a_fading_page_takes_no_input_and_a_transparent_one_covers_nothing() -> TestRe
 }
 
 #[rouge_core::test]
+fn a_page_beneath_the_window_shows_through_only_where_its_web_view_does() -> TestResult {
+    let (expanded, opacity, modal) = (signal(false), signal(1.0), signal(false));
+    let (_, mut ui, ()) = stage_on(FakeEngine::new().placing_pages_beneath(), move || {
+        let page = site();
+        let view = view! {
+            <div size_full bg={Color::RED}>
+                <web_view page page_opacity={move || opacity.get()} w=300.0 h=200.0
+                          rounded={Corners::all(20.0)}/>
+                <div absolute left=100.0 top=100.0 size=20.0 bg={Color::BLUE}/>
+                <show when={move || expanded.get()}>
+                    <web_view page absolute left=400.0 top=0.0 w=300.0 h=200.0/>
+                </show>
+                {show(move || modal.get(), || div().absolute().inset(0.0).modal_focus_scope())}
+            </div>
+        };
+        (view, ())
+    })?;
+    let image = ui.render()?;
+    assert_eq!(image.pixel(50, 50), CLEAR, "the page shows through");
+    assert_eq!(image.pixel(1, 1), RED, "outside its rounded corner");
+    assert_eq!(image.pixel(110, 110), BLUE, "content above the page");
+    assert_eq!(image.pixel(310, 50), RED, "beside it");
+    opacity.set(0.5);
+    ui.run_until_idle()?;
+    assert_near(ui.pixel(50, 50)?, [128, 0, 0, 128], "fading");
+    opacity.set(1.0);
+    expanded.set(true);
+    ui.run_until_idle()?;
+    let image = ui.render()?;
+    assert_eq!(image.pixel(50, 50), RED, "the page left for a newer view");
+    assert_eq!(image.pixel(450, 50), CLEAR, "which shows it");
+    modal.set(true);
+    ui.run_until_idle()?;
+    assert_eq!(ui.pixel(450, 50)?, RED, "hidden behind a modal");
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_page_above_the_window_leaves_it_whole() -> TestResult {
+    let (_, mut ui) = stage(|| {
+        view! { <div size_full bg={Color::RED}><web_view page={site()} w=300.0 h=200.0/></div> }
+    })?;
+    assert_eq!(ui.pixel(50, 50)?, RED);
+    Ok(())
+}
+
+#[rouge_core::test]
+fn a_video_beneath_the_window_shows_through() -> TestResult {
+    let (_, mut ui, ()) = stage_on(FakeEngine::new().placing_pages_beneath(), || {
+        let status = signal(SurfaceStatus::Waiting);
+        let player = build_video(
+            b"clip".as_slice().into(),
+            VideoFormat::Mp4,
+            false,
+            status,
+            || {},
+        );
+        let view = view! { <div size_full bg={Color::RED}>{player.w(240.0).h(180.0)}</div> };
+        (view, ())
+    })?;
+    assert_eq!(ui.pixel(50, 50)?, CLEAR);
+    assert_eq!(ui.pixel(250, 50)?, RED);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn the_page_reports_what_it_does() -> TestResult {
     let (engine, mut ui, page) = staged_site()?;
     assert_eq!(page.error(), None);
@@ -678,9 +745,16 @@ fn stage<T: View>(root: impl FnOnce() -> T) -> Result<(FakeEngine, TestUi), Test
 fn stage_with<T: View, U>(
     root: impl FnOnce() -> (T, U),
 ) -> Result<(FakeEngine, TestUi, U), TestError> {
-    let engine = FakeEngine::new();
+    stage_on(FakeEngine::new(), root)
+}
+
+fn stage_on<T: View, U>(
+    engine: FakeEngine,
+    root: impl FnOnce() -> (T, U),
+) -> Result<(FakeEngine, TestUi, U), TestError> {
     let (mut ui, made) = TestUiBuilder::default()
         .size(800.0, 600.0)
+        .scale(1.0)
         .setup(engine.install())
         .build_with(root);
     ui.run_until_idle()?;

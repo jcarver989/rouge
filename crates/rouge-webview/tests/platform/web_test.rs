@@ -33,7 +33,7 @@ async fn verify_native_video_decoding_seeking_and_source_release() -> Result<(),
     document.body().ok_or("no body")?.append_child(&host)?;
     let canvas: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
     host.append_child(&canvas)?;
-    let engine = SystemEngine(canvas.clone());
+    let engine = SystemEngine((canvas.clone(), None));
     let scope = Scope::root();
     let (status, placement) = scope.run(|| {
         let status = signal(SurfaceStatus::Waiting);

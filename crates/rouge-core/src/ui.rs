@@ -913,6 +913,21 @@ impl Ui {
         self.tree.editor()
     }
 
+    pub fn touch_editor(&self) -> Option<Editor<'_>> {
+        self.input_kind()
+            .is_touch()
+            .then(|| self.tree.touch_editor())
+            .flatten()
+    }
+
+    pub fn focus_touch_editor(&mut self) {
+        if let Some(editor) = self.touch_editor() {
+            let id = editor.id().0;
+            self.mutate(|tree| tree.set_focus(Some(id), false));
+            self.flush();
+        }
+    }
+
     pub fn edit_text(&mut self, transaction: EditTransaction) -> bool {
         let _turn = self.turn();
         self.flush();

@@ -1,5 +1,5 @@
 use crate::engine::{PageScale, Placement};
-use crate::view::track_placement;
+use crate::view::{cutout, track_placement};
 use rouge_core::access::Role;
 use rouge_core::{Div, Prop, Styled, SurfaceError, SurfaceStatus, anchor, div, occlude};
 use rouge_reactive::{
@@ -65,6 +65,10 @@ pub trait VideoEngine: 'static {
     ) {
         status.set(SurfaceStatus::Failed(SurfaceError::Unsupported("video")));
     }
+
+    fn beneath(&self) -> bool {
+        false
+    }
 }
 
 pub fn provide_video_engine(engine: impl VideoEngine) {
@@ -112,7 +116,13 @@ pub fn build_video(
         dismiss.sender(),
     );
     div()
+        .relative()
         .anchor(region)
         .role(Role::Group)
         .access_label("Video player")
+        .child(
+            engine
+                .beneath()
+                .then(|| cutout(region, move || request.get().0.presence())),
+        )
 }

@@ -71,7 +71,7 @@ fn docs_pane() -> impl View {
 
 - Uses `WKWebView` (macOS/iOS), `WebKitGTK` (Linux X11/XWayland), Android `WebView`, and `<iframe>` (web).
 - Higher-level widgets `rouge::widgets::web_card` and `rouge::widgets::board` add toolbar chrome, focus tracking, and multi-artboard canvas zooming.
-- **Layering limit:** System web views render above everything Rouge draws, so menus, tooltips, and glass panels cannot overlap them.
+- **Layering limit:** With a browser compositor worker, pages and videos sit beneath the canvas and show through transparent cutouts. Elsewhere, system web views render above everything Rouge draws, so menus, tooltips, and glass panels cannot overlap them.
 
 See [WebView example](../examples/webview.rs) and [`rouge-webview`](../../rouge-webview/README.md).
 

@@ -72,9 +72,15 @@ fn the_scrim_and_escape_dismiss_without_reaching_the_page() -> TestResult {
     });
     open.set(true);
     ui.run_until_idle()?;
-    ui.click_at(200.0, 100.0);
+    ui.set_input(InputKind::Touch);
+    let outside = Point::new(200.0, 100.0);
+    ui.tap(outside);
+    ui.advance(0.03);
+    ui.tap(outside);
     ui.run_until_idle()?;
     assert_eq!((open.get(), behind.get()), (false, 0), "a scrim tap closes");
+    ui.tap(outside);
+    assert_eq!(behind.get(), 1, "the dismissed sheet releases the page");
     open.set(true);
     ui.run_until_idle()?;
     ui.press("escape");

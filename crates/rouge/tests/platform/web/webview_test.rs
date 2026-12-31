@@ -4,7 +4,8 @@ mod support;
 
 use rouge::core::{Corners, Styled, div, focus_handle, view, window_handle};
 use rouge::webview::{
-    SystemEngine, WebContent, WebEngine, WebViewEvents, WebViewOptions, web_page, web_view,
+    PageCommand, Placement, SystemEngine, WebContent, WebEngine, WebViewEvents, WebViewOptions,
+    web_page, web_view,
 };
 use rouge::{App, WindowOptions};
 use std::cell::Cell;
@@ -104,10 +105,41 @@ fn an_iframe_shows_the_page_without_its_content_script() -> Result<(), JsValue> 
     let canvas: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
     host.append_child(&canvas)?;
     let options = WebViewOptions::default().content_script("rouge.post('ready');");
-    let page = SystemEngine(canvas)
+    let page = SystemEngine((canvas, None))
         .open(options, WebViewEvents::new(|_| {}))
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     assert!(!page.has_content_script());
+    drop(page);
+    host.remove();
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn a_page_beneath_the_canvas_keeps_its_opacity_until_the_worker_stops() -> Result<(), JsValue> {
+    let document = document()?;
+    let host = container(&document, "layered-web-view-host")?;
+    let canvas: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
+    let layer: HtmlElement = document.create_element("div")?.dyn_into()?;
+    layer.style().set_property("--rouge-page-opacity", "1")?;
+    host.append_child(&canvas)?;
+    host.append_child(&layer)?;
+    let engine = SystemEngine((canvas, Some(layer.clone())));
+    assert!(WebEngine::beneath(&engine));
+    let mut page = engine
+        .open(WebViewOptions::default(), WebViewEvents::new(|_| {}))
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    page.apply(PageCommand::Place(Placement {
+        opacity: 0.5,
+        ..Placement::default()
+    }));
+    let clip = layer.first_element_child().ok_or("no page in the layer")?;
+    let style = web_sys::window()
+        .ok_or("no window")?
+        .get_computed_style(&clip)?
+        .ok_or("no style")?;
+    assert_eq!(style.get_property_value("opacity")?, "1");
+    layer.style().remove_property("--rouge-page-opacity")?;
+    assert_eq!(style.get_property_value("opacity")?, "0.5");
     drop(page);
     host.remove();
     Ok(())

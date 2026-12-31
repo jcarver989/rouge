@@ -10,7 +10,7 @@ use std::time::Duration;
 use wasm_bindgen::prelude::*;
 use web_sys::{OffscreenCanvas, console};
 use wgpu::util::new_instance_with_webgpu_detection;
-use wgpu::{Backends, DeviceLostReason, InstanceDescriptor, SurfaceTarget};
+use wgpu::{Backends, CompositeAlphaMode, DeviceLostReason, InstanceDescriptor, SurfaceTarget};
 
 #[wasm_bindgen]
 pub struct Compositor {
@@ -39,9 +39,13 @@ impl Compositor {
                 wasm_bindgen::throw_str(&message);
             }
         });
-        let config = gpu
+        let modes = surface.get_capabilities(&gpu.adapter).alpha_modes;
+        let mut config = gpu
             .surface_config(&surface, (1, 1))
             .ok_or_else(|| JsError::new("unsupported canvas"))?;
+        if modes.contains(&CompositeAlphaMode::PreMultiplied) {
+            config.alpha_mode = CompositeAlphaMode::PreMultiplied;
+        }
         let target = Target::swapchain(&gpu, surface, config);
         let mut actor = CompositorActor::new(gpu.clone(), Surfaces::new(&gpu));
         actor.handle(Message::Open(

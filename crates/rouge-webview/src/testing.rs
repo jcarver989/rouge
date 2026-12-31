@@ -22,6 +22,7 @@ struct Opened {
 struct State {
     failure: Option<WebViewError>,
     without_scripts: bool,
+    beneath: bool,
     pages: Vec<Rc<Opened>>,
     video: Option<(VideoFormat, bool)>,
     video_placement: Option<Placement>,
@@ -52,6 +53,11 @@ impl FakeEngine {
 
     pub fn without_content_scripts(self) -> Self {
         self.0.borrow_mut().without_scripts = true;
+        self
+    }
+
+    pub fn placing_pages_beneath(self) -> Self {
+        self.0.borrow_mut().beneath = true;
         self
     }
 
@@ -151,6 +157,10 @@ impl VideoEngine for FakeEngine {
             state.video_placement = None;
         });
     }
+
+    fn beneath(&self) -> bool {
+        self.0.borrow().beneath
+    }
 }
 
 impl WebEngine for FakeEngine {
@@ -172,6 +182,10 @@ impl WebEngine for FakeEngine {
         });
         state.pages.push(page.clone());
         Ok(Box::new(FakePage(page, scripted)))
+    }
+
+    fn beneath(&self) -> bool {
+        self.0.borrow().beneath
     }
 }
 

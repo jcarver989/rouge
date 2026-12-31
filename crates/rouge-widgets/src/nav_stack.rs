@@ -136,7 +136,7 @@ impl Deck {
     fn screen(self, entry: &Entry, page: &Page, id: Option<Prop<String>>) -> Div {
         let (path, window) = (Rc::<str>::from(entry.path.as_str()), container_size());
         let width = move || window.get_untracked().width;
-        let (x, armed) = (motion(0.0), signal(false));
+        let x = motion(0.0);
         let pushed = untrack(|| self.depth(&path)) > 0;
         if pushed && self.settled.get_untracked() {
             x.set(width());
@@ -195,12 +195,11 @@ impl Deck {
             .provide(NavBack(Callback::from(back)))
             .elevation(Elevation::Overlay)
             .drag_axis(DragAxis::Horizontal)
+            .drag_from(|start, _| start.x <= EDGE)
             .on_drag(move |event| match event.phase {
-                DragPhase::Start => {
-                    armed.set(event.local_start.x <= EDGE);
-                }
-                DragPhase::Move if armed.get_untracked() => x.set(event.translation.x.max(0.0)),
-                DragPhase::End if armed.get_untracked() => {
+                DragPhase::Start => {}
+                DragPhase::Move => x.set(event.translation.x.max(0.0)),
+                DragPhase::End => {
                     let projected = x.get() + event.velocity.x * PROJECTION;
                     if projected > width() / 2.0 {
                         leave();
@@ -208,8 +207,7 @@ impl Deck {
                         x.fling_to(0.0, event.velocity.x, Timing::from(Pace::Gesture));
                     }
                 }
-                DragPhase::Cancel if armed.get_untracked() => x.set(0.0),
-                DragPhase::Move | DragPhase::End | DragPhase::Cancel => {}
+                DragPhase::Cancel => x.set(0.0),
             })
     }
 }

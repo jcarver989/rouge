@@ -99,6 +99,7 @@ pub struct Field {
     binding: EditBinding,
     rows: (usize, usize),
     wrap: Option<TextWrap>,
+    native_touch: bool,
 }
 
 pub struct EditView<T> {
@@ -116,6 +117,7 @@ pub fn editable(value: impl Into<EditBinding>) -> Editable {
         binding: value.into(),
         rows: (1, usize::MAX),
         wrap: None,
+        native_touch: false,
     };
     EditView::new(Text::empty().0, field)
 }
@@ -256,6 +258,11 @@ impl EditableDocument {
 }
 
 impl Editable {
+    pub fn native_touch_input(mut self) -> Self {
+        self.content.native_touch = true;
+        self
+    }
+
     pub fn min_rows(mut self, rows: usize) -> Self {
         self.content.rows.0 = rows.max(1);
         self
@@ -430,7 +437,7 @@ fn mount_scope(
     select_all_on_focus: bool,
     submit: Submit,
     cx: &mut BuildCx<'_>,
-) {
+) -> ElementId {
     let source = match &bound.store {
         Store::Shared(editor) => Ok(*editor),
         Store::Owned(_, value) => Err(*value),
@@ -519,6 +526,7 @@ fn mount_scope(
             queue.push(Patch::Edit(id, EditOp::Select(range)));
         });
     }
+    id
 }
 
 impl View for EditableDocument {
@@ -546,6 +554,7 @@ impl View for Editable {
             binding,
             rows,
             wrap,
+            native_touch,
         } = self.content;
         let scope = self.scope;
         let shared = |editor: Signal<Editor>, link| Bound {
@@ -596,6 +605,9 @@ impl View for Editable {
         });
         bound.read(|model, _| self::leaf(&mut div, leaf, wrap, model.document()));
         let submit = (self.on_submit, self.submit_on_enter || !multiline);
-        mount_scope(div, scope, bound, self.select_all_on_focus, submit, cx);
+        let id = mount_scope(div, scope, bound, self.select_all_on_focus, submit, cx);
+        if native_touch {
+            cx.tree.touch_editors.push(id);
+        }
     }
 }

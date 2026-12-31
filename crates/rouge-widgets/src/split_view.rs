@@ -464,7 +464,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     let handle = Sizing::new(side, width, min, max)
         .handle()
         .when(move || place.get() != PanePlace::Beside, Styled::hidden);
-    let (armed, origin) = (signal(false), signal(0.0));
+    let origin = signal(0.0);
     let panel = view! {
         <div absolute top=0.0 bottom=0.0 w={move || extent.get()} flex col
              translate_x=x contain occlude_surfaces
@@ -486,21 +486,17 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
     .when_some(nav, Div::provide)
     .provide(Placement(place))
     .drag_axis(DragAxis::Horizontal)
+    .drag_from(move |start, size| {
+        let from_edge = if side == Side::Left { size.width - start.x } else { start.x };
+        place.get_untracked() != PanePlace::Beside && from_edge <= EDGE
+    })
     .on_drag(move |event| match event.phase {
-        DragPhase::Start => {
-            let from_edge = if side == Side::Left {
-                event.size.width - event.local_start.x
-            } else {
-                event.local_start.x
-            };
-            armed.set(place.get_untracked() != PanePlace::Beside && from_edge <= EDGE);
-            origin.set(x.get());
-        }
-        DragPhase::Move if armed.get_untracked() => {
+        DragPhase::Start => origin.set(x.get()),
+        DragPhase::Move => {
             let (to, closed) = (origin.get_untracked() + event.translation.x, closed());
             x.set(to.clamp(closed.min(0.0), closed.max(0.0)));
         }
-        DragPhase::End if armed.get_untracked() => {
+        DragPhase::End => {
             let projected = x.get() + event.velocity.x * PROJECTION;
             if projected * away > extent.get_untracked() / 2.0 {
                 presented.set(false);
@@ -508,8 +504,7 @@ fn side(pane: Pane, placed: Placed, side: Side, span: Memo<f32>) -> Div {
                 x.fling_to(0.0, event.velocity.x, Timing::from(Pace::Gesture));
             }
         }
-        DragPhase::Cancel if armed.get_untracked() => x.set(0.0),
-        DragPhase::Move | DragPhase::End | DragPhase::Cancel => {}
+        DragPhase::Cancel => x.set(0.0),
     });
     let panel = if side == Side::Left {
         panel.left(0.0)

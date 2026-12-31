@@ -5,6 +5,36 @@ use rouge_widgets::testing::component_test;
 use rouge_widgets::{nav_bar, pane, pane_for, pane_nav, pane_place, split_view};
 
 #[rouge_core::test]
+fn pane_swipes_do_not_steal_clicks_or_taps_with_small_horizontal_motion() -> TestResult {
+    let clicks = signal(0);
+    let mut ui = component_test().size(1200.0, 600.0).build(move || {
+        split_view(div).leading(
+            pane(signal(272.0), move || {
+                div()
+                    .size_full()
+                    .on_click(move |_| clicks.update(|n| *n += 1))
+            })
+            .home()
+            .test_id("sidebar"),
+        )
+    });
+    ui.run_until_idle()?;
+    let start = ui.center_of("sidebar")?;
+    ui.drag(start, start + Point::new(5.0, 1.0));
+    assert_eq!(clicks.get(), 1);
+    ui.set_size(Size::new(390.0, 600.0));
+    ui.run_until_idle()?;
+    let start = ui.center_of("sidebar")?;
+    for n in 1..=10 {
+        ui.swipe(start, start + Point::new(5.0, 1.0));
+        assert_eq!(clicks.get(), n + 1);
+    }
+    ui.swipe(start, start + Point::new(50.0, 1.0));
+    assert_eq!(clicks.get(), 11);
+    Ok(())
+}
+
+#[rouge_core::test]
 fn a_trailing_pane_that_does_not_fit_opens_as_a_drawer_over_the_page() -> TestResult {
     let (mut ui, shell) = shell(900.0);
     ui.run_until_idle()?;

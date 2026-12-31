@@ -10,8 +10,8 @@ mod thread;
 
 use model::{Applied, Layer, Look};
 use rouge_render::{
-    Affine, Command, DrawList, DrawLists, EffectDraw, Group, LayerDraw, ListKey, Node, Point, Rect,
-    Scene, SurfaceDraw, Surfaces, device_rect,
+    Affine, Command, CutoutDraw, DrawList, DrawLists, EffectDraw, Group, LayerDraw, ListKey, Node,
+    Point, Rect, Scene, SurfaceDraw, Surfaces, device_rect,
 };
 use slotmap::secondary::Entry;
 use slotmap::{Key, SecondaryMap};
@@ -381,7 +381,7 @@ impl Compositor {
     }
 
     fn subtree_bounds(&self, id: LayerId, layer: &Layer, look: &Look, at: f64, scale: f32) -> Rect {
-        let mut content = (layer.core.surface.is_some() || !layer.effects.is_empty())
+        let mut content = (layer.core.fills() || !layer.effects.is_empty())
             .then(|| layer.bounds())
             .filter(|rect| !rect.is_empty());
         let merge = |acc: &mut Option<Rect>, rect: Rect| {
@@ -519,6 +519,10 @@ impl<'a> Build<'a> {
                         node: node(surface.node),
                         ..surface
                     }),
+                    Command::Cutout(cutout) => Command::Cutout(CutoutDraw {
+                        node: node(cutout.node),
+                        ..cutout
+                    }),
                 }),
         );
         let [first, end] = span.effects.map(|at| at as usize);
@@ -604,13 +608,11 @@ impl<'a> Build<'a> {
     }
 
     fn content(&mut self, id: LayerId, layer: &Layer, node: u32, mut backdrop: Option<u32>) {
-        let mut surface = layer.core.surface.map(|id| {
-            Command::Surface(SurfaceDraw {
-                node,
-                id,
-                bounds: layer.bounds(),
-            })
-        });
+        let bounds = layer.bounds();
+        let mut fill = match layer.core.surface {
+            Some(id) => Some(Command::Surface(SurfaceDraw { node, id, bounds })),
+            None => (layer.core.cutout).then_some(Command::Cutout(CutoutDraw { node, bounds })),
+        };
         let mut nested = layer.nested.iter().peekable();
         for (segment, key) in self.lists_of(id).iter().enumerate() {
             let empty = self.lists.get(*key).is_none_or(DrawList::is_empty);
@@ -622,12 +624,12 @@ impl<'a> Build<'a> {
                 };
                 self.plan.commands.push(Command::Draw(draw));
             }
-            self.plan.commands.extend(surface.take());
+            self.plan.commands.extend(fill.take());
             while let Some(nested) = nested.next_if(|nested| nested.segment <= segment) {
                 self.visit(nested.layer, node, nested.clip);
             }
         }
-        self.plan.commands.extend(surface);
+        self.plan.commands.extend(fill);
         for nested in nested {
             self.visit(nested.layer, node, nested.clip);
         }
@@ -663,8 +665,7 @@ impl<'a> Build<'a> {
             .lists_of(id)
             .iter()
             .filter_map(|key| self.lists.get(*key));
-        let mut count =
-            lists.map(DrawList::len).sum::<usize>() + usize::from(layer.core.surface.is_some());
+        let mut count = lists.map(DrawList::len).sum::<usize>() + usize::from(layer.core.fills());
         for (child_id, child) in self.children(layer) {
             if count >= limit {
                 break;

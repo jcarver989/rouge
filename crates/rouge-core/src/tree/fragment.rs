@@ -301,6 +301,7 @@ impl Tree {
                 if let Some(access) = &mut self.access {
                     access.editors.remove(&id);
                 }
+                self.touch_editors.retain(|editor| *editor != id);
                 self.layouts.remove(id);
                 self.segments.remove(id);
                 self.elements.remove(id).map(|element| (id, element))

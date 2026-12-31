@@ -15,7 +15,7 @@ const KEYBOARD_SLACK: f32 = 1.0;
 const CANVAS_STYLE: &str = "display:block;touch-action:none;outline:none;\
     -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;";
 const PAGE_STYLE: &str = "position:fixed;inset:0;width:100%;height:100%;";
-const INPUT_STYLE: &str = "position:fixed;left:0;top:0;opacity:0;pointer-events:none;\
+pub(super) const INPUT_STYLE: &str = "position:fixed;left:0;top:0;opacity:0;pointer-events:none;\
     width:1px;height:1px;padding:0;border:0;resize:none;font-size:16px;";
 const PROBE_STYLE: &str = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;\
     pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) \

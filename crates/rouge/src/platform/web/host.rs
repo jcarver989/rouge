@@ -1,8 +1,9 @@
 use super::Worker;
 use super::clipboard::{Pasted, WebClipboard};
 use super::dom::{
-    Listener, appearance, canvas, coarse_pointer, color_scheme, convention, field, input_kind,
-    inserts, insets, missing, modifiers, physical, probe, report, report_panics, route, textarea,
+    INPUT_STYLE, Listener, appearance, canvas, coarse_pointer, color_scheme, convention, field,
+    input_kind, inserts, insets, missing, modifiers, physical, probe, report, report_panics, route,
+    textarea,
 };
 use super::files::{has_files, listed, read};
 use super::gpu::{evict, link, recover};
@@ -17,9 +18,10 @@ use crate::platform::{LINE_SCROLL, css_cursor, system_locale, warn, web_engine};
 use crate::profile::{ProfileSettings, subscribe};
 use crate::shell::Shell;
 use js_sys::{Array, Function};
+use rouge_core::text::{byte_offset, utf16_offset};
 use rouge_core::{
-    EditAction, FileDropPhase, ImeEvent, InputKind, KeyEvent, Pacing, Point, PointerButton,
-    TouchPhase, Ui, WindowCommand, WindowId,
+    Color, EditAction, EditTransaction, EditorId, FileDropPhase, ImeEvent, InputKind, KeyEvent,
+    Pacing, Point, PointerButton, TouchPhase, Ui, WindowCommand, WindowId,
 };
 use rouge_reactive::Runtime;
 use rouge_render::{Gpu, Warmup};
@@ -145,6 +147,7 @@ struct State {
     tracked: Tracked,
     pressed: bool,
     composing: bool,
+    mirrored: Option<(EditorId, (usize, usize))>,
     clock: Clock,
     commands: Vec<WindowCommand>,
 }
@@ -217,6 +220,7 @@ pub(super) struct Host {
     present_mode: Option<PresentMode>,
     pub(super) device: Cell<Option<u64>>,
     worker: Cell<bool>,
+    background: Cell<Option<Color>>,
     _measured: Closure<dyn FnMut(Array)>,
     _listeners: Vec<Listener>,
 }
@@ -279,16 +283,16 @@ impl Host {
             input: input_kind(&window),
             convention: convention(&window),
         };
-        let (device, compositor, setup, target) = match (remote, local) {
-            (Some((compositor, limit)), _) => {
+        let (device, compositor, setup, layer, target) = match (remote, local) {
+            (Some((compositor, limit, layer)), _) => {
                 let setup = setup(pixels, limit, "Web worker".to_owned());
-                (id, compositor, setup, None)
+                (id, compositor, setup, Some(layer), None)
             }
             (None, Some((device, gpu, surface))) => {
                 let output = Output::new(&gpu, surface, pixels, profile.present_mode, None)?;
                 let compositor = Compositing::inline(&gpu, Instant::now(), move || wake(id));
                 let setup = setup(output.target.size(), output.limit, output.environment);
-                (device, compositor, setup, Some(output.target))
+                (device, compositor, setup, None, Some(output.target))
             }
             (None, None) => return Err(AppError::UnsupportedSurface),
         };
@@ -298,7 +302,7 @@ impl Host {
         let runtime = Runtime::with_waker(move || wake(id));
         let driver = {
             let _entered = runtime.enter();
-            let engine = web_engine(canvas.clone());
+            let engine = web_engine((canvas.clone(), layer));
             let root = shell.root(options.title, system_locale(), false, root, engine);
             let pasted = clipboard.clone();
             let mut driver = Driver::new(WindowId(0), shell, &compositor, setup, pasted, root);
@@ -332,6 +336,7 @@ impl Host {
                 tracked: Tracked::default(),
                 pressed: false,
                 composing: false,
+                mirrored: None,
                 clock: Clock {
                     last_frame: None,
                     frame_ms: 1000.0 / 60.0,
@@ -358,6 +363,7 @@ impl Host {
             present_mode: profile.present_mode,
             device: Cell::new(Some(device)),
             worker: Cell::new(worker),
+            background: Cell::new(None),
             _measured: measured,
             _listeners: listeners,
         });
@@ -522,6 +528,15 @@ impl Host {
         self.schedule();
     }
 
+    fn paint_background(&self, state: &mut State) {
+        let color = state.ui().clear_color();
+        if self.worker.get() && self.background.replace(Some(color)) != Some(color) {
+            let [red, green, blue, _] = color.to_rgba8();
+            let css = format!("rgb({red} {green} {blue})");
+            let _ = self.canvas.style().set_property("background", &css);
+        }
+    }
+
     fn draw(&self, time: f64) {
         self.frame.set(None);
         if !self.live() || self.document.hidden() {
@@ -553,6 +568,7 @@ impl Host {
             }
         }
         self.commands(&mut state);
+        self.paint_background(&mut state);
         let (_, next_wake) = state.solo.turn(Instant::now(), target);
         if !self.warmed.get() && state.solo.driver.frames > 0 {
             self.warmed.set(true);
@@ -583,6 +599,7 @@ impl Host {
     }
 
     fn sync(&self, state: &mut State) -> Option<(TextInput, InputKind)> {
+        self.mirror(state);
         let ui = state.solo.driver.ui();
         let changes = state.tracked.changes(ui);
         if let Some(cursor) = changes.cursor {
@@ -594,13 +611,92 @@ impl Host {
         changes.text_input.map(|input| (input, ui.input_kind()))
     }
 
+    fn mirror(&self, state: &mut State) {
+        let ui = state.solo.driver.ui();
+        let Some(editor) = ui.touch_editor() else {
+            if state.mirrored.take().is_some() {
+                self.input.style().set_css_text(INPUT_STYLE);
+                self.input.set_value("");
+                state.composing = false;
+            }
+            return;
+        };
+        let rect = editor.visible_bounds();
+        let canvas = self.rect();
+        let zoom = self.zoom(ui);
+        let px = |n: f32| f64::from(n) * zoom;
+        let style = format!(
+            "{INPUT_STYLE}pointer-events:auto;opacity:1;background:transparent;color:transparent;\
+            appearance:none;-webkit-touch-callout:default;user-select:text;-webkit-user-select:text;\
+            font-family:system-ui;outline:none;margin:0;scrollbar-width:none;\
+            left:{}px;top:{}px;width:{}px;height:{}px;line-height:{}px;",
+            canvas.left() + px(rect.origin.x),
+            canvas.top() + px(rect.origin.y),
+            px(rect.size.width),
+            px(rect.size.height),
+            px(editor.line_height())
+        );
+        if self.input.get_attribute("style").as_deref() != Some(&style) {
+            let _ = self.input.set_attribute("style", &style);
+        }
+        if state.composing {
+            return;
+        }
+        let text = editor.text();
+        let changed = self.input.value() != text;
+        if changed {
+            self.input.set_value(text);
+        }
+        let selection = editor.selection();
+        let previous = state.mirrored.replace((editor.id(), selection));
+        if changed || previous != state.mirrored {
+            let (a, b) = selection;
+            let unit = |offset| utf16_offset(text, offset) as u32;
+            let _ = self.input.set_selection_range_with_direction(
+                unit(a.min(b)),
+                unit(a.max(b)),
+                if a > b { "backward" } else { "forward" },
+            );
+        }
+    }
+
+    fn read_mirror(&self, state: &mut State, input: bool) {
+        let Some((id, _)) = state.mirrored else {
+            return;
+        };
+        let ui = state.solo.driver.ui();
+        let Some(editor) = ui.editor().filter(|editor| editor.id() == id) else {
+            return;
+        };
+        let text = self.input.value();
+        if !input && text != editor.text() {
+            return;
+        }
+        let (Ok(Some(start)), Ok(Some(end))) =
+            (self.input.selection_start(), self.input.selection_end())
+        else {
+            return;
+        };
+        let mut a = byte_offset(&text, start as usize);
+        let mut b = byte_offset(&text, end as usize);
+        if self.input.selection_direction().ok().flatten().as_deref() == Some("backward") {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if text != editor.text() || (a, b) != editor.selection() {
+            state.mirrored = Some((id, (a, b)));
+            let edit = EditTransaction::between(editor.text(), &text).select(a, b);
+            ui.edit_text(edit);
+        }
+    }
+
     fn place_input(&self, input: Option<(TextInput, InputKind)>, focus: bool) {
+        let autofocus = !self.editable.get()
+            && matches!(input, Some((TextInput::On { .. }, InputKind::Pointer)));
         if let Some((input, input_kind)) = input {
             self.editable.set(matches!(input, TextInput::On { .. }));
             if let TextInput::On { area } = input {
                 if input_kind.is_touch() {
-                    // Keep the textarea at the top so the keyboard doesn't pan the page.
-                    let _ = self.input.style().set_property("transform", "none");
+                    let _ = self.input.style().remove_property("transform");
                 } else if let Some(area) = area {
                     let rect = self.rect();
                     let ratio = self.window.device_pixel_ratio();
@@ -621,7 +717,11 @@ impl Host {
             (&self.input, &self.canvas)
         };
         let active = self.document.active_element();
-        if focus || active.is_some_and(|active| &active == from.as_ref()) {
+        if focus
+            || active.is_some_and(|active| {
+                &active == from.as_ref() || (autofocus && active.tag_name() == "BODY")
+            })
+        {
             let _ = to.focus();
         }
     }
@@ -630,7 +730,11 @@ impl Host {
         if self.document.has_focus().unwrap_or(false) {
             return;
         }
-        self.input.set_value("");
+        if state.mirrored.is_none() {
+            self.input.set_value("");
+        } else {
+            state.composing = false;
+        }
         state.solo.driver.focus(false);
         if take(&mut state.composing) {
             state.ui().ime(ImeEvent::Preedit {
@@ -841,7 +945,12 @@ impl Host {
     }
 
     fn before_input(state: &mut State, event: &InputEvent) {
-        if state.composing || event.is_composing() || !inserts(event) || !event.cancelable() {
+        if state.mirrored.is_some()
+            || state.composing
+            || event.is_composing()
+            || !inserts(event)
+            || !event.cancelable()
+        {
             return;
         }
         if let Some(data) = event.data() {
@@ -851,6 +960,9 @@ impl Host {
     }
 
     fn inserted(&self, state: &mut State, event: &Event) {
+        if state.mirrored.is_some() {
+            return self.read_mirror(state, true);
+        }
         if state.composing {
             return;
         }
@@ -866,6 +978,13 @@ impl Host {
     fn compose(&self, state: &mut State, event: &CompositionEvent) {
         let name = event.type_();
         let text = event.data().unwrap_or_default();
+        if state.mirrored.is_some() {
+            state.composing = name != "compositionend";
+            if !state.composing {
+                self.read_mirror(state, true);
+            }
+            return;
+        }
         state.composing |= name == "compositionstart";
         if !state.composing {
             return;
@@ -920,6 +1039,7 @@ impl Host {
         let Some(data) = event.clipboard_data() else {
             return;
         };
+        self.read_mirror(state, false);
         let ui = state.solo.driver.ui();
         let handled = if name == "paste" {
             let Ok(text) = data.get_data("text/plain") else {
@@ -1058,6 +1178,35 @@ fn listeners(
         listen.on(target, &["keydown", "keyup"], Host::key)?;
         listen.on(target, &["copy", "cut", "paste"], Host::clipboard_event)?;
     }
+    listen.on(input, &["focus"], |_, state, _: &Event| {
+        if state.mirrored.is_some() {
+            state.ui().focus_touch_editor();
+        }
+    })?;
+    listen.on(input, &["scroll"], |host, state, _: &Event| {
+        if state.mirrored.is_some() {
+            let ui = state.ui();
+            if let Some(editor) = ui.touch_editor() {
+                let rect = editor.visible_bounds();
+                let offset = rect.origin.y - editor.bounds().origin.y;
+                let delta = offset - host.input.scroll_top() as f32 / host.zoom(ui) as f32;
+                if delta.abs() >= 1.0 {
+                    ui.pointer_moved(rect.center());
+                    ui.scroll(Point::new(0.0, delta));
+                    ui.pointer_left();
+                }
+            }
+        }
+    })?;
+    listen.on(
+        input,
+        &["select", "selectionchange"],
+        |host, state, _: &Event| {
+            if !state.composing {
+                host.read_mirror(state, false);
+            }
+        },
+    )?;
     listen.on(input, &["beforeinput"], |_, state, event| {
         Host::before_input(state, event);
     })?;

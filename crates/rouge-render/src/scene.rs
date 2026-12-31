@@ -235,6 +235,16 @@ impl Instance {
         Instance::image(bounds, clip, radii, source, Color::WHITE, flags)
     }
 
+    pub(crate) fn cutout(bounds: Rect, radii: Corners) -> Instance {
+        Instance {
+            bounds: bounds.to_array(),
+            clip: Rect::EVERYTHING.to_array(),
+            radii: radii.to_array(),
+            color: unorm(Color::BLACK),
+            ..Default::default()
+        }
+    }
+
     fn image(
         bounds: Rect,
         clip: Rect,
@@ -620,10 +630,17 @@ pub struct SurfaceDraw {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CutoutDraw {
+    pub node: u32,
+    pub bounds: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
     Draw(LayerDraw),
     Group(Group),
     Surface(SurfaceDraw),
+    Cutout(CutoutDraw),
 }
 
 #[derive(Clone, Copy)]
@@ -646,7 +663,7 @@ impl<'a> Scene<'a> {
     pub(crate) fn next(&self, index: usize) -> usize {
         match &self.commands[index] {
             Command::Group(group) => index + 1 + group.len as usize,
-            Command::Draw(_) | Command::Surface(_) => index + 1,
+            Command::Draw(_) | Command::Surface(_) | Command::Cutout(_) => index + 1,
         }
     }
 

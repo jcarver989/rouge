@@ -2,9 +2,9 @@
 
 use rouge_render::headless::{Headless, Image, headless_gpu};
 use rouge_render::{
-    Affine, Atlas, Color, Command, Corners, DrawList, DrawLists, EffectDraw, Glass, GpuError,
-    Group, ImageData, LayerDraw, ListKey, Node, Quad, Rect, RenderMemory, RenderStats, Scene,
-    SurfaceDraw, SurfaceId, Surfaces, Trim, Viewport, Warmup,
+    Affine, Atlas, Color, Command, Corners, CutoutDraw, DrawList, DrawLists, EffectDraw, Glass,
+    GpuError, Group, ImageData, LayerDraw, ListKey, Node, Quad, Rect, RenderMemory, RenderStats,
+    Scene, SurfaceDraw, SurfaceId, Surfaces, Trim, Viewport, Warmup,
 };
 use std::array::from_fn;
 use std::error::Error;
@@ -30,6 +30,7 @@ pub(crate) struct Draw {
     pub(crate) offset: Option<(i32, i32)>,
     pub(crate) group: Option<(u64, Option<EffectDraw>, Vec<Draw>)>,
     pub(crate) surface: Option<(SurfaceId, Rect)>,
+    pub(crate) cutout: Option<Rect>,
 }
 
 impl Default for Draw {
@@ -45,6 +46,7 @@ impl Default for Draw {
             offset: None,
             group: None,
             surface: None,
+            cutout: None,
         }
     }
 }
@@ -76,6 +78,13 @@ impl Draw {
     pub(crate) fn surface(id: SurfaceId, bounds: Rect) -> Self {
         Draw {
             surface: Some((id, bounds)),
+            ..Draw::default()
+        }
+    }
+
+    pub(crate) fn cutout(bounds: Rect) -> Self {
+        Draw {
+            cutout: Some(bounds),
             ..Draw::default()
         }
     }
@@ -389,6 +398,8 @@ fn flatten_into(
             }
         } else if let Some((id, bounds)) = draw.surface {
             commands.push(Command::Surface(SurfaceDraw { node, id, bounds }));
+        } else if let Some(bounds) = draw.cutout {
+            commands.push(Command::Cutout(CutoutDraw { node, bounds }));
         } else {
             let backdrop = draw.backdrop.map(|effect| {
                 effects.push(effect);
